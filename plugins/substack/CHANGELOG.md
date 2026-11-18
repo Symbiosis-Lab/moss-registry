@@ -6,6 +6,7 @@
 - The Publication field is gone: signing in records your publication's address, its own domain if it has one. An address set before is kept. An account with no publication cannot sign in.
 - The feed is read from the publication's `substack.com` address, even when it has its own domain.
 - Articles wait while you are signed out of Substack in the panel. Once you sign in to another Substack account from the settings, moss leaves alone the articles sent from the first.
+- Needs moss 0.15.26.
 
 ## 0.1.0
 

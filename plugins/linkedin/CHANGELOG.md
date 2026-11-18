@@ -7,6 +7,7 @@
 - The access token field is gone from the settings. A token already in moss's secret store still posts as before, and copies keep going out with it while the panel is signed out.
 - Without a token, copies wait while you are signed out of LinkedIn in the panel. Once you sign in to another LinkedIn profile from the settings, moss leaves alone the copies sent from the first.
 - The settings show your public profile name, or your name when you have none.
+- Needs moss 0.15.26.
 
 ## 0.2.0
 

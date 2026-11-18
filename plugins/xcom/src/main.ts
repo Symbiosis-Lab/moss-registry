@@ -29,8 +29,6 @@ export interface CopyResult {
   success: boolean;
   message?: string;
   copy?: {
-    id?: string;
-    url?: string;
     refused?: { cause: "content"; message?: string };
     handoff?: { text: string; open_url?: string };
   } | null;

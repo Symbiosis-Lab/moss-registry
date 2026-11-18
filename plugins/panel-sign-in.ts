@@ -16,10 +16,13 @@ export interface Cookie {
   value: string;
 }
 
+/** moss-api's TriggerContext: who started the sign-in. */
+export type Trigger = "onboarding_flow" | "settings_manual" | "background" | "manual_one";
+
 export interface SignInApi {
   startTask(
     label: string,
-    options: { trigger: any; hasProgress: false; cancellable: false },
+    options: { trigger: Trigger; hasProgress: false; cancellable: false },
   ): Promise<{ awaiting(directive: string, venue: string): Promise<void>; succeeded(message?: string): Promise<void>; failed(message: string, retryable: boolean): Promise<void> }>;
   getPluginCookie(): Promise<Cookie[] | null>;
   openBrowser(url: string): Promise<{ closed: Promise<unknown> }>;
@@ -88,7 +91,7 @@ async function signedIn<S extends { key: string }>(api: SignInApi, site: SignInS
   }
 }
 
-export async function panelSignIn<S extends { key: string }>(api: SignInApi, site: SignInSite<S>, trigger: unknown = "settings_manual"): Promise<{ success: boolean; message?: string }> {
+export async function panelSignIn<S extends { key: string }>(api: SignInApi, site: SignInSite<S>, trigger: Trigger = "settings_manual"): Promise<{ success: boolean; message?: string }> {
   const task = await api.startTask(`Sign in to ${site.name}`, { trigger, hasProgress: false, cancellable: false });
   // Awaiting holds off the host's inactivity watchdog for as long as the person takes. moss shows
   // no cancel for it and tells the plugin of none, so closing the panel is the only way out.
