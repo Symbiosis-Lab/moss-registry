@@ -9,6 +9,7 @@
 
 import { closeBrowser, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { handoffResult, writeArticle, type Article } from "../../article-handoff";
+import { panelSignIn, type Cookie } from "../../panel-sign-in";
 
 export interface CopyJob {
   op: "publish" | "update" | "delete" | "find";
@@ -85,72 +86,26 @@ export async function find_copy(job: CopyJob): Promise<CopyResult> {
 const SIGN_IN = "https://substack.com/sign-in";
 /** The signed-in reader's own profile, as python-substack's get_user_profile reads it. */
 const PROFILE = "https://substack.com/api/v1/user/profile/self";
-const POLL_MS = 2000;
-
-type Cookie = { name: string; value: string };
 const sessionOf = (cookies: Cookie[]) => cookies.find((c) => c.name === "substack.sid")?.value || null;
 
 /** The account's id and handle, from one read of Substack's profile with the panel's session. */
-async function profile(sid: string): Promise<{ id: string; handle: string }> {
+async function profile(sid: string): Promise<{ boundUserName: string; boundUserId: string }> {
   const r = await httpGet(PROFILE, { headers: { cookie: `substack.sid=${sid}`, accept: "application/json" } });
   if (!r.ok) throw new Error(`Substack answered ${r.status}`);
   const p = JSON.parse(r.text());
   if (p?.id == null) throw new Error("Substack's profile names no account");
   const id = String(p.id);
-  return { id, handle: typeof p.handle === "string" && p.handle ? p.handle : id };
-}
-
-/** Merged into config.json, where the settings row reads boundUserName, keeping every other key. */
-async function bind(fields: Record<string, string>): Promise<void> {
-  let current: Record<string, unknown> = {};
-  try {
-    current = JSON.parse(await readPluginFile("config.json"));
-  } catch {
-    // None yet.
-  }
-  await writePluginFile("config.json", JSON.stringify({ ...current, ...fields }, null, 2));
-}
-
-/** Polls until a session appears, or the panel closes without one. */
-async function signedIn(closed: Promise<unknown>): Promise<string | null> {
-  let shut = false;
-  void closed.then(() => (shut = true));
-  for (;;) {
-    await new Promise((r) => setTimeout(r, POLL_MS));
-    // Read once more after a close, so a sign-in finished just before it counts.
-    const cookies = await getPluginCookie();
-    const sid = cookies && sessionOf(cookies);
-    if (sid) return sid;
-    if (shut || cookies === null) return null;
-  }
+  return { boundUserName: typeof p.handle === "string" && p.handle ? p.handle : id, boundUserId: id };
 }
 
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
-  const task = await startTask("Sign in to Substack", { trigger: context.trigger ?? "settings_manual", hasProgress: false, cancellable: false });
-  // Awaiting holds off the host's inactivity watchdog for as long as the person takes.
-  await task.awaiting("Sign in to Substack", "", "cancel");
-  try {
-    const cookies = await getPluginCookie();
-    if (cookies === null) throw new Error("Substack's cookies can be read only in the moss app");
-    let sid = sessionOf(cookies);
-    if (!sid) {
-      sid = await signedIn((await openBrowser(SIGN_IN)).closed);
-      if (!sid) {
-        await task.succeeded("Sign-in dismissed");
-        return { success: true, message: "Sign-in dismissed" };
-      }
-      await closeBrowser().catch(() => {});
-    }
-    // The session cookie names no account, so without this read there is nothing to show or keep copies with.
-    const { id, handle } = await profile(sid);
-    await bind({ boundUserName: handle, boundUserId: id });
-    await task.succeeded(`Signed in to Substack as @${handle}`);
-    return { success: true, message: `Signed in to Substack as @${handle}` };
-  } catch (e) {
-    const message = `Sign-in to Substack failed: ${e instanceof Error ? e.message : e}`;
-    await task.failed(message, true);
-    return { success: false, message };
-  }
+  const api = { startTask, getPluginCookie, openBrowser, closeBrowser, readPluginFile, writePluginFile };
+  const session = (cookies: Cookie[]) => {
+    const key = sessionOf(cookies);
+    return key ? { key } : null;
+  };
+  // The session cookie names no account, so without this read there is nothing to show or keep copies with.
+  return panelSignIn(api, { name: "Substack", url: SIGN_IN, session, account: (s) => profile(s.key) }, context.trigger);
 }
 
 /**

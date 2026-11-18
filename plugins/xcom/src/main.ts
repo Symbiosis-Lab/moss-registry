@@ -6,6 +6,7 @@
 
 import { closeBrowser, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { handoffResult, ifPanel, openAndWait, refusedContent, writeArticle, type Article } from "../../article-handoff";
+import { panelSignIn, SessionEnded, type Cookie } from "../../panel-sign-in";
 
 export interface Part {
   text: string;
@@ -78,26 +79,23 @@ const LOGIN = "https://x.com/i/flow/login";
 const SETTINGS = "https://api.x.com/1.1/account/settings.json";
 /** The x.com web app's own bearer token, public in its script: with the session's cookies, X answers as the signed-in person. */
 const WEB_BEARER = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
-const POLL_MS = 2000;
-
 interface Session {
+  /** The auth_token, which tells one sign-in from the next. */
+  key: string;
   authToken: string;
   csrf?: string;
   /** The numeric account id. */
   id?: string;
 }
 
-function session(cookies: { name: string; value: string }[]): Session | null {
+function session(cookies: Cookie[]): Session | null {
   const get = (name: string) => cookies.find((c) => c.name === name)?.value;
   const authToken = get("auth_token");
   if (!authToken) return null;
   // `twid` is `u=<id>`, percent-encoded and sometimes quoted.
   const id = /u=(\d+)/.exec(decodeURIComponent(get("twid") ?? "").replace(/"/g, ""))?.[1];
-  return { authToken, csrf: get("ct0"), id };
+  return { key: authToken, authToken, csrf: get("ct0"), id };
 }
-
-/** X's 401: the session has ended. A 403 can also be a refused token on a live session. */
-class SessionEnded extends Error {}
 
 /** The account's screen name, from the same call x.com makes for its own settings page. */
 async function screenName(s: Session): Promise<string> {
@@ -109,36 +107,12 @@ async function screenName(s: Session): Promise<string> {
   };
   if (s.csrf) headers["x-csrf-token"] = s.csrf;
   const r = await httpGet(SETTINGS, { headers });
+  // 401: X has ended the session. A 403 can also be a refused token on a live one.
   if (r.status === 401) throw new SessionEnded("X answered 401");
   if (!r.ok) throw new Error(`X answered ${r.status}`);
   const name = JSON.parse(r.text())?.screen_name;
   if (typeof name !== "string" || !name) throw new Error("X's settings carry no screen name");
   return name;
-}
-
-/** Merged into config.json, where the settings row reads it, keeping every other key. */
-async function bind(name: string): Promise<void> {
-  let current: Record<string, unknown> = {};
-  try {
-    current = JSON.parse(await readPluginFile("config.json"));
-  } catch {
-    // None yet.
-  }
-  await writePluginFile("config.json", JSON.stringify({ ...current, boundUserName: name }, null, 2));
-}
-
-/** Polls until a session other than `stale` appears, or the panel closes without one. */
-async function signedIn(closed: Promise<unknown>, stale?: string): Promise<Session | null> {
-  let shut = false;
-  void closed.then(() => (shut = true));
-  for (;;) {
-    await new Promise((r) => setTimeout(r, POLL_MS));
-    // Read once more after a close, so a sign-in finished just before it counts.
-    const cookies = await getPluginCookie();
-    const s = cookies && session(cookies);
-    if (s?.id && s.authToken !== stale) return s;
-    if (shut || cookies === null) return null;
-  }
 }
 
 /** The name the settings row shows; the account id when X will not say it. With `ended`, an ended session is thrown instead. */
@@ -153,40 +127,8 @@ async function nameOf(s: Session, ended = false): Promise<string> {
 }
 
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
-  const task = await startTask("Sign in to X", { trigger: context.trigger ?? "settings_manual", hasProgress: false, cancellable: false });
-  // Awaiting holds off the host's inactivity watchdog for as long as the person takes.
-  await task.awaiting("Sign in to X", "", "cancel");
-  const done = async (name: string) => {
-    await bind(name);
-    await task.succeeded(`Signed in to X as @${name}`);
-    return { success: true, message: `Signed in to X as @${name}` };
-  };
-  try {
-    const cookies = await getPluginCookie();
-    if (cookies === null) throw new Error("X's cookies can be read only in the moss app");
-    const kept = session(cookies);
-    if (kept?.id) {
-      try {
-        return await done(await nameOf(kept, true));
-      } catch (e) {
-        if (!(e instanceof SessionEnded)) throw e;
-      }
-    }
-    const { closed } = await openBrowser(LOGIN);
-    // A session X refused stays in the jar until the new sign-in replaces it.
-    const s = await signedIn(closed, kept?.authToken);
-    if (!s) {
-      await task.succeeded("Sign-in dismissed");
-      return { success: true, message: "Sign-in dismissed" };
-    }
-    const name = await nameOf(s);
-    await closeBrowser().catch(() => {});
-    return await done(name);
-  } catch (e) {
-    const message = `Sign-in to X failed: ${e instanceof Error ? e.message : e}`;
-    await task.failed(message, true);
-    return { success: false, message };
-  }
+  const api = { startTask, getPluginCookie, openBrowser, closeBrowser, readPluginFile, writePluginFile };
+  return panelSignIn(api, { name: "X", url: LOGIN, session, ready: (s) => !!s.id, account: async (s, kept) => ({ boundUserName: await nameOf(s, kept) }) }, context.trigger);
 }
 
 /**

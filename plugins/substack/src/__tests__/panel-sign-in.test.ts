@@ -1,0 +1,59 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { panelSignIn, type Cookie, type SignInApi } from "../../../panel-sign-in";
+
+function fakeApi(jar: () => Cookie[] | null) {
+  const seen = { opened: [] as string[], tasks: [] as string[], files: {} as Record<string, string> };
+  const api: SignInApi = {
+    startTask: async () => ({
+      awaiting: async () => {},
+      succeeded: async (m?: string) => { seen.tasks.push(`succeeded: ${m}`); },
+      failed: async (m: string) => { seen.tasks.push(`failed: ${m}`); },
+    }),
+    getPluginCookie: async () => jar(),
+    openBrowser: async (url) => { seen.opened.push(url); return { closed: new Promise(() => {}) }; },
+    closeBrowser: async () => { throw new Error("already closed"); },
+    readPluginFile: async (path) => { if (!(path in seen.files)) throw new Error("not found"); return seen.files[path]; },
+    writePluginFile: async (path, content) => { seen.files[path] = content; },
+  };
+  return { api, seen };
+}
+
+const site = (account = vi.fn(async (s: { key: string; id?: string }) => ({ boundUserName: s.id! }))) => ({
+  name: "Net",
+  url: "https://net.example/sign-in",
+  session: (cookies: Cookie[]) => {
+    const key = cookies.find((c) => c.name === "sid")?.value;
+    return key ? { key, id: cookies.find((c) => c.name === "uid")?.value } : null;
+  },
+  ready: (s: { id?: string }) => !!s.id,
+  account,
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("panelSignIn", () => {
+  it("fails outside the app, opening nothing", async () => {
+    const { api, seen } = fakeApi(() => null);
+    expect(await panelSignIn(api, site())).toEqual({ success: false, message: "Sign-in to Net failed: Net's cookies can be read only in the moss app" });
+    expect(seen.opened).toEqual([]);
+  });
+
+  it("waits past a session not yet ready, and a panel that fails to close is no failure", async () => {
+    let jar: Cookie[] = [{ name: "sid", value: "a" }];
+    const { api, seen } = fakeApi(() => jar);
+    const account = vi.fn(async (s: { key: string; id?: string }) => ({ boundUserName: s.id! }));
+    vi.useFakeTimers();
+    const done = panelSignIn(api, site(account));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(seen.opened).toEqual(["https://net.example/sign-in"]);
+    jar = [{ name: "sid", value: "b" }];
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(account).not.toHaveBeenCalled();
+    jar = [{ name: "sid", value: "b" }, { name: "uid", value: "9" }];
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await done).toEqual({ success: true, message: "Signed in to Net as @9" });
+    expect(JSON.parse(seen.files["config.json"])).toEqual({ boundUserName: "9" });
+  });
+});

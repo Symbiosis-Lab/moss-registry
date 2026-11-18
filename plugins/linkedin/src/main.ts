@@ -7,6 +7,7 @@
 
 import { closeBrowser, getPluginCookie, getSecret, httpGet, onEvent, openBrowser, openBrowserWithHtml, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { listedByAddress, refusedContent, writeArticle, type Article } from "../../article-handoff";
+import { panelSignIn, type Cookie } from "../../panel-sign-in";
 
 export interface Part {
   text: string;
@@ -196,9 +197,6 @@ export async function delete_copy(job: CopyJob): Promise<CopyResult> {
 const SIGN_IN = "https://www.linkedin.com/login";
 /** The signed-in member, as linkedin.com's own pages read it (OpenCLI's LinkedIn sign-in check reads it the same way). */
 const ME = "https://www.linkedin.com/voyager/api/me";
-const POLL_MS = 2000;
-
-type Cookie = { name: string; value: string };
 const cookie = (cookies: Cookie[], name: string) => cookies.find((c) => c.name === name)?.value || null;
 
 /**
@@ -207,7 +205,7 @@ const cookie = (cookies: Cookie[], name: string) => cookies.find((c) => c.name =
  * only request sign-in makes, with no retry: a failure is reported, never
  * repeated.
  */
-async function me(cookies: Cookie[]): Promise<{ id: string; handle: string }> {
+async function me(cookies: Cookie[]): Promise<{ boundUserName: string; boundUserId: string }> {
   const session = cookie(cookies, "li_at")!;
   const jsession = cookie(cookies, "JSESSIONID");
   // LinkedIn takes the JSESSIONID value, unquoted, as the CSRF token.
@@ -220,58 +218,17 @@ async function me(cookies: Cookie[]): Promise<{ id: string; handle: string }> {
   const id = d?.plainId ?? d?.miniProfile?.entityUrn;
   if (id == null || id === "") throw new Error("LinkedIn names no member");
   const handle = d.miniProfile?.publicIdentifier;
-  return { id: String(id), handle: typeof handle === "string" && handle ? handle : String(id) };
-}
-
-/** Merged into config.json, where the settings row reads boundUserName, keeping every other key. */
-async function bind(fields: Record<string, string>): Promise<void> {
-  let current: Record<string, unknown> = {};
-  try {
-    current = JSON.parse(await readPluginFile("config.json"));
-  } catch {
-    // None yet.
-  }
-  await writePluginFile("config.json", JSON.stringify({ ...current, ...fields }, null, 2));
-}
-
-/** Polls the panel's cookies until a session appears, or the panel closes without one. */
-async function signedIn(closed: Promise<unknown>): Promise<Cookie[] | null> {
-  let shut = false;
-  void closed.then(() => (shut = true));
-  for (;;) {
-    await new Promise((r) => setTimeout(r, POLL_MS));
-    // Read once more after a close, so a sign-in finished just before it counts.
-    const cookies = await getPluginCookie();
-    if (cookies && cookie(cookies, "li_at")) return cookies;
-    if (shut || cookies === null) return null;
-  }
+  return { boundUserName: typeof handle === "string" && handle ? handle : String(id), boundUserId: String(id) };
 }
 
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
-  const task = await startTask("Sign in to LinkedIn", { trigger: context.trigger ?? "settings_manual", hasProgress: false, cancellable: false });
-  // Awaiting holds off the host's inactivity watchdog for as long as the person takes.
-  await task.awaiting("Sign in to LinkedIn", "", "cancel");
-  try {
-    let cookies = await getPluginCookie();
-    if (cookies === null) throw new Error("LinkedIn's cookies can be read only in the moss app");
-    if (!cookie(cookies, "li_at")) {
-      cookies = await signedIn((await openBrowser(SIGN_IN)).closed);
-      if (!cookies) {
-        await task.succeeded("Sign-in dismissed");
-        return { success: true, message: "Sign-in dismissed" };
-      }
-      await closeBrowser().catch(() => {});
-    }
-    // li_at names no member, so without this read there is nothing to show or keep copies with.
-    const { id, handle } = await me(cookies);
-    await bind({ boundUserName: handle, boundUserId: id });
-    await task.succeeded(`Signed in to LinkedIn as @${handle}`);
-    return { success: true, message: `Signed in to LinkedIn as @${handle}` };
-  } catch (e) {
-    const message = `Sign-in to LinkedIn failed: ${e instanceof Error ? e.message : e}`;
-    await task.failed(message, true);
-    return { success: false, message };
-  }
+  const api = { startTask, getPluginCookie, openBrowser, closeBrowser, readPluginFile, writePluginFile };
+  const session = (cookies: Cookie[]) => {
+    const key = cookie(cookies, "li_at");
+    return key ? { key, cookies } : null;
+  };
+  // li_at names no member, so without this read there is nothing to show or keep copies with.
+  return panelSignIn(api, { name: "LinkedIn", url: SIGN_IN, session, account: (s) => me(s.cookies) }, context.trigger);
 }
 
 /**
