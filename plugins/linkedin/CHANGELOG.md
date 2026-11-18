@@ -5,7 +5,8 @@
 - Sign in to LinkedIn with LinkedIn's own sign-in page, opened in moss's panel from the channel's settings. moss remembers the sign-in, shows which profile it is, and does not ask again; if you are already signed in to LinkedIn in the panel, it only records the profile.
 - Without an access token, each post goes to LinkedIn's composer in the panel, filled in: press Post, then list its address under `syndicated:`.
 - The access token field is gone from the settings. A token already in moss's secret store still posts as before, and copies keep going out with it while the panel is signed out.
-- moss keeps each copy with the signed-in profile.
+- Without a token, copies wait while you are signed out of LinkedIn in the panel. Once you sign in to another LinkedIn profile from the settings, moss leaves alone the copies sent from the first.
+- The settings show your public profile name, or your name when you have none.
 
 ## 0.2.0
 

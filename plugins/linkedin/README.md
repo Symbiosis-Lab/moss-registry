@@ -12,7 +12,7 @@ cascade:
 ---
 ```
 
-Sign in from the channel's settings: LinkedIn's own sign-in page opens in moss's panel. moss remembers the sign-in, shows which profile it is, and does not ask again; if you are already signed in to LinkedIn in the panel, it only records the profile.
+Sign in from the channel's settings: LinkedIn's own sign-in page opens in moss's panel. moss remembers the sign-in, shows which profile it is, and does not ask again; if you are already signed in to LinkedIn in the panel, it only records the profile. After you sign in to another profile in the panel, sign in again from the settings so they show it.
 
 When moss sends a copy, LinkedIn's composer opens in the panel with the post filled in: press Post, close the panel, then put the post's address in the page's `syndicated:` list. moss also shows the text, to paste if the composer opens empty.
 

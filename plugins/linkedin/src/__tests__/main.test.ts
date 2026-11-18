@@ -339,8 +339,11 @@ describe("login", () => {
     expect(site.tasks).toEqual(["Sign in to LinkedIn", "succeeded: Sign-in dismissed"]);
   });
 
-  it("shows the member id when LinkedIn gives no public profile name", async () => {
+  it("shows the member's name when LinkedIn gives no public profile name, and the id when it gives neither", async () => {
     site.jar = () => signedIn();
+    site.me = { status: 200, body: { plainId: 123456, miniProfile: { firstName: "Ada", lastName: "Lovelace" } } };
+    expect((await login({})).success).toBe(true);
+    expect(config()).toEqual({ boundUserName: "Ada Lovelace", boundUserId: "123456", boundSession: SESSION });
     site.me = { status: 200, body: { plainId: 123456, miniProfile: {} } };
     expect((await login({})).success).toBe(true);
     expect(config()).toEqual({ boundUserName: "123456", boundUserId: "123456", boundSession: SESSION });

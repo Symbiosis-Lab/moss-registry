@@ -213,10 +213,10 @@ const ME = "https://www.linkedin.com/voyager/api/me";
 const cookie = (cookies: Cookie[], name: string) => cookies.find((c) => c.name === name)?.value || null;
 
 /**
- * The member's id and public profile name, in one request with the panel's
- * session. LinkedIn restricts accounts it sees as automated, so this is the
- * only request sign-in makes, with no retry: a failure is reported, never
- * repeated.
+ * The member's id and public profile name (else their name, else the id),
+ * in one request with the panel's session. LinkedIn restricts accounts it
+ * sees as automated, so this is the only request sign-in makes, with no
+ * retry: a failure is reported, never repeated.
  */
 async function me(cookies: Cookie[], kept: boolean): Promise<{ boundUserName: string; boundUserId: string }> {
   const session = cookie(cookies, "li_at")!;
@@ -232,8 +232,10 @@ async function me(cookies: Cookie[], kept: boolean): Promise<{ boundUserName: st
   const d = JSON.parse(r.text());
   const id = d?.plainId ?? d?.miniProfile?.entityUrn;
   if (id == null || id === "") throw new Error("LinkedIn names no member");
-  const handle = d.miniProfile?.publicIdentifier;
-  return { boundUserName: typeof handle === "string" && handle ? handle : String(id), boundUserId: String(id) };
+  const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const p = d.miniProfile ?? {};
+  const name = text(p.publicIdentifier) || [text(p.firstName), text(p.lastName)].filter(Boolean).join(" ") || String(id);
+  return { boundUserName: name, boundUserId: String(id) };
 }
 
 const SITE = {

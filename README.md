@@ -66,7 +66,7 @@ index, install, update, revoke — and none of it cares which kind is moving.
 
 ## Syndication channels
 
-[Bluesky](plugins/bluesky/README.md), [Mastodon](plugins/mastodon/README.md), [LinkedIn](plugins/linkedin/README.md) and [Threads](plugins/threads/README.md) post copies of site content through moss’s syndication contract. Threads is a preview with manual token renewal; its README records the live API and host redirect checks still needed. [X](plugins/xcom/README.md) signs in through X's own page in moss's panel and hands each copy to X's composer, and [Substack](plugins/substack/README.md) has no posting API, so it hands each article to Substack's own editor. The [syndication harness](harness/syndication/README.md) checks the four that post by themselves locally. Catalog entries are generated from published release manifests, so a source plugin gets no hand-written index entry.
+[Bluesky](plugins/bluesky/README.md), [Mastodon](plugins/mastodon/README.md), [LinkedIn](plugins/linkedin/README.md) and [Threads](plugins/threads/README.md) post copies of site content through moss’s syndication contract; LinkedIn without an access token opens each copy in its own composer instead. Threads is a preview with manual token renewal; its README records the live API and host redirect checks still needed. [X](plugins/xcom/README.md) signs in through X's own page in moss's panel and hands each copy to X's composer, and [Substack](plugins/substack/README.md) has no posting API, so it hands each article to Substack's own editor. The [syndication harness](harness/syndication/README.md) checks the four that post by themselves locally. Catalog entries are generated from published release manifests, so a source plugin gets no hand-written index entry.
 
 ## Starters
 

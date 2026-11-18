@@ -2,7 +2,7 @@
 
 Hands each article on your moss site to your Substack publication, linked back to the original. Substack has no way for a program to post, so you publish in Substack's own editor, inside moss.
 
-Sign in from the channel's settings: Substack's own sign-in page opens in moss's panel. moss remembers the sign-in, shows which account it is, and does not ask again; if you are already signed in to Substack in the panel, it only records the account. Signing in also records your publication's address, its own domain if it has one. Name the channel for a folder of articles in its folder note:
+Sign in from the channel's settings: Substack's own sign-in page opens in moss's panel. moss remembers the sign-in, shows which account it is, and does not ask again; if you are already signed in to Substack in the panel, it only records the account. After you sign in to another account in the panel, sign in again from the settings so they show it. Signing in also records your publication's address, its own domain if it has one. Name the channel for a folder of articles in its folder note:
 
 ```markdown
 ---

@@ -12,7 +12,7 @@ cascade:
 ---
 ```
 
-Sign in once: in the moss app, open the channel's settings and press the connect button. X's own sign-in page opens in moss's panel; sign in as you would on x.com, and the panel closes by itself. The settings then show which account is signed in, and moss stays signed in until you sign out of X in the panel. If you were already signed in to X there, moss only records the account. Closing the panel before signing in leaves things as they were.
+Sign in once: in the moss app, open the channel's settings and press the connect button. X's own sign-in page opens in moss's panel; sign in as you would on x.com, and the panel closes by itself. The settings then show which account is signed in, and moss stays signed in until you sign out of X in the panel. If you were already signed in to X there, moss only records the account. After you sign in to another account in the panel, connect again so the settings show it. Closing the panel before signing in leaves things as they were.
 
 When moss posts a copy, X's composer opens in the panel with the post filled in: press Post, then close the panel. For a thread, the composer holds the first post and moss shows the rest to add as replies. Then put the post's address in the page's `syndicated:` list, and moss keeps track of that copy from then on.
 
@@ -20,10 +20,10 @@ To send long pages as X Articles, turn on Articles in the channel's settings. X 
 
 A post that fits in 280 characters goes out whole, counted as X counts: every link as 23, and Chinese, Japanese, Korean and emoji characters as two. A post written in parts, with a line holding only `---` between blank lines, goes out as a thread. Anything longer, and every titled article, goes out as its title, opening and a link to the original, which X shows as a card.
 
-A copy cannot be edited once posted: X allows edits only in the first 30 minutes and makes each edit a new post, so moss says so when a post changes after its copy went out. Copies are kept with the account that was signed in when they went out; while another account is signed in, moss leaves them alone. If X ends the session, X's sign-in page shows in the panel the next time a copy is handed off.
+A copy cannot be edited once posted: X allows edits only in the first 30 minutes and makes each edit a new post, so moss says so when a post changes after its copy went out. Once you connect a different X account from the one a copy went out from, moss leaves that copy alone. If X ends the session, X's sign-in page shows in the panel the next time a copy is handed off.
 
 ## Network access
 
 - `https://x.com`, in moss's panel: X's sign-in page, composer and article editor.
-- `https://api.x.com/1.1/account/settings.json`, once per sign-in, sent with the panel's X session, to read the account's name for the settings. It is the call x.com makes for its own settings page, with the bearer token x.com's web app uses. Which account is signed in is otherwise read from the panel's own cookies, with nothing sent to X.
+- `https://api.x.com/1.1/account/settings.json`, once per sign-in, sent with the panel's X session, to read the account's name for the settings. It is the call x.com makes for its own settings page, with the bearer token x.com's web app uses. Which account is signed in is otherwise read from the panel's own cookies and the account recorded at sign-in, with nothing sent to X.
 - Nothing else. The plugin reads no page and calls no other service.
