@@ -1,6 +1,6 @@
 {
   "name": "substack",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "display_name": "Substack",
   "description": "Hand each article to Substack's own editor, copied and ready to paste",
   "author": "Symbiosis Lab",
@@ -9,12 +9,14 @@
   "entry": "main.bundle.js",
   "icon": "icon.svg",
   "global_name": "SubstackPlugin",
+  "domain": "substack.com",
   "domains": [
     "substack.com"
   ],
   "contributes": {
     "channel": {
       "display_name": "Substack",
+      "login": true,
       "setup": {
         "settings": [
           {

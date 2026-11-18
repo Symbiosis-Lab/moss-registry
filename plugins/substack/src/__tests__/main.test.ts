@@ -1,14 +1,48 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const panel = { pages: [] as string[], on: {} as Record<string, () => void>, opened: [] as string[], waits: [] as string[] };
+type Cookie = { name: string; value: string };
+const panel = { pages: [] as string[], on: {} as Record<string, () => void>, opened: [] as string[], closes: 0, closed: Promise.resolve() as Promise<unknown>, waits: [] as string[] };
+/** Substack's session in the panel's cookie jar: `jar()` is read on each look, null outside the app. */
+const site = {
+  jar: (): Cookie[] | null => [],
+  profile: { status: 200, body: { id: 7, handle: "ada", name: "Ada" } as unknown },
+  asked: [] as { url: string; headers: Record<string, string> }[],
+  files: {} as Record<string, string>,
+  tasks: [] as string[],
+};
 vi.mock("@symbiosis-lab/moss-api", () => ({
-  openBrowser: vi.fn(async (url: string) => { panel.opened.push(url); return { closed: Promise.resolve() }; }),
+  openBrowser: vi.fn(async (url: string) => { panel.opened.push(url); return { closed: panel.closed }; }),
+  closeBrowser: vi.fn(async () => { panel.closes++; }),
   openBrowserWithHtml: vi.fn(async (html: string) => { panel.pages.push(html); }),
   onEvent: vi.fn(async (name: string, handler: () => void) => { panel.on[name] = handler; return () => {}; }),
-  startTask: vi.fn(async () => ({ awaiting: async (directive: string, venue: string) => { panel.waits.push(`${directive} in ${venue}`); }, succeeded: async () => {}, cancelled: async () => {} })),
+  startTask: vi.fn(async (label: string) => {
+    site.tasks.push(label);
+    return {
+      awaiting: async (directive: string, venue: string) => { panel.waits.push(`${directive} in ${venue}`); },
+      succeeded: async (m?: string) => { site.tasks.push(`succeeded: ${m ?? ""}`); },
+      cancelled: async () => {},
+      failed: async (m: string) => { site.tasks.push(`failed: ${m}`); },
+    };
+  }),
+  getPluginCookie: vi.fn(async () => site.jar()),
+  httpGet: vi.fn(async (url: string, opts: { headers: Record<string, string> }) => {
+    site.asked.push({ url, headers: opts.headers });
+    const { status, body } = site.profile;
+    return { status, ok: status < 300, text: () => JSON.stringify(body) };
+  }),
+  readPluginFile: vi.fn(async (path: string) => {
+    if (!(path in site.files)) throw new Error("not found");
+    return site.files[path];
+  }),
+  writePluginFile: vi.fn(async (path: string, content: string) => { site.files[path] = content; }),
 }));
 
-import { find_copy, publish_copy, type CopyJob } from "../main";
+import { copy_account, find_copy, login, publish_copy, type CopyJob } from "../main";
+
+const SIGN_IN = "https://substack.com/sign-in";
+const PROFILE = "https://substack.com/api/v1/user/profile/self";
+const signedIn = (): Cookie[] => [{ name: "substack.sid", value: "s%3Asid1" }, { name: "ab_testing_id", value: "x" }];
+const config = () => JSON.parse(site.files["config.json"] ?? "{}");
 
 const HOME = "https://rivers.substack.com";
 const PAGE = "https://example.org/writing/on-rivers/";
@@ -23,7 +57,12 @@ const serve = (status: number, body = "") => vi.stubGlobal("fetch", vi.fn(async 
 
 beforeEach(() => {
   vi.unstubAllGlobals();
-  Object.assign(panel, { pages: [], on: {}, opened: [], waits: [] });
+  Object.assign(panel, { pages: [], on: {}, opened: [], closes: 0, closed: Promise.resolve(), waits: [] });
+  Object.assign(site, { jar: () => [], profile: { status: 200, body: { id: 7, handle: "ada", name: "Ada" } }, asked: [], files: {}, tasks: [] });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("publish_copy", () => {
@@ -84,5 +123,99 @@ describe("find_copy", () => {
     await expect(find_copy(job({ op: "find" }))).rejects.toThrow("503");
     serve(200, "<html>Sign in</html>");
     await expect(find_copy(job({ op: "find" }))).rejects.toThrow("not a feed");
+  });
+});
+
+describe("login", () => {
+  /** Runs `login` with the poll's clock advanced by hand, the panel open until `closed`. */
+  async function signIn(steps: (tick: () => Promise<void>) => Promise<void>, closed: Promise<unknown> = new Promise(() => {})) {
+    panel.closed = closed;
+    vi.useFakeTimers();
+    const done = login({});
+    const tick = () => vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(0);
+    await steps(tick);
+    return done;
+  }
+
+  it("opens Substack's own sign-in page in the panel, and shows the account's handle once signed in", async () => {
+    site.files["config.json"] = JSON.stringify({ publication: HOME });
+    const r = await signIn(async (tick) => {
+      expect(panel.opened).toEqual([SIGN_IN]);
+      expect(panel.waits).toEqual(["Sign in to Substack in "]);
+      await tick();
+      expect(site.asked).toEqual([]);
+      site.jar = () => signedIn();
+      await tick();
+    });
+    expect(r).toEqual({ success: true, message: "Signed in to Substack as @ada" });
+    expect(config()).toEqual({ publication: HOME, boundUserName: "ada", boundUserId: "7" });
+    expect(site.asked).toEqual([{ url: PROFILE, headers: expect.objectContaining({ cookie: "substack.sid=s%3Asid1" }) }]);
+    expect(panel.closes).toBe(1);
+    expect(site.tasks).toEqual(["Sign in to Substack", "succeeded: Signed in to Substack as @ada"]);
+  });
+
+  it("records an account already signed in without opening the panel", async () => {
+    site.jar = () => signedIn();
+    expect(await login({})).toEqual({ success: true, message: "Signed in to Substack as @ada" });
+    expect(panel.opened).toEqual([]);
+    expect(config()).toEqual({ boundUserName: "ada", boundUserId: "7" });
+    expect(site.asked).toHaveLength(1);
+  });
+
+  it("takes closing the panel as a dismissal, and records no account", async () => {
+    let close!: () => void;
+    const closed = new Promise((resolve) => { close = () => resolve({ type: "user" }); });
+    const r = await signIn(async (tick) => {
+      await tick();
+      close();
+      await tick();
+    }, closed);
+    expect(r).toEqual({ success: true, message: "Sign-in dismissed" });
+    expect(site.files["config.json"]).toBeUndefined();
+    expect(site.asked).toEqual([]);
+    expect(site.tasks).toEqual(["Sign in to Substack", "succeeded: Sign-in dismissed"]);
+  });
+
+  it("shows the account id when Substack's profile has no handle", async () => {
+    site.jar = () => signedIn();
+    site.profile = { status: 200, body: { id: 7 } };
+    expect((await login({})).success).toBe(true);
+    expect(config()).toEqual({ boundUserName: "7", boundUserId: "7" });
+  });
+
+  it("fails, recording nothing, when Substack will not say which account it is", async () => {
+    site.jar = () => signedIn();
+    site.profile = { status: 403, body: {} };
+    const r = await login({});
+    expect(r).toEqual({ success: false, message: "Sign-in to Substack failed: Substack answered 403" });
+    expect(site.files["config.json"]).toBeUndefined();
+    expect(site.asked).toHaveLength(1);
+  });
+});
+
+describe("copy_account", () => {
+  const query = (config: Record<string, unknown> = {}) => ({ channel: "substack", config });
+  const fetched = vi.fn();
+  beforeEach(() => { fetched.mockReset(); vi.stubGlobal("fetch", fetched); });
+
+  it("fails, never signed out, where Substack's session cannot be read", async () => {
+    site.jar = () => null;
+    const r = await copy_account(query({ boundUserId: "7" }));
+    expect(r.success).toBe(false);
+    expect(r.copy?.signed_out).toBeUndefined();
+  });
+
+  it("is signed out when the session holds no sign-in", async () => {
+    site.jar = () => [{ name: "ab_testing_id", value: "x" }];
+    expect(await copy_account(query({ boundUserId: "7", boundUserName: "ada" }))).toEqual({ success: true, copy: { signed_out: true } });
+  });
+
+  it("names the account recorded at sign-in, without asking Substack", async () => {
+    site.jar = () => signedIn();
+    expect(await copy_account(query({ boundUserId: "7", boundUserName: "ada" }))).toEqual({ success: true, copy: { account: "7", name: "@ada" } });
+    expect(await copy_account(query())).toEqual({ success: true, copy: {} });
+    expect(site.asked).toEqual([]);
+    expect(fetched).not.toHaveBeenCalled();
   });
 });

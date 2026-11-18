@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+
+- Sign in to Substack with Substack's own sign-in page, opened in moss's panel from the channel's settings. moss remembers the sign-in, shows which account it is, and does not ask again; if you are already signed in to Substack in the panel, it only records the account.
+- moss keeps each article with the signed-in account, and waits for a sign-in when there is none.
+
 ## 0.1.0
 
 - A preview (`"preview": true`): moss offers and installs it only for users who have turned on Preview features in its Settings.
