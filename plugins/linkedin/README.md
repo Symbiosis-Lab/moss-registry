@@ -31,6 +31,6 @@ When a post changes, a copy moss posted has its text edited in place, and the ca
 ## Network access
 
 - `https://www.linkedin.com`, in moss's panel: LinkedIn's sign-in page, its composer and its article editor.
-- `https://www.linkedin.com/voyager/api/me`, once per sign-in, sent with the panel's LinkedIn session, to read your member id and profile name for the settings. It is the call linkedin.com's own pages make. LinkedIn restricts accounts it takes for automated, so this request is never repeated or retried; which profile is signed in is otherwise read from the panel's own cookies and the profile recorded at sign-in, with nothing sent to LinkedIn.
+- `https://www.linkedin.com/voyager/api/me`, once per sign-in, sent with the panel's LinkedIn session, to read your member id and profile name for the settings. It is the call linkedin.com's own pages make. LinkedIn restricts accounts it takes for automated, so this request is never repeated or retried; otherwise moss reads only whether the panel holds a session, and uses the profile recorded at sign-in, with nothing sent to LinkedIn.
 - `https://api.linkedin.com`, with an access token: `GET /v2/userinfo` for your member id, and `POST` and `DELETE` on `/rest/posts` for your own posts.
 - Nothing else. The plugin reads no page and calls no other service.

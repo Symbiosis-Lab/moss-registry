@@ -37,7 +37,7 @@ export interface SignInSite<S extends { key: string }> {
   name: string;
   /** The network's own sign-in page. */
   url: string;
-  /** The session in the cookies, if any; `key` tells one sign-in from the next. */
+  /** The session in the cookies, if any; `key` tells one sign-in from the next, `id` names the account where the cookies say it. */
   session(cookies: Cookie[]): S | null;
   /** Whether the session is complete enough to record. Default: always. */
   ready?(session: S): boolean;
@@ -66,16 +66,8 @@ async function bind(api: SignInApi, fields: Record<string, string>): Promise<voi
   await api.writePluginFile("config.json", JSON.stringify({ ...(await savedConfig(api)), ...fields }, null, 2));
 }
 
-/**
- * A keyed SHA-256 of the session cookie, so config.json can tell the sign-in
- * that recorded the account from a later one without keeping the cookie.
- * moss's plugin engine offers crypto.subtle's HMAC but not `digest`.
- */
-async function fingerprint(site: string, key: string): Promise<string> {
-  const enc = new TextEncoder();
-  const hmac = await crypto.subtle.importKey("raw", enc.encode(`moss ${site} session`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return Array.from(new Uint8Array(await crypto.subtle.sign("HMAC", hmac, enc.encode(key))), (b) => b.toString(16).padStart(2, "0")).join("");
-}
+/** The account as the person knows it: `@` and its handle, or the name alone where the sign-in recorded no handle (`boundUserHandle: ""`). */
+const named = (fields: Record<string, unknown>) => (fields.boundUserHandle === "" ? `${fields.boundUserName}` : `@${fields.boundUserName}`);
 
 /** Polls until a ready session other than `stale` appears, or the panel closes without one. */
 async function signedIn<S extends { key: string }>(api: SignInApi, site: SignInSite<S>, closed: Promise<unknown>, stale?: string): Promise<S | null> {
@@ -96,9 +88,9 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
   // Awaiting holds off the host's inactivity watchdog for as long as the person takes. moss shows
   // no cancel for it and tells the plugin of none, so closing the panel is the only way out.
   await task.awaiting(`Sign in to ${site.name}`, "");
-  const done = async (s: S, fields: { boundUserName: string } & Record<string, string>) => {
-    await bind(api, { ...fields, boundSession: await fingerprint(site.name, s.key) });
-    const message = `Signed in to ${site.name} as @${fields.boundUserName}`;
+  const done = async (fields: { boundUserName: string } & Record<string, string>) => {
+    await bind(api, fields);
+    const message = `Signed in to ${site.name} as ${named(fields)}`;
     await task.succeeded(message);
     return { success: true, message };
   };
@@ -110,7 +102,7 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
     const kept = site.session(cookies);
     if (kept && (site.ready?.(kept) ?? true)) {
       try {
-        return await done(kept, await site.account(kept, true, config));
+        return await done(await site.account(kept, true, config));
       } catch (e) {
         if (!(e instanceof SessionEnded)) throw e;
       }
@@ -123,7 +115,7 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
       return { success: true, message: "Sign-in dismissed" };
     }
     await api.closeBrowser().catch(() => {});
-    return await done(s, await site.account(s, false, config));
+    return await done(await site.account(s, false, config));
   } catch (e) {
     const message = e instanceof SignInRefused ? e.message : `Sign-in to ${site.name} failed: ${e instanceof Error ? e.message : e}`;
     await task.failed(message, true);
@@ -146,14 +138,12 @@ export interface AccountAnswer {
 }
 
 /**
- * The account each copy is tied to, from the panel's session and the record
- * the sign-in made of it. It is asked often, so it sends nothing to the
- * network. A session no sign-in here recorded (another account signed in in
- * the panel since, or none recorded yet) ties copies to no account.
- * `postsWithoutPanel` says copies are sent some other way, so a missing
- * session leaves them untied rather than signed out.
+ * The account each copy is tied to: the one the session names (`id`), else
+ * the one the last sign-in recorded. It is asked often, so it sends nothing
+ * to the network. `postsWithoutPanel` says copies are sent some other way, so
+ * a missing session leaves them untied rather than signed out.
  */
-export async function panelAccount<S extends { key: string }>(
+export async function panelAccount<S extends { key: string; id?: string }>(
   api: Pick<SignInApi, "getPluginCookie">,
   site: Pick<SignInSite<S>, "name" | "session">,
   config: Record<string, unknown>,
@@ -170,7 +160,9 @@ export async function panelAccount<S extends { key: string }>(
     if (await postsWithoutPanel?.()) return { success: true, copy: {} };
     return cookies ? { success: true, copy: { signed_out: true } } : { success: false, message: `${site.name}'s session can be read only in the moss app` };
   }
-  const { boundUserId: id, boundUserName: name, boundSession } = config;
-  if (typeof id !== "string" || !id || boundSession !== (await fingerprint(site.name, s.key))) return { success: true, copy: {} };
-  return { success: true, copy: { account: id, ...(typeof name === "string" && name ? { name: `@${name}` } : {}) } };
+  const { boundUserId: recorded, boundUserName: name } = config;
+  const id = s.id || (typeof recorded === "string" ? recorded : "");
+  if (!id) return { success: true, copy: {} };
+  // The recorded name is another account's when the session names one the sign-in did not record.
+  return { success: true, copy: { account: id, ...(id === recorded && typeof name === "string" && name ? { name: named(config) } : {}) } };
 }

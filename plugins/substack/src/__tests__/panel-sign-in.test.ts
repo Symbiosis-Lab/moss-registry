@@ -55,7 +55,7 @@ describe("panelSignIn", () => {
     jar = [{ name: "sid", value: "b" }, { name: "uid", value: "9" }];
     await vi.advanceTimersByTimeAsync(2000);
     expect(await done).toEqual({ success: true, message: "Signed in to Net as @9" });
-    expect(JSON.parse(seen.files["config.json"])).toEqual({ boundUserName: "9", boundSession: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(JSON.parse(seen.files["config.json"])).toEqual({ boundUserName: "9" });
   });
 
   it("stops waiting, as dismissed, once the cookies can no longer be read", async () => {
@@ -103,10 +103,11 @@ describe("panelAccount", () => {
     expect(await panelAccount(fakeApi(signedIn("a")).api, site(), config)).toEqual({ success: true, copy: { account: "9", name: "@ada" } });
   });
 
-  it("ties copies to no account once another session is in the panel, or none was recorded", async () => {
-    const config = await bound("a");
-    expect(await panelAccount(fakeApi(signedIn("b")).api, site(), config)).toEqual({ success: true, copy: {} });
-    expect(await panelAccount(fakeApi(signedIn("a")).api, site(), { boundUserId: "9", boundUserName: "ada" })).toEqual({ success: true, copy: {} });
+  it("answers the account the session names, else the one recorded, and none when neither says", async () => {
+    expect(await panelAccount(fakeApi(signedIn("b")).api, site(), { boundUserId: "8", boundUserName: "bo" })).toEqual({ success: true, copy: { account: "9" } });
+    const unnamed = fakeApi(() => [{ name: "sid", value: "a" }]).api;
+    expect(await panelAccount(unnamed, site(), { boundUserId: "8", boundUserName: "bo", boundUserHandle: "" })).toEqual({ success: true, copy: { account: "8", name: "bo" } });
+    expect(await panelAccount(unnamed, site(), {})).toEqual({ success: true, copy: {} });
   });
 
   it("is signed out only when the cookies were read and hold no session", async () => {

@@ -218,7 +218,7 @@ const cookie = (cookies: Cookie[], name: string) => cookies.find((c) => c.name =
  * sees as automated, so this is the only request sign-in makes, with no
  * retry: a failure is reported, never repeated.
  */
-async function me(cookies: Cookie[], kept: boolean): Promise<{ boundUserName: string; boundUserId: string }> {
+async function me(cookies: Cookie[], kept: boolean): Promise<{ boundUserName: string; boundUserId: string; boundUserHandle: string }> {
   const session = cookie(cookies, "li_at")!;
   const jsession = cookie(cookies, "JSESSIONID");
   // LinkedIn takes the JSESSIONID value, unquoted, as the CSRF token.
@@ -234,8 +234,9 @@ async function me(cookies: Cookie[], kept: boolean): Promise<{ boundUserName: st
   if (id == null || id === "") throw new Error("LinkedIn names no member");
   const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const p = d.miniProfile ?? {};
-  const name = text(p.publicIdentifier) || [text(p.firstName), text(p.lastName)].filter(Boolean).join(" ") || String(id);
-  return { boundUserName: name, boundUserId: String(id) };
+  const handle = text(p.publicIdentifier);
+  // Written empty too, so a later sign-in without a public profile name drops the "@".
+  return { boundUserName: handle || [text(p.firstName), text(p.lastName)].filter(Boolean).join(" ") || String(id), boundUserId: String(id), boundUserHandle: handle };
 }
 
 const SITE = {

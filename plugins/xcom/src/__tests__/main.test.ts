@@ -51,7 +51,6 @@ const signedIn = (token = "tok"): Cookie[] => [
   { name: "twid", value: '"u%3D42"' },
   { name: "guest_id", value: "v1" },
 ];
-const SESSION = expect.stringMatching(/^[0-9a-f]{64}$/);
 const config = () => JSON.parse(x.files["config.json"] ?? "{}");
 
 function job(over: Partial<CopyJob> = {}): CopyJob {
@@ -178,7 +177,7 @@ describe("login", () => {
       await tick();
     });
     expect(r).toEqual({ success: true, message: "Signed in to X as @alex" });
-    expect(config()).toEqual({ articles: true, boundUserName: "alex", boundUserId: "42", boundSession: SESSION });
+    expect(config()).toEqual({ articles: true, boundUserName: "alex", boundUserId: "42" });
     expect(x.asked).toEqual([{
       url: "https://api.x.com/1.1/account/settings.json",
       headers: expect.objectContaining({ cookie: "auth_token=tok; ct0=csrf1", "x-csrf-token": "csrf1", authorization: expect.stringMatching(/^Bearer AAAA/) }),
@@ -193,7 +192,7 @@ describe("login", () => {
     expect(r.success).toBe(true);
     expect(panel.opened).toEqual([]);
     expect(panel.closes).toBe(0);
-    expect(config()).toEqual({ boundUserName: "alex", boundUserId: "42", boundSession: SESSION });
+    expect(config()).toEqual({ boundUserName: "alex", boundUserId: "42" });
   });
 
   it("takes closing the panel as a dismissal, and records no account", async () => {
@@ -214,7 +213,7 @@ describe("login", () => {
     x.settings = { status: 500, body: {} };
     const r = await login({});
     expect(r.success).toBe(true);
-    expect(config()).toEqual({ boundUserName: "42", boundUserId: "42", boundSession: SESSION });
+    expect(config()).toEqual({ boundUserName: "42", boundUserId: "42" });
   });
 
   it("shows the account id when X will not say the name after a sign-in in the panel", async () => {
@@ -224,7 +223,7 @@ describe("login", () => {
       await tick();
     });
     expect(r.success).toBe(true);
-    expect(config()).toEqual({ boundUserName: "42", boundUserId: "42", boundSession: SESSION });
+    expect(config()).toEqual({ boundUserName: "42", boundUserId: "42" });
     expect(panel.closes).toBe(1);
   });
 
@@ -234,7 +233,7 @@ describe("login", () => {
     const r = await login({});
     expect(panel.opened).toEqual([]);
     expect(r.success).toBe(true);
-    expect(config()).toEqual({ boundUserName: "42", boundUserId: "42", boundSession: SESSION });
+    expect(config()).toEqual({ boundUserName: "42", boundUserId: "42" });
   });
 
   it("asks for a new sign-in when X refuses the session the panel still holds, and waits for the new one", async () => {
@@ -249,7 +248,7 @@ describe("login", () => {
       await tick();
     });
     expect(r).toEqual({ success: true, message: "Signed in to X as @alex" });
-    expect(config()).toEqual({ boundUserName: "alex", boundUserId: "42", boundSession: SESSION });
+    expect(config()).toEqual({ boundUserName: "alex", boundUserId: "42" });
   });
 });
 
@@ -268,14 +267,17 @@ describe("copy_account", () => {
     expect(await copy_account(query({ boundUserName: "alex" }))).toEqual({ success: true, copy: { signed_out: true } });
   });
 
-  it("names the account recorded at sign-in, without asking X, and no account once another signs in", async () => {
+  it("names the account recorded at sign-in, without asking X", async () => {
     x.jar = () => signedIn();
     expect((await login({})).success).toBe(true);
     const asked = x.asked.length;
     expect(await copy_account(query(config()))).toEqual({ success: true, copy: { account: "42", name: "@alex" } });
-    x.jar = () => signedIn("other");
-    expect(await copy_account(query(config()))).toEqual({ success: true, copy: {} });
-    expect(await copy_account(query({ boundUserName: "alex", boundUserId: "42" }))).toEqual({ success: true, copy: {} });
     expect(x.asked).toHaveLength(asked);
+  });
+
+  it("answers the account twid names, without the recorded name, once another is signed in in the panel", async () => {
+    x.jar = () => signedIn();
+    expect(await copy_account(query({ boundUserName: "ada", boundUserId: "7" }))).toEqual({ success: true, copy: { account: "42" } });
+    expect(x.asked).toEqual([]);
   });
 });
