@@ -1,12 +1,13 @@
 /**
  * LinkedIn channel: posts one copy per call, as moss's syndication contract
- * asks. moss decides what is due and shapes the text; this turns a job into a
- * post on the author's own member profile through LinkedIn's Posts API. The
- * author signs in once, on LinkedIn's own sign-in page in moss's panel.
+ * asks. moss decides what is due and shapes the text; with an access token
+ * this posts it on the author's member profile through LinkedIn's Posts API,
+ * and without one hands it to LinkedIn's composer in moss's panel. The
+ * author signs in once, on LinkedIn's own sign-in page in the panel.
  */
 
 import { closeBrowser, getPluginCookie, getSecret, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
-import { listedByAddress, refusedContent, writeArticle, type Article } from "../../article-handoff";
+import { ifPanel, listedByAddress, openAndWait, refusedContent, writeArticle, type Article } from "../../article-handoff";
 import { panelAccount, panelSignIn, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface Part {
@@ -128,11 +129,29 @@ function refused(e: unknown): CopyResult {
 /** LinkedIn's API makes posts, not articles: an article goes through its own editor. */
 const ARTICLES = { name: "LinkedIn", url: "https://www.linkedin.com/article/new/" };
 
+/** LinkedIn's own composer, filled with `text`; LinkedIn does not document these two parameters. */
+const COMPOSER = "https://www.linkedin.com/feed/?shareActive=true&text=";
+
+/**
+ * Without an access token, the copy goes to LinkedIn's composer in the
+ * panel, where the author presses Post. The text comes back too, to paste
+ * should the composer open empty; a teaser's text ends with the page's
+ * address, from which the composer makes the card.
+ */
+async function toComposer(job: CopyJob): Promise<CopyResult> {
+  const text = job.parts?.[0]?.text;
+  if (!text) return refusedContent("the copy has no text");
+  const open_url = `${COMPOSER}${encodeURIComponent(text)}`;
+  await ifPanel("LinkedIn", openAndWait({ openBrowser, startTask }, "post", "LinkedIn", open_url));
+  return { success: true, copy: { handoff: { text, open_url } } };
+}
+
 export async function publish_copy(job: CopyJob): Promise<CopyResult> {
   if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask }, job.article, ARTICLES);
   let a: Account;
   let author: string;
   try {
+    if (!(await getSecret("access_token"))) return toComposer(job);
     a = await account(job);
     // The member's id, from the sign-in scopes `openid profile`.
     author = `urn:li:person:${(await call(a, "GET", "/v2/userinfo")).data.sub}`;

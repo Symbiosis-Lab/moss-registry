@@ -40,7 +40,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   writePluginFile: vi.fn(async (path: string, content: string) => { site.files[path] = content; }),
 }));
 
-import { getPluginCookie } from "@symbiosis-lab/moss-api";
+import { getPluginCookie, getSecret } from "@symbiosis-lab/moss-api";
 import { copy_account, delete_copy, littleText, login, publish_copy, update_copy, type CopyJob } from "../main";
 
 const SIGN_IN = "https://www.linkedin.com/login";
@@ -168,11 +168,36 @@ describe("publish_copy", () => {
     }
   });
 
-  it("says a missing token is a sign-in problem, without calling LinkedIn", async () => {
+  it("without a token, opens LinkedIn's composer filled with the post, and waits for the author", async () => {
     const li = fakeLinkedin();
     secrets.access_token = null;
-    expect((await publish_copy(job())).copy?.refused?.cause).toBe("auth");
+    const text = "Autumn's first hotpot (by the river) #food https://example.org/a_b";
+    const open_url = `https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(text)}`;
+    let close!: () => void;
+    panel.closed = new Promise((resolve) => { close = () => resolve({ type: "user" }); });
+    let settled = false;
+    const sent = publish_copy(job()).then((r) => { settled = true; return r; });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(panel.opened).toEqual([open_url]);
+    expect(panel.waits).toEqual(["post in LinkedIn"]);
+    expect(settled).toBe(false);
+    close();
+    expect(await sent).toEqual({ success: true, copy: { handoff: { text, open_url } } });
     expect(li.calls).toEqual([]);
+  });
+
+  it("refuses, opening nothing, when the token cannot be read", async () => {
+    vi.mocked(getSecret).mockRejectedValueOnce(new Error("keychain locked"));
+    const r = await publish_copy(job());
+    expect(r.copy?.refused?.cause).toBe("network");
+    expect(panel.opened).toEqual([]);
+  });
+
+  it("without a token, hands a teaser to the composer with the page's address for its card", async () => {
+    secrets.access_token = null;
+    const text = "On rivers\n\nA walk.\n\nhttps://notes.example.org/notes/a/";
+    const r = await publish_copy(job({ form: "teaser", parts: [{ text, links: ["https://notes.example.org/notes/a/"] }], teaser: { title: "On rivers", description: "A walk.", url: "https://notes.example.org/notes/a/" } }));
+    expect(r.copy?.handoff?.open_url).toBe(`https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(text)}`);
   });
 
   it("sends the token nowhere but LinkedIn or a local test server", async () => {
