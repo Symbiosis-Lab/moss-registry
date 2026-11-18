@@ -2,7 +2,7 @@
 
 Hands each article on your moss site to your Substack publication, linked back to the original. Substack has no way for a program to post, so you publish in Substack's own editor, inside moss.
 
-Sign in from the channel's settings: Substack's own sign-in page opens in moss's panel. moss remembers the sign-in, shows which account it is, and does not ask again; if you are already signed in to Substack in the panel, it only records the account. Set the publication's address there too, such as `https://example.substack.com`, or its own domain if it has one, and name the channel for a folder of articles in its folder note:
+Sign in from the channel's settings: Substack's own sign-in page opens in moss's panel. moss remembers the sign-in, shows which account it is, and does not ask again; if you are already signed in to Substack in the panel, it only records the account. Signing in also records your publication's address, its own domain if it has one. Name the channel for a folder of articles in its folder note:
 
 ```markdown
 ---
@@ -21,6 +21,6 @@ Check tables, footnotes and pictures after pasting.
 ## Network access
 
 - `https://substack.com`, in moss's panel: Substack's sign-in page.
-- `https://substack.com/api/v1/user/profile/self`, once per sign-in, sent with the panel's Substack session, to read the account's id and handle for the settings. Which account is signed in is otherwise read from the panel's own cookies and the account recorded at sign-in, with nothing sent to Substack.
-- Your publication's address: `GET /feed`, its public feed, to find the published post.
+- `https://substack.com/api/v1/user/profile/self`, once per sign-in, sent with the panel's Substack session, to read the account's id and handle for the settings and its publication's address. Which account is signed in is otherwise read from the panel's own cookies and the account recorded at sign-in, with nothing sent to Substack.
+- Your publication's `example.substack.com` address, even when it has its own domain: `GET /feed`, its public feed, to find the published post.
 - Nothing else. The editor opens in moss's panel, and the plugin reads no page.

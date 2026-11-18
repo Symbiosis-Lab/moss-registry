@@ -22,9 +22,16 @@
           {
             "key": "publication",
             "type": "string",
-            "required": true,
+            "hidden": true,
             "label": "Publication",
-            "description": "Your Substack's address, such as https://example.substack.com, or its own domain."
+            "description": "Your Substack's address, such as https://example.substack.com, or its own domain. Signing in fills it."
+          },
+          {
+            "key": "substack_address",
+            "type": "string",
+            "hidden": true,
+            "label": "Substack address",
+            "description": "The publication's example.substack.com address, where its feed is read. Signing in fills it."
           }
         ]
       },

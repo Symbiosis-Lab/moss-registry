@@ -9,7 +9,7 @@
 
 import { closeBrowser, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { handoffResult, writeArticle, type Article } from "../../article-handoff";
-import { panelSignIn, type Cookie } from "../../panel-sign-in";
+import { panelSignIn, SignInRefused, type Cookie } from "../../panel-sign-in";
 
 export interface CopyJob {
   op: "publish" | "update" | "delete" | "find";
@@ -46,7 +46,7 @@ function editor(job: CopyJob): string | CopyResult {
   try {
     url = new URL(address);
   } catch {
-    return unset("set your Substack's address first");
+    return unset("sign in to Substack first");
   }
   return url.protocol === "https:" ? `${url.origin}/publish/post` : unset(`your Substack's address must start with https://, not ${address}`);
 }
@@ -66,7 +66,7 @@ const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").repl
 export async function find_copy(job: CopyJob): Promise<CopyResult> {
   const url = editor(job);
   if (typeof url !== "string") return url;
-  const home = new URL(url).origin;
+  const home = feedHome(job.config, url);
   const r = await fetch(`${home}/feed`);
   if (!r.ok) throw new Error(`${home}/feed answered ${r.status}`);
   const feed = await r.text();
@@ -88,14 +88,59 @@ const SIGN_IN = "https://substack.com/sign-in";
 const PROFILE = "https://substack.com/api/v1/user/profile/self";
 const sessionOf = (cookies: Cookie[]) => cookies.find((c) => c.name === "substack.sid")?.value || null;
 
-/** The account's id and handle, from one read of Substack's profile with the panel's session. */
-async function profile(sid: string): Promise<{ boundUserName: string; boundUserId: string }> {
+interface Publication {
+  subdomain?: string;
+  custom_domain?: string | null;
+}
+
+/**
+ * The account's primary publication, found as python-substack's
+ * get_user_primary_publication finds it: `primaryPublication`, else the
+ * `publicationUsers` entry marked `is_primary`, else the first.
+ */
+function primary(p: { primaryPublication?: Publication | null; publicationUsers?: { is_primary?: boolean; publication?: Publication }[] | null }): Publication | null {
+  if (p.primaryPublication) return p.primaryPublication;
+  const users = p.publicationUsers ?? [];
+  return (users.find((u) => u.is_primary) ?? users[0])?.publication ?? null;
+}
+
+const custom = (pub: Publication) => (typeof pub.custom_domain === "string" && pub.custom_domain ? `https://${pub.custom_domain}` : null);
+const onSubstack = (pub: Publication) => (typeof pub.subdomain === "string" && /^[a-z0-9-]+$/i.test(pub.subdomain) ? `https://${pub.subdomain}.substack.com` : null);
+
+/** Where the publication's feed is read: moss lets the plugin fetch only substack.com and its subdomains. */
+function feedHome(config: Record<string, unknown>, editor: string): string {
+  const address = config.substack_address;
+  return typeof address === "string" && /^https:\/\/[a-z0-9-]+\.substack\.com$/i.test(address) ? address : new URL(editor).origin;
+}
+
+/**
+ * The account's id and handle, and its publication's address, from one read
+ * of Substack's profile with the panel's session. An address already set is
+ * kept; the substack.com address is recorded only for that same publication.
+ */
+async function profile(sid: string, config: Record<string, unknown>): Promise<{ boundUserName: string } & Record<string, string>> {
   const r = await httpGet(PROFILE, { headers: { cookie: `substack.sid=${sid}`, accept: "application/json" } });
   if (!r.ok) throw new Error(`Substack answered ${r.status}`);
   const p = JSON.parse(r.text());
   if (p?.id == null) throw new Error("Substack's profile names no account");
   const id = String(p.id);
-  return { boundUserName: typeof p.handle === "string" && p.handle ? p.handle : id, boundUserId: id };
+  const fields: { boundUserName: string } & Record<string, string> = { boundUserName: typeof p.handle === "string" && p.handle ? p.handle : id, boundUserId: id };
+  const pub = primary(p);
+  const learned = pub && (custom(pub) ?? onSubstack(pub));
+  const kept = typeof config.publication === "string" && config.publication.trim() ? config.publication.trim().replace(/\/+$/, "") : null;
+  if (!kept && !learned) throw new SignInRefused("This Substack account has no publication yet.");
+  if (!kept) fields.publication = learned!;
+  const address = pub && onSubstack(pub);
+  if (address && [learned, address].includes(kept ?? learned)) fields.substack_address = address;
+  return fields;
+}
+
+async function saved(): Promise<Record<string, unknown>> {
+  try {
+    return JSON.parse(await readPluginFile("config.json"));
+  } catch {
+    return {};
+  }
 }
 
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
@@ -105,7 +150,7 @@ export async function login(context: { trigger?: TriggerContext } = {}): Promise
     return key ? { key } : null;
   };
   // The session cookie names no account, so without this read there is nothing to show or keep copies with.
-  return panelSignIn(api, { name: "Substack", url: SIGN_IN, session, account: (s) => profile(s.key) }, context.trigger);
+  return panelSignIn(api, { name: "Substack", url: SIGN_IN, session, account: async (s) => profile(s.key, await saved()) }, context.trigger);
 }
 
 /**

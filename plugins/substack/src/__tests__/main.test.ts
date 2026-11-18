@@ -5,7 +5,7 @@ const panel = { pages: [] as string[], on: {} as Record<string, () => void>, ope
 /** Substack's session in the panel's cookie jar: `jar()` is read on each look, null outside the app. */
 const site = {
   jar: (): Cookie[] | null => [],
-  profile: { status: 200, body: { id: 7, handle: "ada", name: "Ada" } as unknown },
+  profile: { status: 200, body: { id: 7, handle: "ada", name: "Ada", primaryPublication: { subdomain: "rivers", custom_domain: null } } as unknown },
   asked: [] as { url: string; headers: Record<string, string> }[],
   files: {} as Record<string, string>,
   tasks: [] as string[],
@@ -58,7 +58,7 @@ const serve = (status: number, body = "") => vi.stubGlobal("fetch", vi.fn(async 
 beforeEach(() => {
   vi.unstubAllGlobals();
   Object.assign(panel, { pages: [], on: {}, opened: [], closes: 0, closed: Promise.resolve(), waits: [] });
-  Object.assign(site, { jar: () => [], profile: { status: 200, body: { id: 7, handle: "ada", name: "Ada" } }, asked: [], files: {}, tasks: [] });
+  Object.assign(site, { jar: () => [], profile: { status: 200, body: { id: 7, handle: "ada", name: "Ada", primaryPublication: { subdomain: "rivers", custom_domain: null } } }, asked: [], files: {}, tasks: [] });
 });
 
 afterEach(() => {
@@ -87,7 +87,7 @@ describe("publish_copy", () => {
 
   it("refuses without the publication's address, and says when one is not https", async () => {
     for (const publication of [undefined, "", "rivers"]) {
-      expect((await publish_copy(job({ config: { publication } }))).copy?.refused).toEqual({ cause: "auth", message: "set your Substack's address first" });
+      expect((await publish_copy(job({ config: { publication } }))).copy?.refused).toEqual({ cause: "auth", message: "sign in to Substack first" });
     }
     expect((await publish_copy(job({ config: { publication: "http://rivers.substack.com" } }))).copy?.refused).toEqual({ cause: "auth", message: "your Substack's address must start with https://, not http://rivers.substack.com" });
     expect(panel.pages).toEqual([]);
@@ -116,6 +116,12 @@ describe("find_copy", () => {
   it("keeps waiting when no listed post links back", async () => {
     serve(200, feed(item(`${HOME}/p/other`, `<p>On rivers, but about ${PAGE}</p>`)));
     expect(await find_copy(job({ op: "find" }))).toEqual({ success: true, copy: { handoff: { text: "", open_url: `${HOME}/publish/post` } } });
+  });
+
+  it("reads the feed from the substack.com address when the publication has its own domain", async () => {
+    serve(200, feed());
+    await find_copy(job({ op: "find", config: { publication: "https://rivers.example.org", substack_address: HOME } }));
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe(`${HOME}/feed`);
   });
 
   it("says nothing is known when the feed cannot be read", async () => {
@@ -149,7 +155,7 @@ describe("login", () => {
       await tick();
     });
     expect(r).toEqual({ success: true, message: "Signed in to Substack as @ada" });
-    expect(config()).toEqual({ publication: HOME, boundUserName: "ada", boundUserId: "7" });
+    expect(config()).toEqual({ publication: HOME, boundUserName: "ada", boundUserId: "7", substack_address: HOME });
     expect(site.asked).toEqual([{ url: PROFILE, headers: expect.objectContaining({ cookie: "substack.sid=s%3Asid1" }) }]);
     expect(panel.closes).toBe(1);
     expect(site.tasks).toEqual(["Sign in to Substack", "succeeded: Signed in to Substack as @ada"]);
@@ -159,7 +165,7 @@ describe("login", () => {
     site.jar = () => signedIn();
     expect(await login({})).toEqual({ success: true, message: "Signed in to Substack as @ada" });
     expect(panel.opened).toEqual([]);
-    expect(config()).toEqual({ boundUserName: "ada", boundUserId: "7" });
+    expect(config()).toEqual({ boundUserName: "ada", boundUserId: "7", publication: HOME, substack_address: HOME });
     expect(site.asked).toHaveLength(1);
   });
 
@@ -179,9 +185,37 @@ describe("login", () => {
 
   it("shows the account id when Substack's profile has no handle", async () => {
     site.jar = () => signedIn();
-    site.profile = { status: 200, body: { id: 7 } };
+    site.profile = { status: 200, body: { id: 7, primaryPublication: { subdomain: "rivers" } } };
     expect((await login({})).success).toBe(true);
-    expect(config()).toEqual({ boundUserName: "7", boundUserId: "7" });
+    expect(config()).toMatchObject({ boundUserName: "7", boundUserId: "7" });
+  });
+
+  it("learns the publication's own domain, and its substack.com address for the feed", async () => {
+    site.jar = () => signedIn();
+    site.profile = { status: 200, body: { id: 7, handle: "ada", primaryPublication: { subdomain: "rivers", custom_domain: "rivers.example.org" } } };
+    expect((await login({})).success).toBe(true);
+    expect(config()).toEqual({ boundUserName: "ada", boundUserId: "7", publication: "https://rivers.example.org", substack_address: HOME });
+  });
+
+  it("learns the substack.com address of the primary publication when it has no domain of its own", async () => {
+    site.jar = () => signedIn();
+    site.profile = { status: 200, body: { id: 7, handle: "ada", primaryPublication: null, publicationUsers: [{ is_primary: false, publication: { subdomain: "other" } }, { is_primary: true, publication: { subdomain: "rivers", custom_domain: null } }] } };
+    expect((await login({})).success).toBe(true);
+    expect(config()).toEqual({ boundUserName: "ada", boundUserId: "7", publication: HOME, substack_address: HOME });
+  });
+
+  it("keeps an address already set, and records no feed address for another publication", async () => {
+    site.jar = () => signedIn();
+    site.files["config.json"] = JSON.stringify({ publication: "https://notes.example.net" });
+    expect((await login({})).success).toBe(true);
+    expect(config()).toEqual({ publication: "https://notes.example.net", boundUserName: "ada", boundUserId: "7" });
+  });
+
+  it("fails in one sentence, recording nothing, when the account has no publication", async () => {
+    site.jar = () => signedIn();
+    site.profile = { status: 200, body: { id: 7, handle: "ada", primaryPublication: null, publicationUsers: [] } };
+    expect(await login({})).toEqual({ success: false, message: "This Substack account has no publication yet." });
+    expect(site.files["config.json"]).toBeUndefined();
   });
 
   it("fails, recording nothing, when Substack will not say which account it is", async () => {

@@ -43,6 +43,9 @@ export interface SignInSite<S extends { key: string }> {
 /** Thrown by `account` for a kept session the network has ended: the sign-in page opens for a new one. */
 export class SessionEnded extends Error {}
 
+/** Thrown by `account` when the account cannot be used: its message is the whole answer. */
+export class SignInRefused extends Error {}
+
 const POLL_MS = 2000;
 
 /** Merged into config.json, keeping every other key. */
@@ -101,7 +104,7 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
     await api.closeBrowser().catch(() => {});
     return await done(await site.account(s, false));
   } catch (e) {
-    const message = `Sign-in to ${site.name} failed: ${e instanceof Error ? e.message : e}`;
+    const message = e instanceof SignInRefused ? e.message : `Sign-in to ${site.name} failed: ${e instanceof Error ? e.message : e}`;
     await task.failed(message, true);
     return { success: false, message };
   }
