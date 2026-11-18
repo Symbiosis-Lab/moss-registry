@@ -31,7 +31,7 @@
             "type": "string",
             "hidden": true,
             "label": "Substack address",
-            "description": "The publication's example.substack.com address, where its feed is read. Signing in fills it."
+            "description": "The publication's example.substack.com address, where its latest posts are read. Signing in fills it."
           }
         ]
       },

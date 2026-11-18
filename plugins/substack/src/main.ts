@@ -2,9 +2,9 @@
  * Substack channel. Substack has no API for posting, so an article goes
  * through its own editor: moss shapes the article, the panel shows it with a
  * button that copies it and opens the editor, and the author pastes and
- * publishes. The copy is found afterwards in the publication's feed, by its
- * link back to the original. The author signs in once, on Substack's own
- * sign-in page in the same panel.
+ * publishes. The copy is found afterwards among the publication's latest
+ * posts, by its link back to the original. The author signs in once, on
+ * Substack's own sign-in page in the same panel.
  */
 
 import { closeBrowser, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
@@ -52,27 +52,29 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
 
 const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&");
 
+/** How many of the latest posts are read: the copy is looked for soon after it is published. */
+const LATEST = 20;
+
 /**
- * The published post whose body links back to the page. A feed that does not
- * list it says only that it is not among the latest posts, so the copy keeps
- * waiting; a feed that cannot be read says nothing, and that is thrown.
+ * The published post whose body links back to the page. Posts that do not
+ * include it say only that it is not among the latest, so the copy keeps
+ * waiting; posts that cannot be read say nothing, and that is thrown.
  */
 export async function find_copy(job: CopyJob): Promise<CopyResult> {
   const url = editor(job);
   if (typeof url !== "string") return url;
-  const home = feedHome(job.config, url);
-  const r = await fetch(`${home}/feed`);
-  if (!r.ok) throw new Error(`${home}/feed answered ${r.status}`);
-  const feed = await r.text();
-  if (!/<rss[\s>]/.test(feed)) throw new Error(`${home}/feed is not a feed`);
+  // The posts API answers on the substack.com address; its /feed redirects to a custom domain moss will not fetch.
+  const latest = `${substackHome(job.config, url)}/api/v1/posts?limit=${LATEST}`;
+  const r = await fetch(latest);
+  if (!r.ok) throw new Error(`${latest} answered ${r.status}`);
+  const posts: { canonical_url?: unknown; body_html?: unknown }[] | undefined = (await r.json().catch(() => null))?.posts;
+  if (!Array.isArray(posts)) throw new Error(`${latest} lists no posts`);
   const page = job.post.url.replace(/\/+$/, "");
-  // Newest first in a feed: the copy is the oldest post that links back, and a later one only mentions it.
+  // Newest first: the copy is the oldest post that links back, and a later one only mentions it.
   let found: CopyResult = handoffResult(url);
-  for (const [, item] of feed.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
-    const body = decode(item.replace(/<!\[CDATA\[|\]\]>/g, ""));
-    const linked = [...body.matchAll(/href="([^"]+)"/g)].some(([, href]) => href.replace(/\/+$/, "") === page);
-    const link = /<link>([^<]+)<\/link>/.exec(item)?.[1].trim();
-    if (linked && link) found = { success: true, copy: { id: link, url: link } };
+  for (const { canonical_url: link, body_html: body } of posts) {
+    if (typeof link !== "string" || typeof body !== "string") continue;
+    if ([...body.matchAll(/href="([^"]+)"/g)].some(([, href]) => decode(href).replace(/\/+$/, "") === page)) found = { success: true, copy: { id: link, url: link } };
   }
   return found;
 }
@@ -101,8 +103,8 @@ function primary(p: { primaryPublication?: Publication | null; publicationUsers?
 const custom = (pub: Publication) => (typeof pub.custom_domain === "string" && pub.custom_domain ? `https://${pub.custom_domain}` : null);
 const onSubstack = (pub: Publication) => (typeof pub.subdomain === "string" && /^[a-z0-9-]+$/i.test(pub.subdomain) ? `https://${pub.subdomain}.substack.com` : null);
 
-/** Where the publication's feed is read: moss lets the plugin fetch only substack.com and its subdomains. */
-function feedHome(config: Record<string, unknown>, editor: string): string {
+/** Where the publication's posts are read: moss lets the plugin fetch only substack.com and its subdomains. */
+function substackHome(config: Record<string, unknown>, editor: string): string {
   const address = config.substack_address;
   return typeof address === "string" && /^https:\/\/[a-z0-9-]+\.substack\.com$/i.test(address) ? address : new URL(editor).origin;
 }

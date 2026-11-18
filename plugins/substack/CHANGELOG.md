@@ -4,7 +4,7 @@
 
 - Sign in to Substack with Substack's own sign-in page, opened in moss's panel from the channel's settings. moss remembers the sign-in, shows which account it is, and does not ask again; if you are already signed in to Substack in the panel, it only records the account.
 - The Publication field is gone: signing in records your publication's address, its own domain if it has one. An address set before is kept. An account with no publication cannot sign in.
-- The feed is read from the publication's `substack.com` address, even when it has its own domain.
+- The published post is found among the publication's latest posts, read from its `substack.com` address even when it has its own domain.
 - Articles wait while you are signed out of Substack in the panel. After you sign in to another Substack account in the panel, sign in again from the settings: only then does moss leave alone the articles sent from the first.
 - Needs moss 0.15.26.
 

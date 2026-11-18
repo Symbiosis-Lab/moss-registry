@@ -52,9 +52,9 @@ function job(over: Partial<CopyJob> = {}): CopyJob {
   return { op: "publish", channel: "substack", post: { url: PAGE, title: "On rivers" }, form: "long", article: { title: "On rivers", html: "<p>Long.</p>" }, config: { publication: `${HOME}/` }, ...over };
 }
 
-const item = (link: string, body: string) => `<item><title><![CDATA[On rivers]]></title><link>${link}</link><content:encoded><![CDATA[${body}]]></content:encoded></item>`;
-const feed = (...items: string[]) => `<?xml version="1.0"?><rss version="2.0"><channel><title>Rivers</title>${items.join("")}</channel></rss>`;
-const serve = (status: number, body = "") => vi.stubGlobal("fetch", vi.fn(async () => ({ ok: status < 400, status, text: async () => body })));
+const item = (canonical_url: string, body_html: string | null) => ({ canonical_url, body_html, slug: canonical_url.split("/").pop() });
+const posts = (...items: object[]) => JSON.stringify({ posts: items, nextCursor: null });
+const serve = (status: number, body = "") => vi.stubGlobal("fetch", vi.fn(async () => ({ ok: status < 400, status, json: async () => JSON.parse(body) })));
 
 beforeEach(() => {
   vi.unstubAllGlobals();
@@ -104,32 +104,34 @@ describe("find_copy", () => {
   const post = `${HOME}/p/on-rivers`;
 
   it("finds the post whose body links back to the page", async () => {
-    serve(200, feed(item(`${HOME}/p/other`, `<p>See <a href="https://example.org/">home</a></p>`), item(post, `<p>Originally published on <a href="${PAGE.slice(0, -1)}">Example</a>.</p>`)));
+    serve(200, posts(item(`${HOME}/p/other`, `<p>See <a href="https://example.org/">home</a></p>`), item(post, `<p>Originally published on <a href="${PAGE.slice(0, -1)}">Example</a>.</p>`)));
     expect(await find_copy(job({ op: "find" }))).toEqual({ success: true, copy: { id: post, url: post } });
   });
 
   it("takes the oldest post that links back, over a later one that mentions the page", async () => {
     const link = `<p><a href="${PAGE}">the original</a></p>`;
-    serve(200, feed(item(`${HOME}/p/a-year-on`, link), item(post, link)));
+    serve(200, posts(item(`${HOME}/p/a-year-on`, link), item(post, link)));
     expect((await find_copy(job({ op: "find" }))).copy?.url).toBe(post);
   });
 
-  it("keeps waiting when no listed post links back", async () => {
-    serve(200, feed(item(`${HOME}/p/other`, `<p>On rivers, but about ${PAGE}</p>`)));
+  it("keeps waiting when no listed post links back, or shows no body", async () => {
+    serve(200, posts(item(`${HOME}/p/other`, `<p>On rivers, but about ${PAGE}</p>`), item(`${HOME}/p/paid`, null)));
     expect(await find_copy(job({ op: "find" }))).toEqual({ success: true, copy: { handoff: { text: "", open_url: `${HOME}/publish/post` } } });
   });
 
-  it("reads the feed from the substack.com address when the publication has its own domain", async () => {
-    serve(200, feed());
+  it("reads the latest posts from the substack.com address when the publication has its own domain", async () => {
+    serve(200, posts());
     await find_copy(job({ op: "find", config: { publication: "https://rivers.example.org", substack_address: HOME } }));
-    expect(vi.mocked(fetch).mock.calls[0][0]).toBe(`${HOME}/feed`);
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe(`${HOME}/api/v1/posts?limit=20`);
   });
 
-  it("says nothing is known when the feed cannot be read", async () => {
+  it("says nothing is known when the posts cannot be read", async () => {
     serve(503);
     await expect(find_copy(job({ op: "find" }))).rejects.toThrow("503");
     serve(200, "<html>Sign in</html>");
-    await expect(find_copy(job({ op: "find" }))).rejects.toThrow("not a feed");
+    await expect(find_copy(job({ op: "find" }))).rejects.toThrow("lists no posts");
+    serve(200, "{}");
+    await expect(find_copy(job({ op: "find" }))).rejects.toThrow("lists no posts");
   });
 });
 
@@ -204,7 +206,7 @@ describe("login", () => {
     expect(config()).toMatchObject({ boundUserName: "7", boundUserId: "7" });
   });
 
-  it("learns the publication's own domain, and its substack.com address for the feed", async () => {
+  it("learns the publication's own domain, and its substack.com address for reading posts", async () => {
     site.jar = () => signedIn();
     site.profile = { status: 200, body: { id: 7, handle: "ada", primaryPublication: { subdomain: "rivers", custom_domain: "rivers.example.org" } } };
     expect((await login({})).success).toBe(true);
@@ -218,7 +220,7 @@ describe("login", () => {
     expect(config()).toEqual({ boundUserName: "ada", boundUserId: "7", publication: HOME, substack_address: HOME });
   });
 
-  it("keeps an address already set, and records no feed address for another publication", async () => {
+  it("keeps an address already set, and records no substack.com address for another publication", async () => {
     site.jar = () => signedIn();
     site.files["config.json"] = JSON.stringify({ publication: "https://notes.example.net" });
     expect((await login({})).success).toBe(true);

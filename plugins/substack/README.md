@@ -14,7 +14,7 @@ cascade:
 
 After the site is published, moss's panel shows the article with one button, Copy and open Substack. Press it: the article is copied with its headings, links and pictures, and your publication's editor opens in the panel. Type the title, paste into the body, check it, and publish with Substack's own choices (web only, or by email as well). Close the panel.
 
-On a later publish moss reads your publication's feed, finds the post that links back to the page, and writes its address into the page's `syndicated:` list. With `link_back` off there is no link to find it by: add the address to `syndicated:` yourself.
+On a later publish moss reads your publication's latest posts, finds the post that links back to the page, and writes its address into the page's `syndicated:` list. With `link_back` off there is no link to find it by: add the address to `syndicated:` yourself.
 
 Check tables, footnotes and pictures after pasting.
 
@@ -22,5 +22,5 @@ Check tables, footnotes and pictures after pasting.
 
 - `https://substack.com`, in moss's panel: Substack's sign-in page.
 - `https://substack.com/api/v1/user/profile/self`, once per sign-in, sent with the panel's Substack session, to read the account's id and handle for the settings and its publication's address. Which account is signed in is otherwise read from the panel's own cookies and the account recorded at sign-in, with nothing sent to Substack.
-- Your publication's `example.substack.com` address, even when it has its own domain: `GET /feed`, its public feed, to find the published post.
+- Your publication's `example.substack.com` address, even when it has its own domain: `GET /api/v1/posts?limit=20`, its 20 latest public posts, to find the published post.
 - Nothing else. The editor opens in moss's panel, and the plugin reads no page.
