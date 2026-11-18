@@ -7,7 +7,7 @@
  * sign-in page in the same panel.
  */
 
-import { closeBrowser, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
+import { closeBrowser, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { handoffResult, writeArticle, type Article } from "../../article-handoff";
 import { panelSignIn, SignInRefused, type Cookie } from "../../panel-sign-in";
 
@@ -135,22 +135,14 @@ async function profile(sid: string, config: Record<string, unknown>): Promise<{ 
   return fields;
 }
 
-async function saved(): Promise<Record<string, unknown>> {
-  try {
-    return JSON.parse(await readPluginFile("config.json"));
-  } catch {
-    return {};
-  }
-}
-
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
-  const api = { startTask, getPluginCookie, openBrowser, closeBrowser, readPluginFile, writePluginFile };
+  const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
   const session = (cookies: Cookie[]) => {
     const key = sessionOf(cookies);
     return key ? { key } : null;
   };
   // The session cookie names no account, so without this read there is nothing to show or keep copies with.
-  return panelSignIn(api, { name: "Substack", url: SIGN_IN, session, account: async (s) => profile(s.key, await saved()) }, context.trigger);
+  return panelSignIn(api, { name: "Substack", url: SIGN_IN, session, account: (s, _kept, config) => profile(s.key, config) }, context.trigger);
 }
 
 /**

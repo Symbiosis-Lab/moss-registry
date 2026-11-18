@@ -23,6 +23,7 @@ export interface SignInApi {
   getPluginCookie(): Promise<Cookie[] | null>;
   openBrowser(url: string): Promise<{ closed: Promise<unknown> }>;
   closeBrowser(): Promise<void>;
+  pluginFileExists(path: string): Promise<boolean>;
   readPluginFile(path: string): Promise<string>;
   writePluginFile(path: string, content: string): Promise<void>;
 }
@@ -36,8 +37,8 @@ export interface SignInSite<S extends { key: string }> {
   session(cookies: Cookie[]): S | null;
   /** Whether the session is complete enough to record. Default: always. */
   ready?(session: S): boolean;
-  /** The one read of the account: config.json's fields, `boundUserName` among them. `kept` is a session found already signed in. */
-  account(session: S, kept: boolean): Promise<{ boundUserName: string } & Record<string, string>>;
+  /** The one read of the account: config.json's fields, `boundUserName` among them. `kept` is a session found already signed in; `config` is config.json as it is. */
+  account(session: S, kept: boolean, config: Record<string, unknown>): Promise<{ boundUserName: string } & Record<string, string>>;
 }
 
 /** Thrown by `account` for a kept session the network has ended: the sign-in page opens for a new one. */
@@ -48,15 +49,17 @@ export class SignInRefused extends Error {}
 
 const POLL_MS = 2000;
 
-/** Merged into config.json, keeping every other key. */
+/** config.json, or nothing before the first sign-in. One that cannot be read fails the sign-in, so its keys are never written over. */
+async function savedConfig(api: SignInApi): Promise<Record<string, unknown>> {
+  if (!(await api.pluginFileExists("config.json"))) return {};
+  const config = JSON.parse(await api.readPluginFile("config.json"));
+  if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("config.json holds no settings");
+  return config;
+}
+
+/** Merged into config.json as it is now, keeping every other key. */
 async function bind(api: SignInApi, fields: Record<string, string>): Promise<void> {
-  let current: Record<string, unknown> = {};
-  try {
-    current = JSON.parse(await api.readPluginFile("config.json"));
-  } catch {
-    // None yet.
-  }
-  await api.writePluginFile("config.json", JSON.stringify({ ...current, ...fields }, null, 2));
+  await api.writePluginFile("config.json", JSON.stringify({ ...(await savedConfig(api)), ...fields }, null, 2));
 }
 
 /** Polls until a ready session other than `stale` appears, or the panel closes without one. */
@@ -84,12 +87,14 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
     return { success: true, message };
   };
   try {
+    // Read first, so a config.json that cannot be kept fails before anything is asked of the network.
+    const config = await savedConfig(api);
     const cookies = await api.getPluginCookie();
     if (cookies === null) throw new Error(`${site.name}'s cookies can be read only in the moss app`);
     const kept = site.session(cookies);
     if (kept && (site.ready?.(kept) ?? true)) {
       try {
-        return await done(await site.account(kept, true));
+        return await done(await site.account(kept, true, config));
       } catch (e) {
         if (!(e instanceof SessionEnded)) throw e;
       }
@@ -102,7 +107,7 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
       return { success: true, message: "Sign-in dismissed" };
     }
     await api.closeBrowser().catch(() => {});
-    return await done(await site.account(s, false));
+    return await done(await site.account(s, false, config));
   } catch (e) {
     const message = e instanceof SignInRefused ? e.message : `Sign-in to ${site.name} failed: ${e instanceof Error ? e.message : e}`;
     await task.failed(message, true);

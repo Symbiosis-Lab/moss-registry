@@ -4,7 +4,7 @@
  * page in the same panel. moss decides what is due and shapes the text.
  */
 
-import { closeBrowser, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
+import { closeBrowser, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { handoffResult, ifPanel, openAndWait, refusedContent, writeArticle, type Article } from "../../article-handoff";
 import { panelSignIn, SessionEnded, type Cookie } from "../../panel-sign-in";
 
@@ -127,7 +127,7 @@ async function nameOf(s: Session, ended = false): Promise<string> {
 }
 
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
-  const api = { startTask, getPluginCookie, openBrowser, closeBrowser, readPluginFile, writePluginFile };
+  const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
   return panelSignIn(api, { name: "X", url: LOGIN, session, ready: (s) => !!s.id, account: async (s, kept) => ({ boundUserName: await nameOf(s, kept) }) }, context.trigger);
 }
 

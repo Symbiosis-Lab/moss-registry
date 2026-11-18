@@ -5,7 +5,7 @@
  * author signs in once, on LinkedIn's own sign-in page in moss's panel.
  */
 
-import { closeBrowser, getPluginCookie, getSecret, httpGet, onEvent, openBrowser, openBrowserWithHtml, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
+import { closeBrowser, getPluginCookie, getSecret, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { listedByAddress, refusedContent, writeArticle, type Article } from "../../article-handoff";
 import { panelSignIn, type Cookie } from "../../panel-sign-in";
 
@@ -222,7 +222,7 @@ async function me(cookies: Cookie[]): Promise<{ boundUserName: string; boundUser
 }
 
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
-  const api = { startTask, getPluginCookie, openBrowser, closeBrowser, readPluginFile, writePluginFile };
+  const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
   const session = (cookies: Cookie[]) => {
     const key = cookie(cookies, "li_at");
     return key ? { key, cookies } : null;

@@ -34,6 +34,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
     const { status, body } = x.settings;
     return { status, ok: status < 300, text: () => JSON.stringify(body) };
   }),
+  pluginFileExists: vi.fn(async (path: string) => path in x.files),
   readPluginFile: vi.fn(async (path: string) => {
     if (!(path in x.files)) throw new Error("not found");
     return x.files[path];

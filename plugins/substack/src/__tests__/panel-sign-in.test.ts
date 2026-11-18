@@ -12,6 +12,7 @@ function fakeApi(jar: () => Cookie[] | null) {
     getPluginCookie: async () => jar(),
     openBrowser: async (url) => { seen.opened.push(url); return { closed: new Promise(() => {}) }; },
     closeBrowser: async () => { throw new Error("already closed"); },
+    pluginFileExists: async (path) => path in seen.files,
     readPluginFile: async (path) => { if (!(path in seen.files)) throw new Error("not found"); return seen.files[path]; },
     writePluginFile: async (path, content) => { seen.files[path] = content; },
   };
@@ -55,5 +56,22 @@ describe("panelSignIn", () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(await done).toEqual({ success: true, message: "Signed in to Net as @9" });
     expect(JSON.parse(seen.files["config.json"])).toEqual({ boundUserName: "9" });
+  });
+
+  it("fails on a config.json it cannot read, before asking the network, and leaves the file as it was", async () => {
+    const { api, seen } = fakeApi(() => [{ name: "sid", value: "a" }, { name: "uid", value: "9" }]);
+    seen.files["config.json"] = '{"publication": "https://ada.substack.com",';
+    const account = vi.fn(async (s: { key: string; id?: string }) => ({ boundUserName: s.id! }));
+    const r = await panelSignIn(api, site(account));
+    expect(r.success).toBe(false);
+    expect(account).not.toHaveBeenCalled();
+    expect(seen.files["config.json"]).toBe('{"publication": "https://ada.substack.com",');
+  });
+
+  it("keeps every other key in config.json", async () => {
+    const { api, seen } = fakeApi(() => [{ name: "sid", value: "a" }, { name: "uid", value: "9" }]);
+    seen.files["config.json"] = '{"publication": "https://ada.substack.com"}';
+    expect((await panelSignIn(api, site())).success).toBe(true);
+    expect(JSON.parse(seen.files["config.json"])).toMatchObject({ publication: "https://ada.substack.com", boundUserName: "9" });
   });
 });
