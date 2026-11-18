@@ -327,6 +327,19 @@ describe("login", () => {
     expect(site.files["config.json"]).toBeUndefined();
   });
 
+  it.each([401, 403])("opens the sign-in page again when LinkedIn answers %i for the session it finds", async (status) => {
+    site.jar = () => signedIn();
+    site.me = { status, body: {} };
+    const r = await signIn(async (tick) => {
+      expect(panel.opened).toEqual([SIGN_IN]);
+      site.me = { status: 200, body: { plainId: 123456, miniProfile: { publicIdentifier: "ada-lovelace" } } };
+      site.jar = () => [{ name: "li_at", value: "AQEDAU" }, { name: "JSESSIONID", value: '"ajax:43"' }];
+      await tick();
+    });
+    expect(r).toEqual({ success: true, message: "Signed in to LinkedIn as @ada-lovelace" });
+    expect(site.asked).toHaveLength(2);
+  });
+
   it("sends nothing when the session has no JSESSIONID to answer LinkedIn's CSRF check", async () => {
     site.jar = () => [{ name: "li_at", value: "AQEDAT" }];
     expect(await login({})).toEqual({ success: false, message: "Sign-in to LinkedIn failed: LinkedIn's session has no JSESSIONID" });

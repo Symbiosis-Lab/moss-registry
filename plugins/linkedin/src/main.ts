@@ -7,7 +7,7 @@
 
 import { closeBrowser, getPluginCookie, getSecret, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { listedByAddress, refusedContent, writeArticle, type Article } from "../../article-handoff";
-import { panelSignIn, type Cookie } from "../../panel-sign-in";
+import { panelSignIn, SessionEnded, type Cookie } from "../../panel-sign-in";
 
 export interface Part {
   text: string;
@@ -205,7 +205,7 @@ const cookie = (cookies: Cookie[], name: string) => cookies.find((c) => c.name =
  * only request sign-in makes, with no retry: a failure is reported, never
  * repeated.
  */
-async function me(cookies: Cookie[]): Promise<{ boundUserName: string; boundUserId: string }> {
+async function me(cookies: Cookie[], kept: boolean): Promise<{ boundUserName: string; boundUserId: string }> {
   const session = cookie(cookies, "li_at")!;
   const jsession = cookie(cookies, "JSESSIONID");
   // LinkedIn takes the JSESSIONID value, unquoted, as the CSRF token.
@@ -213,6 +213,8 @@ async function me(cookies: Cookie[]): Promise<{ boundUserName: string; boundUser
   const r = await httpGet(ME, {
     headers: { cookie: `li_at=${session}; JSESSIONID=${jsession}`, "csrf-token": jsession.replace(/^"|"$/g, ""), accept: "application/json", "x-restli-protocol-version": "2.0.0" },
   });
+  // A session LinkedIn ended opens the sign-in page, so the next request is a new sign-in's, not a retry.
+  if (kept && (r.status === 401 || r.status === 403)) throw new SessionEnded(`LinkedIn answered ${r.status}`);
   if (!r.ok) throw new Error(`LinkedIn answered ${r.status}`);
   const d = JSON.parse(r.text());
   const id = d?.plainId ?? d?.miniProfile?.entityUrn;
@@ -228,7 +230,7 @@ export async function login(context: { trigger?: TriggerContext } = {}): Promise
     return key ? { key, cookies } : null;
   };
   // li_at names no member, so without this read there is nothing to show or keep copies with.
-  return panelSignIn(api, { name: "LinkedIn", url: SIGN_IN, session, account: (s) => me(s.cookies) }, context.trigger);
+  return panelSignIn(api, { name: "LinkedIn", url: SIGN_IN, session, account: (s, kept) => me(s.cookies, kept) }, context.trigger);
 }
 
 /**

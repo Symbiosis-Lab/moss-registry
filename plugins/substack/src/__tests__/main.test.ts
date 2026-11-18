@@ -170,6 +170,19 @@ describe("login", () => {
     expect(site.asked).toHaveLength(1);
   });
 
+  it.each([401, 403])("opens the sign-in page again when Substack answers %i for the session it finds", async (status) => {
+    site.jar = () => signedIn();
+    site.profile = { status, body: {} };
+    const r = await signIn(async (tick) => {
+      expect(panel.opened).toEqual([SIGN_IN]);
+      site.profile = { status: 200, body: { id: 7, handle: "ada", primaryPublication: { subdomain: "rivers", custom_domain: null } } };
+      site.jar = () => [{ name: "substack.sid", value: "s%3Asid2" }];
+      await tick();
+    });
+    expect(r).toEqual({ success: true, message: "Signed in to Substack as @ada" });
+    expect(site.asked).toHaveLength(2);
+  });
+
   it("takes closing the panel as a dismissal, and records no account", async () => {
     let close!: () => void;
     const closed = new Promise((resolve) => { close = () => resolve({ type: "user" }); });
@@ -221,9 +234,9 @@ describe("login", () => {
 
   it("fails, recording nothing, when Substack will not say which account it is", async () => {
     site.jar = () => signedIn();
-    site.profile = { status: 403, body: {} };
+    site.profile = { status: 500, body: {} };
     const r = await login({});
-    expect(r).toEqual({ success: false, message: "Sign-in to Substack failed: Substack answered 403" });
+    expect(r).toEqual({ success: false, message: "Sign-in to Substack failed: Substack answered 500" });
     expect(site.files["config.json"]).toBeUndefined();
     expect(site.asked).toHaveLength(1);
   });

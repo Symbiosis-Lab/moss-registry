@@ -9,7 +9,7 @@
 
 import { closeBrowser, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { handoffResult, writeArticle, type Article } from "../../article-handoff";
-import { panelSignIn, SignInRefused, type Cookie } from "../../panel-sign-in";
+import { panelSignIn, SessionEnded, SignInRefused, type Cookie } from "../../panel-sign-in";
 
 export interface CopyJob {
   op: "publish" | "update" | "delete" | "find";
@@ -118,8 +118,9 @@ function feedHome(config: Record<string, unknown>, editor: string): string {
  * of Substack's profile with the panel's session. An address already set is
  * kept; the substack.com address is recorded only for that same publication.
  */
-async function profile(sid: string, config: Record<string, unknown>): Promise<{ boundUserName: string } & Record<string, string>> {
+async function profile(sid: string, kept: boolean, config: Record<string, unknown>): Promise<{ boundUserName: string } & Record<string, string>> {
   const r = await httpGet(PROFILE, { headers: { cookie: `substack.sid=${sid}`, accept: "application/json" } });
+  if (kept && (r.status === 401 || r.status === 403)) throw new SessionEnded(`Substack answered ${r.status}`);
   if (!r.ok) throw new Error(`Substack answered ${r.status}`);
   const p = JSON.parse(r.text());
   if (p?.id == null) throw new Error("Substack's profile names no account");
@@ -127,11 +128,11 @@ async function profile(sid: string, config: Record<string, unknown>): Promise<{ 
   const fields: { boundUserName: string } & Record<string, string> = { boundUserName: typeof p.handle === "string" && p.handle ? p.handle : id, boundUserId: id };
   const pub = primary(p);
   const learned = pub && (custom(pub) ?? onSubstack(pub));
-  const kept = typeof config.publication === "string" && config.publication.trim() ? config.publication.trim().replace(/\/+$/, "") : null;
-  if (!kept && !learned) throw new SignInRefused("This Substack account has no publication yet.");
-  if (!kept) fields.publication = learned!;
+  const set = typeof config.publication === "string" && config.publication.trim() ? config.publication.trim().replace(/\/+$/, "") : null;
+  if (!set && !learned) throw new SignInRefused("This Substack account has no publication yet.");
+  if (!set) fields.publication = learned!;
   const address = pub && onSubstack(pub);
-  if (address && [learned, address].includes(kept ?? learned)) fields.substack_address = address;
+  if (address && [learned, address].includes(set ?? learned)) fields.substack_address = address;
   return fields;
 }
 
@@ -142,7 +143,7 @@ export async function login(context: { trigger?: TriggerContext } = {}): Promise
     return key ? { key } : null;
   };
   // The session cookie names no account, so without this read there is nothing to show or keep copies with.
-  return panelSignIn(api, { name: "Substack", url: SIGN_IN, session, account: (s, _kept, config) => profile(s.key, config) }, context.trigger);
+  return panelSignIn(api, { name: "Substack", url: SIGN_IN, session, account: (s, kept, config) => profile(s.key, kept, config) }, context.trigger);
 }
 
 /**
