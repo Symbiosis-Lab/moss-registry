@@ -40,11 +40,13 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   writePluginFile: vi.fn(async (path: string, content: string) => { site.files[path] = content; }),
 }));
 
+import { getPluginCookie } from "@symbiosis-lab/moss-api";
 import { copy_account, delete_copy, littleText, login, publish_copy, update_copy, type CopyJob } from "../main";
 
 const SIGN_IN = "https://www.linkedin.com/login";
 const ME = "https://www.linkedin.com/voyager/api/me";
 const signedIn = (): Cookie[] => [{ name: "li_at", value: "AQEDAT" }, { name: "JSESSIONID", value: '"ajax:42"' }, { name: "bcookie", value: "v2" }];
+const SESSION = expect.stringMatching(/^[0-9a-f]{64}$/);
 const config = () => JSON.parse(site.files["config.json"] ?? "{}");
 
 /** Reads little text back to what was meant; an unescaped reserved character is markup, so it is refused. */
@@ -284,7 +286,7 @@ describe("login", () => {
       await tick();
     });
     expect(r).toEqual({ success: true, message: "Signed in to LinkedIn as @ada-lovelace" });
-    expect(config()).toEqual({ articles: true, boundUserName: "ada-lovelace", boundUserId: "123456" });
+    expect(config()).toEqual({ articles: true, boundUserName: "ada-lovelace", boundUserId: "123456", boundSession: SESSION });
     expect(site.asked).toEqual([{ url: ME, headers: expect.objectContaining({ cookie: 'li_at=AQEDAT; JSESSIONID="ajax:42"', "csrf-token": "ajax:42" }) }]);
     expect(panel.closes).toBe(1);
     expect(site.tasks).toEqual(["Sign in to LinkedIn", "succeeded: Signed in to LinkedIn as @ada-lovelace"]);
@@ -294,7 +296,7 @@ describe("login", () => {
     site.jar = () => signedIn();
     expect((await login({})).success).toBe(true);
     expect(panel.opened).toEqual([]);
-    expect(config()).toEqual({ boundUserName: "ada-lovelace", boundUserId: "123456" });
+    expect(config()).toEqual({ boundUserName: "ada-lovelace", boundUserId: "123456", boundSession: SESSION });
     expect(site.asked).toHaveLength(1);
   });
 
@@ -316,7 +318,7 @@ describe("login", () => {
     site.jar = () => signedIn();
     site.me = { status: 200, body: { plainId: 123456, miniProfile: {} } };
     expect((await login({})).success).toBe(true);
-    expect(config()).toEqual({ boundUserName: "123456", boundUserId: "123456" });
+    expect(config()).toEqual({ boundUserName: "123456", boundUserId: "123456", boundSession: SESSION });
   });
 
   it("fails after one refused request, never asking again, and records nothing", async () => {
@@ -376,11 +378,19 @@ describe("copy_account", () => {
     expect(await copy_account(query({ boundUserId: "123456" }))).toEqual({ success: true, copy: {} });
   });
 
-  it("names the member recorded at sign-in, without asking LinkedIn", async () => {
+  it("names the member recorded at sign-in, without asking LinkedIn, and no member once another signs in", async () => {
     site.jar = () => signedIn();
-    expect(await copy_account(query({ boundUserId: "123456", boundUserName: "ada-lovelace" }))).toEqual({ success: true, copy: { account: "123456", name: "@ada-lovelace" } });
-    expect(await copy_account(query())).toEqual({ success: true, copy: {} });
+    expect((await login({})).success).toBe(true);
+    site.asked = [];
+    expect(await copy_account(query(config()))).toEqual({ success: true, copy: { account: "123456", name: "@ada-lovelace" } });
+    site.jar = () => [{ name: "li_at", value: "AQEDAU" }, { name: "JSESSIONID", value: '"ajax:43"' }];
+    expect(await copy_account(query(config()))).toEqual({ success: true, copy: {} });
     expect(site.asked).toEqual([]);
     expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it("fails when the session cannot be read, even with an access token", async () => {
+    vi.mocked(getPluginCookie).mockRejectedValueOnce(new Error("no panel"));
+    expect(await copy_account(query())).toEqual({ success: false, message: "LinkedIn's session could not be read: no panel" });
   });
 });

@@ -9,7 +9,7 @@
 
 import { closeBrowser, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { handoffResult, writeArticle, type Article } from "../../article-handoff";
-import { panelSignIn, SessionEnded, SignInRefused, type Cookie } from "../../panel-sign-in";
+import { panelAccount, panelSignIn, SessionEnded, SignInRefused, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface CopyJob {
   op: "publish" | "update" | "delete" | "find";
@@ -28,12 +28,6 @@ export interface CopyResult {
     url?: string;
     refused?: { cause: "auth" | "content" | "rate" | "network" | "unknown"; message?: string };
     handoff?: { text: string; open_url?: string };
-    /** `copy_account`: the signed-in account's id. */
-    account?: string;
-    /** `copy_account`: the account as the person knows it. */
-    name?: string;
-    /** `copy_account`: Substack's session was read and holds no sign-in. */
-    signed_out?: boolean;
   } | null;
 }
 
@@ -136,35 +130,22 @@ async function profile(sid: string, kept: boolean, config: Record<string, unknow
   return fields;
 }
 
-export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
-  const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
-  const session = (cookies: Cookie[]) => {
+const SITE = {
+  name: "Substack",
+  url: SIGN_IN,
+  session: (cookies: Cookie[]) => {
     const key = sessionOf(cookies);
     return key ? { key } : null;
-  };
-  // The session cookie names no account, so without this read there is nothing to show or keep copies with.
-  return panelSignIn(api, { name: "Substack", url: SIGN_IN, session, account: (s, kept, config) => profile(s.key, kept, config) }, context.trigger);
+  },
+};
+const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
+
+export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
+  // The session cookie names no account, so without this read there is nothing to show or tie copies to.
+  return panelSignIn(api, { ...SITE, account: (s, kept, config) => profile(s.key, kept, config) }, context.trigger);
 }
 
-/**
- * The account moss keeps each copy with, from the panel's Substack session
- * and the account recorded at sign-in. It is asked often, so it sends nothing
- * to Substack.
- */
-export async function copy_account(query: { channel: string; config: Record<string, unknown> }): Promise<CopyResult> {
-  let cookies;
-  try {
-    cookies = await getPluginCookie();
-  } catch (e) {
-    return { success: false, message: `Substack's session could not be read: ${e instanceof Error ? e.message : e}` };
-  }
-  if (cookies === null) return { success: false, message: "Substack's session can be read only in the moss app" };
-  if (!sessionOf(cookies)) return { success: true, copy: { signed_out: true } };
-  const { boundUserId: id, boundUserName: name } = query.config;
-  // Signed in, but no sign-in here has recorded which account: the copies are not tied to one.
-  if (typeof id !== "string" || !id) return { success: true, copy: {} };
-  return { success: true, copy: { account: id, ...(typeof name === "string" && name ? { name: `@${name}` } : {}) } };
-}
+export const copy_account = (query: { channel: string; config: Record<string, unknown> }): Promise<AccountAnswer> => panelAccount(api, SITE, query.config);
 
 const SubstackPlugin = { publish_copy, find_copy, copy_account, login };
 (globalThis as unknown as { SubstackPlugin: typeof SubstackPlugin }).SubstackPlugin = SubstackPlugin;

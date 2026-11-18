@@ -43,6 +43,7 @@ import { copy_account, find_copy, login, publish_copy, type CopyJob } from "../m
 const SIGN_IN = "https://substack.com/sign-in";
 const PROFILE = "https://substack.com/api/v1/user/profile/self";
 const signedIn = (): Cookie[] => [{ name: "substack.sid", value: "s%3Asid1" }, { name: "ab_testing_id", value: "x" }];
+const SESSION = expect.stringMatching(/^[0-9a-f]{64}$/);
 const config = () => JSON.parse(site.files["config.json"] ?? "{}");
 
 const HOME = "https://rivers.substack.com";
@@ -156,7 +157,7 @@ describe("login", () => {
       await tick();
     });
     expect(r).toEqual({ success: true, message: "Signed in to Substack as @ada" });
-    expect(config()).toEqual({ publication: HOME, boundUserName: "ada", boundUserId: "7", substack_address: HOME });
+    expect(config()).toEqual({ publication: HOME, boundUserName: "ada", boundUserId: "7", substack_address: HOME, boundSession: SESSION });
     expect(site.asked).toEqual([{ url: PROFILE, headers: expect.objectContaining({ cookie: "substack.sid=s%3Asid1" }) }]);
     expect(panel.closes).toBe(1);
     expect(site.tasks).toEqual(["Sign in to Substack", "succeeded: Signed in to Substack as @ada"]);
@@ -166,7 +167,7 @@ describe("login", () => {
     site.jar = () => signedIn();
     expect(await login({})).toEqual({ success: true, message: "Signed in to Substack as @ada" });
     expect(panel.opened).toEqual([]);
-    expect(config()).toEqual({ boundUserName: "ada", boundUserId: "7", publication: HOME, substack_address: HOME });
+    expect(config()).toEqual({ boundUserName: "ada", boundUserId: "7", publication: HOME, substack_address: HOME, boundSession: SESSION });
     expect(site.asked).toHaveLength(1);
   });
 
@@ -208,21 +209,21 @@ describe("login", () => {
     site.jar = () => signedIn();
     site.profile = { status: 200, body: { id: 7, handle: "ada", primaryPublication: { subdomain: "rivers", custom_domain: "rivers.example.org" } } };
     expect((await login({})).success).toBe(true);
-    expect(config()).toEqual({ boundUserName: "ada", boundUserId: "7", publication: "https://rivers.example.org", substack_address: HOME });
+    expect(config()).toEqual({ boundUserName: "ada", boundUserId: "7", publication: "https://rivers.example.org", substack_address: HOME, boundSession: SESSION });
   });
 
   it("learns the substack.com address of the primary publication when it has no domain of its own", async () => {
     site.jar = () => signedIn();
     site.profile = { status: 200, body: { id: 7, handle: "ada", primaryPublication: null, publicationUsers: [{ is_primary: false, publication: { subdomain: "other" } }, { is_primary: true, publication: { subdomain: "rivers", custom_domain: null } }] } };
     expect((await login({})).success).toBe(true);
-    expect(config()).toEqual({ boundUserName: "ada", boundUserId: "7", publication: HOME, substack_address: HOME });
+    expect(config()).toEqual({ boundUserName: "ada", boundUserId: "7", publication: HOME, substack_address: HOME, boundSession: SESSION });
   });
 
   it("keeps an address already set, and records no feed address for another publication", async () => {
     site.jar = () => signedIn();
     site.files["config.json"] = JSON.stringify({ publication: "https://notes.example.net" });
     expect((await login({})).success).toBe(true);
-    expect(config()).toEqual({ publication: "https://notes.example.net", boundUserName: "ada", boundUserId: "7" });
+    expect(config()).toEqual({ publication: "https://notes.example.net", boundUserName: "ada", boundUserId: "7", boundSession: SESSION });
   });
 
   it("fails in one sentence, recording nothing, when the account has no publication", async () => {
@@ -259,10 +260,13 @@ describe("copy_account", () => {
     expect(await copy_account(query({ boundUserId: "7", boundUserName: "ada" }))).toEqual({ success: true, copy: { signed_out: true } });
   });
 
-  it("names the account recorded at sign-in, without asking Substack", async () => {
+  it("names the account recorded at sign-in, without asking Substack, and no account once another signs in", async () => {
     site.jar = () => signedIn();
-    expect(await copy_account(query({ boundUserId: "7", boundUserName: "ada" }))).toEqual({ success: true, copy: { account: "7", name: "@ada" } });
-    expect(await copy_account(query())).toEqual({ success: true, copy: {} });
+    expect((await login({})).success).toBe(true);
+    site.asked = [];
+    expect(await copy_account(query(config()))).toEqual({ success: true, copy: { account: "7", name: "@ada" } });
+    site.jar = () => [{ name: "substack.sid", value: "s%3Asid2" }];
+    expect(await copy_account(query(config()))).toEqual({ success: true, copy: {} });
     expect(site.asked).toEqual([]);
     expect(fetched).not.toHaveBeenCalled();
   });

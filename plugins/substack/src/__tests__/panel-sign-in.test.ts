@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { panelSignIn, type Cookie, type SignInApi } from "../../../panel-sign-in";
+import { panelAccount, panelSignIn, type Cookie, type SignInApi } from "../../../panel-sign-in";
 
 function fakeApi(jar: () => Cookie[] | null) {
   const seen = { opened: [] as string[], tasks: [] as string[], files: {} as Record<string, string> };
@@ -55,7 +55,7 @@ describe("panelSignIn", () => {
     jar = [{ name: "sid", value: "b" }, { name: "uid", value: "9" }];
     await vi.advanceTimersByTimeAsync(2000);
     expect(await done).toEqual({ success: true, message: "Signed in to Net as @9" });
-    expect(JSON.parse(seen.files["config.json"])).toEqual({ boundUserName: "9" });
+    expect(JSON.parse(seen.files["config.json"])).toEqual({ boundUserName: "9", boundSession: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });
 
   it("fails on a config.json it cannot read, before asking the network, and leaves the file as it was", async () => {
@@ -73,5 +73,38 @@ describe("panelSignIn", () => {
     seen.files["config.json"] = '{"publication": "https://ada.substack.com"}';
     expect((await panelSignIn(api, site())).success).toBe(true);
     expect(JSON.parse(seen.files["config.json"])).toMatchObject({ publication: "https://ada.substack.com", boundUserName: "9" });
+  });
+});
+
+describe("panelAccount", () => {
+  const signedIn = (sid: string) => () => [{ name: "sid", value: sid }, { name: "uid", value: "9" }];
+  const bound = async (sid: string) => {
+    const { api, seen } = fakeApi(signedIn(sid));
+    await panelSignIn(api, site(vi.fn(async () => ({ boundUserName: "ada", boundUserId: "9" }))));
+    return JSON.parse(seen.files["config.json"]);
+  };
+
+  it("names the account the panel's session was recorded with", async () => {
+    const config = await bound("a");
+    expect(await panelAccount(fakeApi(signedIn("a")).api, site(), config)).toEqual({ success: true, copy: { account: "9", name: "@ada" } });
+  });
+
+  it("ties copies to no account once another session is in the panel, or none was recorded", async () => {
+    const config = await bound("a");
+    expect(await panelAccount(fakeApi(signedIn("b")).api, site(), config)).toEqual({ success: true, copy: {} });
+    expect(await panelAccount(fakeApi(signedIn("a")).api, site(), { boundUserId: "9", boundUserName: "ada" })).toEqual({ success: true, copy: {} });
+  });
+
+  it("is signed out only when the cookies were read and hold no session", async () => {
+    expect(await panelAccount(fakeApi(() => []).api, site(), {})).toEqual({ success: true, copy: { signed_out: true } });
+    expect(await panelAccount(fakeApi(() => null).api, site(), {})).toEqual({ success: false, message: "Net's session can be read only in the moss app" });
+    const { api } = fakeApi(() => []);
+    api.getPluginCookie = async () => { throw new Error("gone"); };
+    expect(await panelAccount(api, site(), {}, async () => true)).toEqual({ success: false, message: "Net's session could not be read: gone" });
+  });
+
+  it("leaves copies untied without a session when they are sent some other way", async () => {
+    expect(await panelAccount(fakeApi(() => []).api, site(), {}, async () => true)).toEqual({ success: true, copy: {} });
+    expect(await panelAccount(fakeApi(() => null).api, site(), {}, async () => true)).toEqual({ success: true, copy: {} });
   });
 });

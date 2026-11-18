@@ -7,7 +7,7 @@
 
 import { closeBrowser, getPluginCookie, getSecret, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { listedByAddress, refusedContent, writeArticle, type Article } from "../../article-handoff";
-import { panelSignIn, SessionEnded, type Cookie } from "../../panel-sign-in";
+import { panelAccount, panelSignIn, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface Part {
   text: string;
@@ -38,12 +38,6 @@ export interface CopyResult {
     parts?: { id: string; url: string }[];
     refused?: { cause: Cause; message?: string };
     handoff?: { text: string; open_url?: string };
-    /** `copy_account`: the signed-in account's id. */
-    account?: string;
-    /** `copy_account`: the account as the person knows it. */
-    name?: string;
-    /** `copy_account`: LinkedIn's session was read and holds no sign-in. */
-    signed_out?: boolean;
   } | null;
 }
 
@@ -223,39 +217,24 @@ async function me(cookies: Cookie[], kept: boolean): Promise<{ boundUserName: st
   return { boundUserName: typeof handle === "string" && handle ? handle : String(id), boundUserId: String(id) };
 }
 
-export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
-  const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
-  const session = (cookies: Cookie[]) => {
+const SITE = {
+  name: "LinkedIn",
+  url: SIGN_IN,
+  session: (cookies: Cookie[]) => {
     const key = cookie(cookies, "li_at");
     return key ? { key, cookies } : null;
-  };
-  // li_at names no member, so without this read there is nothing to show or keep copies with.
-  return panelSignIn(api, { name: "LinkedIn", url: SIGN_IN, session, account: (s, kept) => me(s.cookies, kept) }, context.trigger);
+  },
+};
+const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
+
+export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
+  // li_at names no member, so without this read there is nothing to show or tie copies to.
+  return panelSignIn(api, { ...SITE, account: (s, kept) => me(s.cookies, kept) }, context.trigger);
 }
 
-/**
- * The account moss keeps each copy with, from the panel's LinkedIn session
- * and the member recorded at sign-in. It is asked often, so it sends nothing
- * to LinkedIn.
- */
-export async function copy_account(query: { channel: string; config: Record<string, unknown> }): Promise<CopyResult> {
-  let cookies: Cookie[] | null = null;
-  let unread = "LinkedIn's session can be read only in the moss app";
-  try {
-    cookies = await getPluginCookie();
-  } catch (e) {
-    unread = `LinkedIn's session could not be read: ${e instanceof Error ? e.message : e}`;
-  }
-  if (cookies && cookie(cookies, "li_at")) {
-    const { boundUserId: id, boundUserName: name } = query.config;
-    // Signed in, but no sign-in here has recorded which member: the copies are not tied to one.
-    if (typeof id !== "string" || !id) return { success: true, copy: {} };
-    return { success: true, copy: { account: id, ...(typeof name === "string" && name ? { name: `@${name}` } : {}) } };
-  }
-  // moss holds every copy of a channel signed out or unknown, and an access token posts without the panel's session, headless too.
-  if (await getSecret("access_token").catch(() => null)) return { success: true, copy: {} };
-  return cookies ? { success: true, copy: { signed_out: true } } : { success: false, message: unread };
-}
+/** An access token posts without the panel's session, headless too, so then a missing session leaves copies untied. */
+export const copy_account = (query: { channel: string; config: Record<string, unknown> }): Promise<AccountAnswer> =>
+  panelAccount(api, SITE, query.config, async () => !!(await getSecret("access_token").catch(() => null)));
 
 // No find_copy: see `stated` above.
 const LinkedinPlugin = { publish_copy, update_copy, delete_copy, copy_account, login };

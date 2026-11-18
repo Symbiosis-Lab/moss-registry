@@ -6,7 +6,7 @@
 
 import { closeBrowser, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { handoffResult, ifPanel, openAndWait, refusedContent, writeArticle, type Article } from "../../article-handoff";
-import { panelSignIn, SessionEnded, type Cookie } from "../../panel-sign-in";
+import { panelAccount, panelSignIn, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface Part {
   text: string;
@@ -33,12 +33,6 @@ export interface CopyResult {
     url?: string;
     refused?: { cause: "content"; message?: string };
     handoff?: { text: string; open_url?: string };
-    /** `copy_account`: the signed-in account's id. */
-    account?: string;
-    /** `copy_account`: the account as the person knows it. */
-    name?: string;
-    /** `copy_account`: X's session was read and holds no sign-in. */
-    signed_out?: boolean;
   } | null;
 }
 
@@ -126,30 +120,14 @@ async function nameOf(s: Session, ended = false): Promise<string> {
   }
 }
 
+const SITE = { name: "X", url: LOGIN, session, ready: (s: Session) => !!s.id };
+const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
+
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
-  const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
-  return panelSignIn(api, { name: "X", url: LOGIN, session, ready: (s) => !!s.id, account: async (s, kept) => ({ boundUserName: await nameOf(s, kept) }) }, context.trigger);
+  return panelSignIn(api, { ...SITE, account: async (s, kept) => ({ boundUserName: await nameOf(s, kept), boundUserId: s.id! }) }, context.trigger);
 }
 
-/**
- * The account moss keeps each copy with, from the panel's X session and the
- * name recorded at sign-in. It is asked often, so it sends nothing to X; a
- * session X has ended shows as X's sign-in page when a copy is handed off.
- */
-export async function copy_account(query: { channel: string; config: Record<string, unknown> }): Promise<CopyResult> {
-  let cookies;
-  try {
-    cookies = await getPluginCookie();
-  } catch (e) {
-    return { success: false, message: `X's session could not be read: ${e instanceof Error ? e.message : e}` };
-  }
-  if (cookies === null) return { success: false, message: "X's session can be read only in the moss app" };
-  const s = session(cookies);
-  if (!s) return { success: true, copy: { signed_out: true } };
-  if (!s.id) return { success: false, message: "X's session names no account" };
-  const bound = query.config.boundUserName;
-  return { success: true, copy: { account: s.id, ...(typeof bound === "string" && bound ? { name: `@${bound}` } : {}) } };
-}
+export const copy_account = (query: { channel: string; config: Record<string, unknown> }): Promise<AccountAnswer> => panelAccount(api, SITE, query.config);
 
 const XcomPlugin = { publish_copy, find_copy, copy_account, login };
 (globalThis as unknown as { XcomPlugin: typeof XcomPlugin }).XcomPlugin = XcomPlugin;

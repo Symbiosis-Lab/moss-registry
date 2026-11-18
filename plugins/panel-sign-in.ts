@@ -4,7 +4,8 @@
  * cookies is only recorded; otherwise the page opens and the cookies are read
  * until the network's session appears or the person closes the panel. The
  * account is then read once and merged into config.json, where moss's
- * settings row shows `boundUserName`.
+ * settings row shows `boundUserName`. `copy_account` answers from that record
+ * and the cookies alone, with no request to the network.
  *
  * Shared by the channel plugins in this repository, so it takes moss-api's
  * calls as an argument, as article-handoff.ts does.
@@ -62,6 +63,17 @@ async function bind(api: SignInApi, fields: Record<string, string>): Promise<voi
   await api.writePluginFile("config.json", JSON.stringify({ ...(await savedConfig(api)), ...fields }, null, 2));
 }
 
+/**
+ * A keyed SHA-256 of the session cookie, so config.json can tell the sign-in
+ * that recorded the account from a later one without keeping the cookie.
+ * moss's plugin engine offers crypto.subtle's HMAC but not `digest`.
+ */
+async function fingerprint(site: string, key: string): Promise<string> {
+  const enc = new TextEncoder();
+  const hmac = await crypto.subtle.importKey("raw", enc.encode(`moss ${site} session`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return Array.from(new Uint8Array(await crypto.subtle.sign("HMAC", hmac, enc.encode(key))), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /** Polls until a ready session other than `stale` appears, or the panel closes without one. */
 async function signedIn<S extends { key: string }>(api: SignInApi, site: SignInSite<S>, closed: Promise<unknown>, stale?: string): Promise<S | null> {
   let shut = false;
@@ -80,8 +92,8 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
   const task = await api.startTask(`Sign in to ${site.name}`, { trigger, hasProgress: false, cancellable: false });
   // Awaiting holds off the host's inactivity watchdog for as long as the person takes.
   await task.awaiting(`Sign in to ${site.name}`, "", "cancel");
-  const done = async (fields: { boundUserName: string } & Record<string, string>) => {
-    await bind(api, fields);
+  const done = async (s: S, fields: { boundUserName: string } & Record<string, string>) => {
+    await bind(api, { ...fields, boundSession: await fingerprint(site.name, s.key) });
     const message = `Signed in to ${site.name} as @${fields.boundUserName}`;
     await task.succeeded(message);
     return { success: true, message };
@@ -94,7 +106,7 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
     const kept = site.session(cookies);
     if (kept && (site.ready?.(kept) ?? true)) {
       try {
-        return await done(await site.account(kept, true, config));
+        return await done(kept, await site.account(kept, true, config));
       } catch (e) {
         if (!(e instanceof SessionEnded)) throw e;
       }
@@ -107,10 +119,54 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
       return { success: true, message: "Sign-in dismissed" };
     }
     await api.closeBrowser().catch(() => {});
-    return await done(await site.account(s, false, config));
+    return await done(s, await site.account(s, false, config));
   } catch (e) {
     const message = e instanceof SignInRefused ? e.message : `Sign-in to ${site.name} failed: ${e instanceof Error ? e.message : e}`;
     await task.failed(message, true);
     return { success: false, message };
   }
+}
+
+/** `copy_account`'s answer: the account copies are tied to, none, or signed out. */
+export interface AccountAnswer {
+  success: boolean;
+  message?: string;
+  copy?: {
+    /** The account's id, the same while it is that account. */
+    account?: string;
+    /** The account as the person knows it. */
+    name?: string;
+    /** The panel's session was read and holds no sign-in. */
+    signed_out?: boolean;
+  };
+}
+
+/**
+ * The account each copy is tied to, from the panel's session and the record
+ * the sign-in made of it. It is asked often, so it sends nothing to the
+ * network. A session no sign-in here recorded (another account signed in in
+ * the panel since, or none recorded yet) ties copies to no account.
+ * `postsWithoutPanel` says copies are sent some other way, so a missing
+ * session leaves them untied rather than signed out.
+ */
+export async function panelAccount<S extends { key: string }>(
+  api: Pick<SignInApi, "getPluginCookie">,
+  site: Pick<SignInSite<S>, "name" | "session">,
+  config: Record<string, unknown>,
+  postsWithoutPanel?: () => Promise<boolean>,
+): Promise<AccountAnswer> {
+  let cookies: Cookie[] | null;
+  try {
+    cookies = await api.getPluginCookie();
+  } catch (e) {
+    return { success: false, message: `${site.name}'s session could not be read: ${e instanceof Error ? e.message : e}` };
+  }
+  const s = cookies && site.session(cookies);
+  if (!s) {
+    if (await postsWithoutPanel?.()) return { success: true, copy: {} };
+    return cookies ? { success: true, copy: { signed_out: true } } : { success: false, message: `${site.name}'s session can be read only in the moss app` };
+  }
+  const { boundUserId: id, boundUserName: name, boundSession } = config;
+  if (typeof id !== "string" || !id || boundSession !== (await fingerprint(site.name, s.key))) return { success: true, copy: {} };
+  return { success: true, copy: { account: id, ...(typeof name === "string" && name ? { name: `@${name}` } : {}) } };
 }
