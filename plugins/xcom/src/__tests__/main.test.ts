@@ -263,26 +263,13 @@ describe("copy_account", () => {
 
   it("is signed out when the session holds no sign-in", async () => {
     x.jar = () => [{ name: "guest_id", value: "v1" }];
-    expect(await copy_account(query())).toEqual({ success: true, copy: { signed_out: true } });
-    expect(x.asked).toEqual([]);
+    expect(await copy_account(query({ boundUserName: "alex" }))).toEqual({ success: true, copy: { signed_out: true } });
   });
 
-  it("names the account by its id, and as the person knows it", async () => {
+  it("names the account by its id, and by the name recorded at sign-in, without asking X", async () => {
     x.jar = () => signedIn();
-    expect(await copy_account(query())).toEqual({ success: true, copy: { account: "42", name: "@alex" } });
-  });
-
-  it("is signed out when X refuses the session", async () => {
-    x.jar = () => signedIn();
-    for (const status of [401, 403]) {
-      x.settings = { status, body: {} };
-      expect(await copy_account(query())).toEqual({ success: true, copy: { signed_out: true } });
-    }
-  });
-
-  it("keeps the name recorded at sign-in when X does not answer", async () => {
-    x.jar = () => signedIn();
-    x.settings = { status: 503, body: {} };
     expect(await copy_account(query({ boundUserName: "alex" }))).toEqual({ success: true, copy: { account: "42", name: "@alex" } });
+    expect(await copy_account(query())).toEqual({ success: true, copy: { account: "42" } });
+    expect(x.asked).toEqual([]);
   });
 });

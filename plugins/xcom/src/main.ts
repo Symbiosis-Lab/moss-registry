@@ -96,11 +96,8 @@ function session(cookies: { name: string; value: string }[]): Session | null {
   return { authToken, csrf: get("ct0"), id };
 }
 
-class SignedOut extends Error {
-  constructor(readonly status: number) {
-    super(`X answered ${status}`);
-  }
-}
+/** X's 401: the session has ended. A 403 can also be a refused token on a live session. */
+class SessionEnded extends Error {}
 
 /** The account's screen name, from the same call x.com makes for its own settings page. */
 async function screenName(s: Session): Promise<string> {
@@ -112,7 +109,7 @@ async function screenName(s: Session): Promise<string> {
   };
   if (s.csrf) headers["x-csrf-token"] = s.csrf;
   const r = await httpGet(SETTINGS, { headers });
-  if (r.status === 401 || r.status === 403) throw new SignedOut(r.status);
+  if (r.status === 401) throw new SessionEnded("X answered 401");
   if (!r.ok) throw new Error(`X answered ${r.status}`);
   const name = JSON.parse(r.text())?.screen_name;
   if (typeof name !== "string" || !name) throw new Error("X's settings carry no screen name");
@@ -144,16 +141,12 @@ async function signedIn(closed: Promise<unknown>, stale?: string): Promise<Sessi
   }
 }
 
-/**
- * The name the settings row shows; the account id when X will not say it.
- * With `dead`, a 401 is thrown instead: X's answer for a session it has
- * ended, where a 403 can also be a refused token on a live one.
- */
-async function nameOf(s: Session, dead = false): Promise<string> {
+/** The name the settings row shows; the account id when X will not say it. With `ended`, an ended session is thrown instead. */
+async function nameOf(s: Session, ended = false): Promise<string> {
   try {
     return await screenName(s);
   } catch (e) {
-    if (dead && e instanceof SignedOut && e.status === 401) throw e;
+    if (ended && e instanceof SessionEnded) throw e;
     console.warn(`X: signed in, but the screen name could not be read (${e instanceof Error ? e.message : e}); showing the account id`);
     return s.id!;
   }
@@ -176,7 +169,7 @@ export async function login(context: { trigger?: TriggerContext } = {}): Promise
       try {
         return await done(await nameOf(kept, true));
       } catch (e) {
-        if (!(e instanceof SignedOut)) throw e;
+        if (!(e instanceof SessionEnded)) throw e;
       }
     }
     const { closed } = await openBrowser(LOGIN);
@@ -197,8 +190,9 @@ export async function login(context: { trigger?: TriggerContext } = {}): Promise
 }
 
 /**
- * The account moss keeps each copy with, from the panel's X session. A copy
- * from another account is left alone while this one is signed in.
+ * The account moss keeps each copy with, from the panel's X session and the
+ * name recorded at sign-in. It is asked often, so it sends nothing to X; a
+ * session X has ended shows as X's sign-in page when a copy is handed off.
  */
 export async function copy_account(query: { channel: string; config: Record<string, unknown> }): Promise<CopyResult> {
   let cookies;
@@ -211,15 +205,8 @@ export async function copy_account(query: { channel: string; config: Record<stri
   const s = session(cookies);
   if (!s) return { success: true, copy: { signed_out: true } };
   if (!s.id) return { success: false, message: "X's session names no account" };
-  let name: string | undefined;
-  try {
-    name = `@${await screenName(s)}`;
-  } catch (e) {
-    if (e instanceof SignedOut) return { success: true, copy: { signed_out: true } };
-    const bound = query.config.boundUserName;
-    if (typeof bound === "string" && bound) name = `@${bound}`;
-  }
-  return { success: true, copy: { account: s.id, ...(name ? { name } : {}) } };
+  const bound = query.config.boundUserName;
+  return { success: true, copy: { account: s.id, ...(typeof bound === "string" && bound ? { name: `@${bound}` } : {}) } };
 }
 
 const XcomPlugin = { publish_copy, find_copy, copy_account, login };

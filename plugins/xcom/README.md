@@ -20,10 +20,10 @@ To send long pages as X Articles, turn on Articles in the channel's settings. X 
 
 A post that fits in 280 characters goes out whole, counted as X counts: every link as 23, and Chinese, Japanese, Korean and emoji characters as two. A post written in parts, with a line holding only `---` between blank lines, goes out as a thread. Anything longer, and every titled article, goes out as its title, opening and a link to the original, which X shows as a card.
 
-A copy cannot be edited once posted: X allows edits only in the first 30 minutes and makes each edit a new post, so moss says so when a post changes after its copy went out. Copies are kept with the account that was signed in when they went out; while another account is signed in, moss leaves them alone.
+A copy cannot be edited once posted: X allows edits only in the first 30 minutes and makes each edit a new post, so moss says so when a post changes after its copy went out. Copies are kept with the account that was signed in when they went out; while another account is signed in, moss leaves them alone. If X ends the session, X's sign-in page shows in the panel the next time a copy is handed off.
 
 ## Network access
 
 - `https://x.com`, in moss's panel: X's sign-in page, composer and article editor.
-- `https://api.x.com/1.1/account/settings.json`, sent with the panel's X session, to read the signed-in account's name for the settings and for moss's record of which account each copy belongs to. It is the call x.com makes for its own settings page, with the bearer token x.com's web app uses.
+- `https://api.x.com/1.1/account/settings.json`, once per sign-in, sent with the panel's X session, to read the account's name for the settings. It is the call x.com makes for its own settings page, with the bearer token x.com's web app uses. Which account is signed in is otherwise read from the panel's own cookies, with nothing sent to X.
 - Nothing else. The plugin reads no page and calls no other service.
