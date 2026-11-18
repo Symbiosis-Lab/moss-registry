@@ -20,7 +20,7 @@ export interface SignInApi {
   startTask(
     label: string,
     options: { trigger: any; hasProgress: false; cancellable: false },
-  ): Promise<{ awaiting(directive: string, venue: string, cancel: "cancel"): Promise<void>; succeeded(message?: string): Promise<void>; failed(message: string, retryable: boolean): Promise<void> }>;
+  ): Promise<{ awaiting(directive: string, venue: string): Promise<void>; succeeded(message?: string): Promise<void>; failed(message: string, retryable: boolean): Promise<void> }>;
   getPluginCookie(): Promise<Cookie[] | null>;
   openBrowser(url: string): Promise<{ closed: Promise<unknown> }>;
   closeBrowser(): Promise<void>;
@@ -90,8 +90,9 @@ async function signedIn<S extends { key: string }>(api: SignInApi, site: SignInS
 
 export async function panelSignIn<S extends { key: string }>(api: SignInApi, site: SignInSite<S>, trigger: unknown = "settings_manual"): Promise<{ success: boolean; message?: string }> {
   const task = await api.startTask(`Sign in to ${site.name}`, { trigger, hasProgress: false, cancellable: false });
-  // Awaiting holds off the host's inactivity watchdog for as long as the person takes.
-  await task.awaiting(`Sign in to ${site.name}`, "", "cancel");
+  // Awaiting holds off the host's inactivity watchdog for as long as the person takes. moss shows
+  // no cancel for it and tells the plugin of none, so closing the panel is the only way out.
+  await task.awaiting(`Sign in to ${site.name}`, "");
   const done = async (s: S, fields: { boundUserName: string } & Record<string, string>) => {
     await bind(api, { ...fields, boundSession: await fingerprint(site.name, s.key) });
     const message = `Signed in to ${site.name} as @${fields.boundUserName}`;

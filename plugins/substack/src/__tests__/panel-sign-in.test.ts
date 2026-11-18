@@ -58,6 +58,20 @@ describe("panelSignIn", () => {
     expect(JSON.parse(seen.files["config.json"])).toEqual({ boundUserName: "9", boundSession: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });
 
+  it("stops waiting, as dismissed, once the cookies can no longer be read", async () => {
+    let jar: Cookie[] | null = [];
+    const { api, seen } = fakeApi(() => jar);
+    vi.useFakeTimers();
+    let answer: unknown = "waiting";
+    void panelSignIn(api, site()).then((r) => (answer = r));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(seen.opened).toEqual(["https://net.example/sign-in"]);
+    jar = null;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(answer).toEqual({ success: true, message: "Sign-in dismissed" });
+    expect(seen.files["config.json"]).toBeUndefined();
+  });
+
   it("fails on a config.json it cannot read, before asking the network, and leaves the file as it was", async () => {
     const { api, seen } = fakeApi(() => [{ name: "sid", value: "a" }, { name: "uid", value: "9" }]);
     seen.files["config.json"] = '{"publication": "https://ada.substack.com",';
