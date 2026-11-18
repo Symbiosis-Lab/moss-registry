@@ -12,7 +12,9 @@ cascade:
 ---
 ```
 
-Then connect your profile. In LinkedIn's developer portal, make an app and add the products Share on LinkedIn and Sign In with LinkedIn using OpenID Connect. Then make an access token with the token generator, with the scopes `openid`, `profile` and `w_member_social`. In the moss app, enter it in the channel's settings. Headless, put it in moss's secret store, which is outside the site folder:
+Sign in from the channel's settings: LinkedIn's own sign-in page opens in moss's panel. moss remembers the sign-in, shows which profile it is, and does not ask again; if you are already signed in to LinkedIn in the panel, it only records the profile.
+
+For moss to post by itself, it also needs an access token, which the settings do not ask for yet. In LinkedIn's developer portal, make an app and add the products Share on LinkedIn and Sign In with LinkedIn using OpenID Connect. Then make an access token with the token generator, with the scopes `openid`, `profile` and `w_member_social`, and put it in moss's secret store, which is outside the site folder:
 
 ```sh
 printf '%s' 'the-access-token' | moss plugin secret set linkedin access_token ~/my-site
@@ -26,5 +28,7 @@ When a post changes, its copy's text is edited in place; the card cannot change.
 
 ## Network access
 
-- `https://api.linkedin.com`: `GET /v2/userinfo` for your member id, and `POST` and `DELETE` on `/rest/posts` for your own posts.
+- `https://www.linkedin.com`, in moss's panel: LinkedIn's sign-in page and article editor.
+- `https://www.linkedin.com/voyager/api/me`, once per sign-in, sent with the panel's LinkedIn session, to read your member id and profile name for the settings. It is the call linkedin.com's own pages make. LinkedIn restricts accounts it takes for automated, so this request is never repeated or retried; which profile is signed in is otherwise read from the panel's own cookies and the profile recorded at sign-in, with nothing sent to LinkedIn.
+- `https://api.linkedin.com`, with an access token: `GET /v2/userinfo` for your member id, and `POST` and `DELETE` on `/rest/posts` for your own posts.
 - Nothing else. The plugin reads no page and calls no other service.

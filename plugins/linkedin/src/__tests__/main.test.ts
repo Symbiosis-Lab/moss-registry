@@ -1,16 +1,50 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+type Cookie = { name: string; value: string };
 const secrets: Record<string, string | null> = {};
-const panel = { pages: [] as string[], on: {} as Record<string, () => void>, opened: [] as string[], waits: [] as string[] };
+const panel = { pages: [] as string[], on: {} as Record<string, () => void>, opened: [] as string[], closes: 0, closed: Promise.resolve() as Promise<unknown>, waits: [] as string[] };
+/** LinkedIn's session in the panel's cookie jar: `jar()` is read on each look, null outside the app. */
+const site = {
+  jar: (): Cookie[] | null => [],
+  me: { status: 200, body: { plainId: 123456, miniProfile: { publicIdentifier: "ada-lovelace", entityUrn: "urn:li:fs_miniProfile:ACoAAA" } } as unknown },
+  asked: [] as { url: string; headers: Record<string, string> }[],
+  files: {} as Record<string, string>,
+  tasks: [] as string[],
+};
 vi.mock("@symbiosis-lab/moss-api", () => ({
   getSecret: vi.fn(async (k: string) => secrets[k] ?? null),
-  openBrowser: vi.fn(async (url: string) => { panel.opened.push(url); return { closed: Promise.resolve() }; }),
+  openBrowser: vi.fn(async (url: string) => { panel.opened.push(url); return { closed: panel.closed }; }),
+  closeBrowser: vi.fn(async () => { panel.closes++; }),
   openBrowserWithHtml: vi.fn(async (html: string) => { panel.pages.push(html); }),
   onEvent: vi.fn(async (name: string, handler: () => void) => { panel.on[name] = handler; return () => {}; }),
-  startTask: vi.fn(async () => ({ awaiting: async (directive: string, venue: string) => { panel.waits.push(`${directive} in ${venue}`); }, succeeded: async () => {}, cancelled: async () => {} })),
+  startTask: vi.fn(async (label: string) => {
+    site.tasks.push(label);
+    return {
+      awaiting: async (directive: string, venue: string) => { panel.waits.push(`${directive} in ${venue}`); },
+      succeeded: async (m?: string) => { site.tasks.push(`succeeded: ${m ?? ""}`); },
+      cancelled: async () => {},
+      failed: async (m: string) => { site.tasks.push(`failed: ${m}`); },
+    };
+  }),
+  getPluginCookie: vi.fn(async () => site.jar()),
+  httpGet: vi.fn(async (url: string, opts: { headers: Record<string, string> }) => {
+    site.asked.push({ url, headers: opts.headers });
+    const { status, body } = site.me;
+    return { status, ok: status < 300, text: () => JSON.stringify(body) };
+  }),
+  readPluginFile: vi.fn(async (path: string) => {
+    if (!(path in site.files)) throw new Error("not found");
+    return site.files[path];
+  }),
+  writePluginFile: vi.fn(async (path: string, content: string) => { site.files[path] = content; }),
 }));
 
-import { delete_copy, littleText, publish_copy, update_copy, type CopyJob } from "../main";
+import { copy_account, delete_copy, littleText, login, publish_copy, update_copy, type CopyJob } from "../main";
+
+const SIGN_IN = "https://www.linkedin.com/login";
+const ME = "https://www.linkedin.com/voyager/api/me";
+const signedIn = (): Cookie[] => [{ name: "li_at", value: "AQEDAT" }, { name: "JSESSIONID", value: '"ajax:42"' }, { name: "bcookie", value: "v2" }];
+const config = () => JSON.parse(site.files["config.json"] ?? "{}");
 
 /** Reads little text back to what was meant; an unescaped reserved character is markup, so it is refused. */
 function unescape(s: string): string | null {
@@ -90,7 +124,12 @@ function job(over: Partial<CopyJob> = {}): CopyJob {
 beforeEach(() => {
   vi.unstubAllGlobals();
   secrets.access_token = "token";
-  Object.assign(panel, { pages: [], on: {}, opened: [], waits: [] });
+  Object.assign(panel, { pages: [], on: {}, opened: [], closes: 0, closed: Promise.resolve(), waits: [] });
+  Object.assign(site, { jar: () => [], me: { status: 200, body: { plainId: 123456, miniProfile: { publicIdentifier: "ada-lovelace", entityUrn: "urn:li:fs_miniProfile:ACoAAA" } } }, asked: [], files: {}, tasks: [] });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("littleText", () => {
@@ -218,5 +257,116 @@ describe("an article", () => {
     const edited = await update_copy(job({ op: "update", previous }));
     expect(edited.copy?.refused).toEqual({ cause: "content", message: `edit it on LinkedIn: ${listed}` });
     expect(li.calls).toEqual([]);
+  });
+});
+
+describe("login", () => {
+  /** Runs `login` with the poll's clock advanced by hand, the panel open until `closed`. */
+  async function signIn(steps: (tick: () => Promise<void>) => Promise<void>, closed: Promise<unknown> = new Promise(() => {})) {
+    panel.closed = closed;
+    vi.useFakeTimers();
+    const done = login({});
+    const tick = () => vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(0);
+    await steps(tick);
+    return done;
+  }
+
+  it("opens LinkedIn's own sign-in page in the panel, and shows the member once signed in, with one request", async () => {
+    site.files["config.json"] = JSON.stringify({ articles: true });
+    const r = await signIn(async (tick) => {
+      expect(panel.opened).toEqual([SIGN_IN]);
+      expect(panel.waits).toEqual(["Sign in to LinkedIn in "]);
+      await tick();
+      expect(site.asked).toEqual([]);
+      site.jar = () => signedIn();
+      await tick();
+    });
+    expect(r).toEqual({ success: true, message: "Signed in to LinkedIn as @ada-lovelace" });
+    expect(config()).toEqual({ articles: true, boundUserName: "ada-lovelace", boundUserId: "123456" });
+    expect(site.asked).toEqual([{ url: ME, headers: expect.objectContaining({ cookie: 'li_at=AQEDAT; JSESSIONID="ajax:42"', "csrf-token": "ajax:42" }) }]);
+    expect(panel.closes).toBe(1);
+    expect(site.tasks).toEqual(["Sign in to LinkedIn", "succeeded: Signed in to LinkedIn as @ada-lovelace"]);
+  });
+
+  it("records a member already signed in without opening the panel", async () => {
+    site.jar = () => signedIn();
+    expect((await login({})).success).toBe(true);
+    expect(panel.opened).toEqual([]);
+    expect(config()).toEqual({ boundUserName: "ada-lovelace", boundUserId: "123456" });
+    expect(site.asked).toHaveLength(1);
+  });
+
+  it("takes closing the panel as a dismissal, and records no member", async () => {
+    let close!: () => void;
+    const closed = new Promise((resolve) => { close = () => resolve({ type: "user" }); });
+    const r = await signIn(async (tick) => {
+      await tick();
+      close();
+      await tick();
+    }, closed);
+    expect(r).toEqual({ success: true, message: "Sign-in dismissed" });
+    expect(site.files["config.json"]).toBeUndefined();
+    expect(site.asked).toEqual([]);
+    expect(site.tasks).toEqual(["Sign in to LinkedIn", "succeeded: Sign-in dismissed"]);
+  });
+
+  it("shows the member id when LinkedIn gives no public profile name", async () => {
+    site.jar = () => signedIn();
+    site.me = { status: 200, body: { plainId: 123456, miniProfile: {} } };
+    expect((await login({})).success).toBe(true);
+    expect(config()).toEqual({ boundUserName: "123456", boundUserId: "123456" });
+  });
+
+  it("fails after one refused request, never asking again, and records nothing", async () => {
+    site.jar = () => signedIn();
+    site.me = { status: 999, body: {} };
+    expect(await login({})).toEqual({ success: false, message: "Sign-in to LinkedIn failed: LinkedIn answered 999" });
+    expect(site.asked).toHaveLength(1);
+    expect(site.files["config.json"]).toBeUndefined();
+  });
+
+  it("sends nothing when the session has no JSESSIONID to answer LinkedIn's CSRF check", async () => {
+    site.jar = () => [{ name: "li_at", value: "AQEDAT" }];
+    expect(await login({})).toEqual({ success: false, message: "Sign-in to LinkedIn failed: LinkedIn's session has no JSESSIONID" });
+    expect(site.asked).toEqual([]);
+  });
+});
+
+describe("copy_account", () => {
+  const query = (config: Record<string, unknown> = {}) => ({ channel: "linkedin", config });
+  const fetched = vi.fn();
+  beforeEach(() => { fetched.mockReset(); vi.stubGlobal("fetch", fetched); });
+
+  it("fails, never signed out, where LinkedIn's session cannot be read", async () => {
+    secrets.access_token = null;
+    site.jar = () => null;
+    const r = await copy_account(query({ boundUserId: "123456" }));
+    expect(r.success).toBe(false);
+    expect(r.copy?.signed_out).toBeUndefined();
+  });
+
+  it("is signed out when the session holds no sign-in and there is no access token", async () => {
+    secrets.access_token = null;
+    site.jar = () => [{ name: "bcookie", value: "v2" }];
+    expect(await copy_account(query({ boundUserId: "123456", boundUserName: "ada-lovelace" }))).toEqual({ success: true, copy: { signed_out: true } });
+  });
+
+  it("leaves copies untied, not held, when an access token posts without a session", async () => {
+    site.jar = () => [{ name: "bcookie", value: "v2" }];
+    expect(await copy_account(query())).toEqual({ success: true, copy: {} });
+  });
+
+  it("leaves copies untied outside the app when an access token posts", async () => {
+    site.jar = () => null;
+    expect(await copy_account(query({ boundUserId: "123456" }))).toEqual({ success: true, copy: {} });
+  });
+
+  it("names the member recorded at sign-in, without asking LinkedIn", async () => {
+    site.jar = () => signedIn();
+    expect(await copy_account(query({ boundUserId: "123456", boundUserName: "ada-lovelace" }))).toEqual({ success: true, copy: { account: "123456", name: "@ada-lovelace" } });
+    expect(await copy_account(query())).toEqual({ success: true, copy: {} });
+    expect(site.asked).toEqual([]);
+    expect(fetched).not.toHaveBeenCalled();
   });
 });

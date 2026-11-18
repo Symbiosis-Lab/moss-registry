@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Sign in to LinkedIn with LinkedIn's own sign-in page, opened in moss's panel from the channel's settings. moss remembers the sign-in, shows which profile it is, and does not ask again; if you are already signed in to LinkedIn in the panel, it only records the profile.
+- The access token field is gone from the settings. A token already in moss's secret store still posts as before, and copies keep going out with it while the panel is signed out.
+- moss keeps each copy with the signed-in profile.
+
 ## 0.2.0
 
 - Long pages can go to LinkedIn as articles. Turn on Articles in the channel's settings. LinkedIn's API cannot make articles, so moss shows the article with a button that copies it and opens LinkedIn's article editor in the panel; paste, check and publish there, then list the article's address under `syndicated:`. Posts that fit are still posted by moss, and with Articles off a long page is still posted as its opening with a link.
