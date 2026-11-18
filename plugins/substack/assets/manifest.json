@@ -7,6 +7,7 @@
   "min_moss_version": "0.15.25",
   "preview": true,
   "entry": "main.bundle.js",
+  "icon": "icon.svg",
   "global_name": "SubstackPlugin",
   "domains": [
     "substack.com"
