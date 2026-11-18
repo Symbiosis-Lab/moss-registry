@@ -12,26 +12,18 @@ cascade:
 ---
 ```
 
-Nothing needs setting up. When moss posts a copy, X's composer opens in moss's panel with the post filled in: sign in to X there the first time, press Post, then close the panel. For a thread, the composer holds the first post and moss shows the rest to add as replies. Then put the post's address in the page's `syndicated:` list, and moss keeps track of that copy from then on.
+Sign in once: in the moss app, open the channel's settings and press the connect button. X's own sign-in page opens in moss's panel; sign in as you would on x.com, and the panel closes by itself. The settings then show which account is signed in, and moss stays signed in until you sign out of X in the panel. If you were already signed in to X there, moss only records the account. Closing the panel before signing in leaves things as they were.
+
+When moss posts a copy, X's composer opens in the panel with the post filled in: press Post, then close the panel. For a thread, the composer holds the first post and moss shows the rest to add as replies. Then put the post's address in the page's `syndicated:` list, and moss keeps track of that copy from then on.
 
 To send long pages as X Articles, turn on Articles in the channel's settings. X has Articles for paid accounts. moss shows the article with a button that copies it and opens X's article editor in the panel: type the title, paste, check the pictures, publish, close the panel, then put the article's address in the page's `syndicated:` list. With Articles off, a long page goes out as its opening with a link.
 
-To have moss post by itself instead, connect X's API. It is paid per use, so set a spending limit in the developer console first. Make an app there with Read and write permission, and under Keys and tokens copy its API key and secret, then make an access token and secret for your own account. In the moss app, enter the four in the channel's settings. Headless, put each in moss's secret store, which is outside the site folder:
+A post that fits in 280 characters goes out whole, counted as X counts: every link as 23, and Chinese, Japanese, Korean and emoji characters as two. A post written in parts, with a line holding only `---` between blank lines, goes out as a thread. Anything longer, and every titled article, goes out as its title, opening and a link to the original, which X shows as a card.
 
-```sh
-for key in api_key api_key_secret access_token access_token_secret; do
-  printf 'value for %s: ' "$key"; read -r value
-  printf '%s' "$value" | moss plugin secret set xcom "$key" ~/my-site
-done
-```
-
-These are OAuth 1.0a credentials. X also offers OAuth 2.0 user tokens, but those expire after two hours, and a site that publishes from a script or a schedule has no one to sign in again; the four above do not expire until you revoke them.
-
-A post that fits in 280 characters is posted whole, counted as X counts: every link as 23, and Chinese, Japanese, Korean and emoji characters as two. A post written in parts, with a line holding only `---` between blank lines, is posted as a thread of replies. Anything longer, and every titled article, is posted as its title, opening and a link to the original, which X shows as a card. Articles on X itself are not posted yet.
-
-A copy cannot be edited once posted: X allows edits only in the first 30 minutes and makes each edit a new post, so moss says so when a post changes after its copy went out. A send that is interrupted is looked up among your latest posts before anything is posted again (two billed reads). If no post matches, or a thread is only partly there or goes on past the post's last part, moss asks you rather than risk a second copy: the copy may be older than the posts read, or its text edited since.
+A copy cannot be edited once posted: X allows edits only in the first 30 minutes and makes each edit a new post, so moss says so when a post changes after its copy went out. Copies are kept with the account that was signed in when they went out; while another account is signed in, moss leaves them alone.
 
 ## Network access
 
-- `https://api.x.com`: `POST /2/tweets` to post, `DELETE /2/tweets/{id}` to remove a copy, and, to look a copy up, `GET /2/users/me` and your own account's posts.
+- `https://x.com`, in moss's panel: X's sign-in page, composer and article editor.
+- `https://api.x.com/1.1/account/settings.json`, sent with the panel's X session, to read the signed-in account's name for the settings and for moss's record of which account each copy belongs to. It is the call x.com makes for its own settings page, with the bearer token x.com's web app uses.
 - Nothing else. The plugin reads no page and calls no other service.

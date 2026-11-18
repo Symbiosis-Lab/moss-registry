@@ -1,6 +1,6 @@
 {
   "name": "xcom",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "display_name": "X",
   "description": "Post a copy of each new post to your X account, linked back to your site",
   "author": "Symbiosis Lab",
@@ -9,18 +9,15 @@
   "entry": "main.bundle.js",
   "global_name": "XcomPlugin",
   "icon": "icon.svg",
+  "domain": "x.com",
   "domains": ["x.com", "twitter.com"],
   "contributes": {
     "channel": {
       "display_name": "X",
+      "login": true,
       "setup": {
         "settings": [
-          { "key": "api_key", "type": "secret", "label": "API key", "description": "Only to have moss post by itself through X's paid API; leave the four empty to press Post in X's composer. Under Keys and tokens in the X developer console.", "help_url": "https://developer.x.com/en/portal/dashboard" },
-          { "key": "api_key_secret", "type": "secret", "label": "API key secret", "description": "Shown beside the API key when it is made." },
-          { "key": "access_token", "type": "secret", "label": "Access token", "description": "Made for your own account under Keys and tokens, with Read and write permission." },
-          { "key": "access_token_secret", "type": "secret", "label": "Access token secret", "description": "Shown beside the access token when it is made." },
-          { "key": "articles", "type": "boolean", "label": "Articles", "description": "Send long pages as X Articles, pasted into X's own editor. For paid X accounts. Off, a long page is posted as its opening with a link.", "default": false },
-          { "key": "api", "type": "string", "hidden": true, "default": "https://api.x.com" }
+          { "key": "articles", "type": "boolean", "label": "Articles", "description": "Send long pages as X Articles, pasted into X's own editor. For paid X accounts. Off, a long page is posted as its opening with a link.", "default": false }
         ]
       },
       "syndication": {

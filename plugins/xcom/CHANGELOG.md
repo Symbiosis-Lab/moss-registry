@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- Sign in to X with X's own sign-in page, opened in moss's panel from the channel's settings. moss remembers the sign-in, shows which account it is, and does not ask again; if you are already signed in to X in the panel, it only records the account.
+- The API key and token fields are gone. Every copy goes to X's composer, where you press Post; moss no longer posts through X's paid API, so it no longer looks interrupted sends up among your posts or removes copies itself.
+- moss keeps each copy with the signed-in account, and waits for a sign-in when there is none.
+
 ## 0.3.0
 
 - Long pages can go to X as Articles. Turn on Articles in the channel's settings (X has them for paid accounts): moss shows the article with a button that copies it and opens X's article editor in the panel; paste, check and publish there, then list the article's address under `syndicated:`. With Articles off, a long page is still sent as its opening with a link.
