@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { COPIED, fillParts, writeArticle, type Editor, type Fill, type FillAnswer, type PanelApi } from "../../../article-handoff";
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
-const until = async (ok: () => boolean) => { for (let i = 0; i < 400 && !ok(); i++) await tick(); };
+const until = async (ok: () => boolean) => {
+  for (let i = 0; i < 600; i++, await tick()) if (ok()) return;
+  throw new Error("never happened");
+};
 
 const shape = { editor: { title: "#title", body: "#body" }, pictures: "files" as const };
 const editor: Editor = { name: "Net", url: "https://net.example/new", fill: shape };
@@ -116,6 +119,7 @@ describe("writeArticle into the editor", () => {
     p.closePanel();
     await run;
     expect(p.fills).toHaveLength(2);
+    expect(p.log).toEqual(["open https://net.example/new", "copy page", "left"]);
   });
 
   it("opens nothing more when the author closes the panel halfway, and keeps the draft already made", async () => {

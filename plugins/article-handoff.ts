@@ -333,7 +333,7 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
         });
       };
       let filled = await attempt(seen.url);
-      if (filled?.answer.result === "no-editor" && !gone && !asked && signIn && (await signIn())) filled = await attempt(draft?.url ?? editor.url);
+      if (filled?.answer.result === "no-editor" && !gone && signIn && (await signIn())) filled = await attempt(draft?.url ?? editor.url);
       const answer = filled?.answer;
       if (filled && answer?.result === "filled") {
         const { closed } = filled;
