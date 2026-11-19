@@ -253,6 +253,18 @@ describe("login", () => {
     expect(r).toEqual({ success: true, message: "Signed in to X as @alex" });
     expect(config()).toEqual({ boundUserName: "alex", boundUserId: "42" });
   });
+
+  it("records nothing while X keeps refusing the cookie the panel holds", async () => {
+    x.jar = () => signedIn("old");
+    x.settings = { status: 401, body: {} };
+    const r = await signIn(async (tick) => {
+      for (let i = 0; i < 8; i++) await tick();
+      expect(x.files["config.json"]).toBeUndefined();
+      x.settings = { status: 200, body: { screen_name: "alex" } };
+      for (let i = 0; i < 5; i++) await tick();
+    });
+    expect(r).toEqual({ success: true, message: "Signed in to X as @alex" });
+  });
 });
 
 describe("copy_account", () => {

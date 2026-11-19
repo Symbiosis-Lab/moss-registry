@@ -41,11 +41,11 @@ export interface SignInSite<S extends { key: string }> {
   session(cookies: Cookie[]): S | null;
   /** Whether the session is complete enough to record. Default: always. */
   ready?(session: S): boolean;
-  /** The one read of the account: config.json's fields, `boundUserName` among them. `kept` is a session found already signed in; `config` is config.json as it is. */
-  account(session: S, kept: boolean, config: Record<string, unknown>): Promise<{ boundUserName: string } & Record<string, string>>;
+  /** The read of the account: config.json's fields, `boundUserName` among them; `config` is config.json as it is. Throws SessionEnded when the network refuses the session. */
+  account(session: S, config: Record<string, unknown>): Promise<{ boundUserName: string } & Record<string, string>>;
 }
 
-/** Thrown by `account` for a kept session the network has ended: the sign-in page opens for a new one. */
+/** Thrown by `account` for a session the network refuses: not signed in, or no longer. */
 export class SessionEnded extends Error {}
 
 /** Thrown by `account` when the account cannot be used: its message is the whole answer. */
@@ -71,20 +71,6 @@ async function bind(api: SignInApi, fields: Record<string, string>): Promise<voi
 /** The account as the person knows it: `@` and its handle, or the name alone where the sign-in recorded no handle (`boundUserHandle: ""`). */
 const named = (fields: Record<string, unknown>) => (fields.boundUserHandle === "" ? `${fields.boundUserName}` : `@${fields.boundUserName}`);
 
-/** Polls until a ready session appears, or the panel closes without one. */
-async function signedIn<S extends { key: string }>(api: SignInApi, site: SignInSite<S>, closed: Promise<unknown>): Promise<S | null> {
-  let shut = false;
-  void closed.then(() => (shut = true));
-  for (;;) {
-    await new Promise((r) => setTimeout(r, POLL_MS));
-    // Read once more after a close, so a sign-in finished just before it counts.
-    const cookies = await api.getPluginCookie();
-    const s = cookies && site.session(cookies);
-    if (s && (site.ready?.(s) ?? true)) return s;
-    if (shut || cookies === null) return null;
-  }
-}
-
 export async function panelSignIn<S extends { key: string }>(api: SignInApi, site: SignInSite<S>, trigger: Trigger = "settings_manual"): Promise<{ success: boolean; message?: string }> {
   const task = await api.startTask(`Sign in to ${site.name}`, { trigger, hasProgress: false, cancellable: false });
   // Awaiting holds off the host's inactivity watchdog for as long as the person takes. moss shows
@@ -101,41 +87,47 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
     const config = await savedConfig(api);
     const cookies = await api.getPluginCookie();
     if (cookies === null) throw new Error(`${site.name}'s cookies can be read only in the moss app`);
-    const kept = site.session(cookies);
-    if (kept && (site.ready?.(kept) ?? true)) {
+    const ready = (x: S | null): x is S => !!x && (site.ready?.(x) ?? true);
+    // A network may set its session cookie before anyone signs in, and signing in need not change
+    // it: a refused cookie means not signed in yet, and is read again every RETRY_MS.
+    let refused: string | undefined;
+    let refusedAt = 0;
+    const read = async (s: S) => {
       try {
-        return await done(await site.account(kept, true, config));
+        return await site.account(s, config);
       } catch (e) {
         if (!(e instanceof SessionEnded)) throw e;
+        refused = s.key;
+        refusedAt = Date.now();
+        return null;
       }
+    };
+    const kept = site.session(cookies);
+    if (ready(kept)) {
+      const fields = await read(kept);
+      if (fields) return await done(fields);
     }
     const { closed } = await api.openBrowser(site.url);
     let shut = false;
     void closed.then(() => (shut = true));
-    let refused = kept?.key;
-    let refusedAt = Date.now();
-    for (;;) {
-      const s = await signedIn(api, site, closed);
-      if (s && s.key === refused && !shut && Date.now() - refusedAt < RETRY_MS) continue;
-      let fields: ({ boundUserName: string } & Record<string, string>) | null = null;
-      try {
-        if (s) fields = await site.account(s, false, config);
-      } catch (e) {
-        // A network may set its session cookie before anyone signs in: the panel stays open.
-        if (!(e instanceof SessionEnded)) {
-          await api.closeBrowser().catch(() => {});
-          throw e;
+    try {
+      for (;;) {
+        await new Promise((r) => setTimeout(r, POLL_MS));
+        const now = await api.getPluginCookie();
+        // Read once more after a close, so a sign-in finished just before it counts.
+        const last = shut || now === null;
+        const s = now && site.session(now);
+        if (ready(s) && (s.key !== refused || last || Date.now() - refusedAt >= RETRY_MS)) {
+          const fields = await read(s);
+          if (fields) return await done(fields);
         }
-        refused = s!.key;
-        refusedAt = Date.now();
-        if (!shut) continue;
+        if (last) {
+          await task.succeeded("Sign-in dismissed");
+          return { success: true, message: "Sign-in dismissed" };
+        }
       }
-      if (!fields) {
-        await task.succeeded("Sign-in dismissed");
-        return { success: true, message: "Sign-in dismissed" };
-      }
+    } finally {
       await api.closeBrowser().catch(() => {});
-      return await done(fields);
     }
   } catch (e) {
     const message = e instanceof SignInRefused ? e.message : `Sign-in to ${site.name} failed: ${e instanceof Error ? e.message : e}`;

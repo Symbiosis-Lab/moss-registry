@@ -228,10 +228,11 @@ const cookie = (cookies: Cookie[], name: string) => cookies.find((c) => c.name =
 /**
  * The member's id and public profile name (else their name, else the id),
  * in one request with the panel's session. LinkedIn restricts accounts it
- * sees as automated, so this is the only request sign-in makes, with no
- * retry: a failure is reported, never repeated.
+ * sees as automated, so a failure is reported, never repeated. A refused
+ * li_at is read again every 10 s only while the panel is open; signing in
+ * issues a new one.
  */
-async function me(cookies: Cookie[], kept: boolean): Promise<{ boundUserName: string; boundUserId: string; boundUserHandle: string }> {
+async function me(cookies: Cookie[]): Promise<{ boundUserName: string; boundUserId: string; boundUserHandle: string }> {
   const session = cookie(cookies, "li_at")!;
   const jsession = cookie(cookies, "JSESSIONID");
   // LinkedIn takes the JSESSIONID value, unquoted, as the CSRF token.
@@ -239,8 +240,7 @@ async function me(cookies: Cookie[], kept: boolean): Promise<{ boundUserName: st
   const r = await httpGet(ME, {
     headers: { cookie: `li_at=${session}; JSESSIONID=${jsession}`, "csrf-token": jsession.replace(/^"|"$/g, ""), accept: "application/json", "x-restli-protocol-version": "2.0.0" },
   });
-  // A session LinkedIn ended opens the sign-in page, so the next request is a new sign-in's, not a retry.
-  if (kept && (r.status === 401 || r.status === 403)) throw new SessionEnded(`LinkedIn answered ${r.status}`);
+  if (r.status === 401 || r.status === 403) throw new SessionEnded(`LinkedIn answered ${r.status}`);
   if (!r.ok) throw new Error(`LinkedIn answered ${r.status}`);
   const d = JSON.parse(r.text());
   const id = d?.plainId ?? d?.miniProfile?.entityUrn;
@@ -264,7 +264,7 @@ const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileE
 
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
   // li_at names no member, so without this read there is nothing to show or tie copies to.
-  return panelSignIn(api, { ...SITE, account: (s, kept) => me(s.cookies, kept) }, context.trigger);
+  return panelSignIn(api, { ...SITE, account: (s) => me(s.cookies) }, context.trigger);
 }
 
 /** Signs in in the panel; answers whether LinkedIn's session is there afterwards. */
