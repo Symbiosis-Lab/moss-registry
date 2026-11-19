@@ -1,13 +1,12 @@
 /**
  * Substack channel. Substack has no API for posting, so an article goes
- * through its own editor: moss shapes the article, the panel shows it with a
- * button that copies it and opens the editor, and the author pastes and
- * publishes. The copy is found afterwards among the publication's latest
+ * through its own editor: moss makes a draft with the article's title, fills
+ * its body in the panel, and the author checks and publishes. The copy is found afterwards among the publication's latest
  * posts, by its link back to the original. The author signs in once, on
  * Substack's own sign-in page in the same panel.
  */
 
-import { closeBrowser, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
+import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, httpPost, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { handoffResult, writeArticle, type Article } from "../../article-handoff";
 import { panelAccount, panelSignIn, SessionEnded, SignInRefused, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
@@ -17,6 +16,8 @@ export interface CopyJob {
   post: { url: string; title: string };
   form?: "long";
   article?: Article | null;
+  /** The draft an earlier send left. */
+  previous?: { id: string; url: string } | null;
   config: Record<string, unknown>;
 }
 
@@ -45,9 +46,43 @@ function editor(job: CopyJob): string | CopyResult {
   return url.protocol === "https:" ? `${url.origin}/publish/post` : unset(`your Substack's address must start with https://, not ${address}`);
 }
 
+/** Substack's editor: its body takes pasted pictures and copies them to Substack's own storage. */
+const FILL = { editor: { title: "[data-testid=post-title]", body: "[data-testid=editor]" }, rules: { tables: "rows" as const }, pictures: "inline" as const };
+
+/**
+ * A draft holding only the title, made with the panel's session; null when
+ * signed out. Substack refuses a draft without its byline.
+ */
+export async function makeDraft(job: CopyJob, url: string): Promise<{ id: string; url: string } | null> {
+  const cookies = await getPluginCookie();
+  const sid = cookies && sessionOf(cookies);
+  if (!sid) return null;
+  const home = substackHome(job.config, url);
+  const cookie = `substack.sid=${sid}`;
+  let user = job.config.boundUserId;
+  if (typeof user !== "string" || !user) {
+    const p = await httpGet(PROFILE, { headers: { cookie, accept: "application/json" } });
+    if (p.status === 401 || p.status === 403) return null;
+    user = String(JSON.parse(p.text()).id);
+  }
+  const body = { draft_title: job.article!.title, draft_bylines: [{ id: Number(user), is_guest: false }], type: "newsletter", audience: "everyone" };
+  const r = await httpPost(`${home}/api/v1/drafts`, body, { headers: { cookie, "content-type": "application/json", accept: "application/json" } });
+  if (r.status === 401 || r.status === 403) return null;
+  if (!r.ok) throw new Error(`Substack answered ${r.status}`);
+  const id = String(JSON.parse(r.text()).id);
+  return { id, url: `${home}/publish/post/${id}` };
+}
+
+async function signIn(): Promise<boolean> {
+  await login({ trigger: "manual_one" });
+  const cookies = await getPluginCookie();
+  return !!(cookies && sessionOf(cookies));
+}
+
 export async function publish_copy(job: CopyJob): Promise<CopyResult> {
   const url = editor(job);
-  return typeof url === "string" ? writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask }, job.article, { name: "Substack", url }) : url;
+  if (typeof url !== "string") return url;
+  return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, { name: "Substack", url, fill: FILL }, { previous: job.previous, draft: () => makeDraft(job, url), signIn });
 }
 
 const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&");

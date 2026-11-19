@@ -1,0 +1,146 @@
+import { describe, expect, it, vi } from "vitest";
+import { COPIED, fillParts, writeArticle, type Editor, type Fill, type FillAnswer, type PanelApi } from "../../../article-handoff";
+
+const tick = () => new Promise((r) => setTimeout(r, 5));
+const until = async (ok: () => boolean) => { for (let i = 0; i < 400 && !ok(); i++) await tick(); };
+
+const shape = { editor: { title: "#title", body: "#body" }, pictures: "files" as const };
+const editor: Editor = { name: "Net", url: "https://net.example/new", fill: shape };
+const article = { title: "T", html: "<p>a</p>", blocks: [{ html: "<p>a</p>" }, { picture: { url: "https://site.example/p/cat.png", alt: "cat" } }, { html: "<p>b</p>" }] };
+const filled = (url = "https://net.example/new", missing: string[] = []): FillAnswer => ({ result: "filled", placed: 1, missing, url });
+
+/** A panel whose editor answers each fill from `answers` in turn. */
+function panel(answers: (FillAnswer | Error)[]) {
+  const log: string[] = [];
+  const fills: Fill[] = [];
+  const on: Record<string, (p?: unknown) => void> = {};
+  let close = () => {};
+  const api: PanelApi = {
+    openBrowserWithHtml: async () => { log.push("copy page"); },
+    openBrowser: async (url) => { log.push(`open ${url}`); return { closed: new Promise<void>((r) => (close = r)) }; },
+    onEvent: async (name, handler) => { on[name] = handler as (p?: unknown) => void; return () => {}; },
+    startTask: async () => ({ awaiting: async () => {}, succeeded: async () => { log.push("done"); }, cancelled: async () => { log.push("left"); } }),
+    fillEditor: async (f) => { fills.push(f); const a = answers.shift() ?? filled(); if (a instanceof Error) throw a; return a; },
+    fetchUrl: async (url) => ({ ok: !url.includes("gone"), contentType: "image/png", body: new Uint8Array([1, 2, 3]) }),
+  };
+  const closePanel = () => { on["browser-closed"]?.(); close(); };
+  return { api, log, fills, on, closePanel };
+}
+
+describe("fillParts", () => {
+  it("sends pictures as their bytes in their places, or in the HTML for an editor that takes them there", async () => {
+    const api = { fetchUrl: async () => ({ ok: true, contentType: "image/webp; q=1", body: new Uint8Array([104, 105]) }) };
+    expect(await fillParts(api, article, "files")).toEqual([{ html: "<p>a</p>" }, { picture: { url: "https://site.example/p/cat.png", name: "cat.png", type: "image/webp", base64: "aGk=" } }, { html: "<p>b</p>" }]);
+    expect((await fillParts(api, article, "inline"))[1]).toEqual({ html: '<figure><img src="https://site.example/p/cat.png" alt="cat"></figure>' });
+  });
+
+  it("sends a picture that cannot be fetched with no bytes, for moss to name, and the rest as they are", async () => {
+    const api = { fetchUrl: async () => { throw new Error("offline"); } };
+    expect((await fillParts(api, article, "files"))[1]).toEqual({ picture: { url: "https://site.example/p/cat.png", name: "cat.png", type: "image/png", base64: "" } });
+  });
+
+  it("takes the whole html as one run from a moss that sends no blocks", async () => {
+    expect(await fillParts({}, { title: "T", html: "<p>x</p>" }, "files")).toEqual([{ html: "<p>x</p>" }]);
+  });
+});
+
+describe("writeArticle into the editor", () => {
+  it("fills the editor and records the draft's address the editor moved to; no copy page", async () => {
+    const p = panel([filled("https://net.example/edit/9")]);
+    const run = writeArticle(p.api, article, editor);
+    await until(() => p.fills.length === 1);
+    expect(p.fills[0]).toMatchObject({ editor: shape.editor, title: "T" });
+    expect(p.fills[0].parts).toHaveLength(3);
+    p.closePanel();
+    expect(await run).toEqual({ success: true, copy: { handoff: { text: "", open_url: "https://net.example/edit/9", id: "https://net.example/edit/9" } } });
+    expect(p.log).toEqual(["open https://net.example/new", "done"]);
+  });
+
+  it("makes the draft first where the network's API can, opens it, and records its id", async () => {
+    const p = panel([filled("https://pub.example/publish/post/7")]);
+    const run = writeArticle(p.api, article, editor, { draft: async () => ({ id: "7", url: "https://pub.example/publish/post/7" }) });
+    await until(() => p.fills.length === 1);
+    p.closePanel();
+    expect((await run).copy.handoff).toEqual({ text: "", open_url: "https://pub.example/publish/post/7", id: "7" });
+    expect(p.log[0]).toBe("open https://pub.example/publish/post/7");
+  });
+
+  it("reopens a draft an earlier send left, and fills nothing", async () => {
+    const p = panel([]);
+    const run = writeArticle(p.api, article, editor, { previous: { id: "7", url: "https://net.example/edit/7" } });
+    await until(() => p.log.length === 1);
+    p.closePanel();
+    expect((await run).copy.handoff).toEqual({ text: "", open_url: "https://net.example/edit/7", id: "7" });
+    expect(p.fills).toEqual([]);
+  });
+
+  it("signs in once when the editor does not appear, then fills again", async () => {
+    const p = panel([{ result: "no-editor", placed: 0, missing: [], url: "https://net.example/login" }, filled()]);
+    const signIn = vi.fn(async () => true);
+    const run = writeArticle(p.api, article, editor, { signIn });
+    await until(() => p.fills.length === 2);
+    p.closePanel();
+    await run;
+    expect(signIn).toHaveBeenCalledTimes(1);
+    expect(p.log).toEqual(["open https://net.example/new", "open https://net.example/new", "done"]);
+  });
+
+  it("asks for sign-in once a send: a draft refused as signed out, then a dismissed sign-in, goes to the copy page", async () => {
+    const p = panel([{ result: "no-editor", placed: 0, missing: [], url: "https://net.example/login" }]);
+    const signIn = vi.fn(async () => false);
+    const run = writeArticle(p.api, article, editor, { draft: async () => null, signIn });
+    await until(() => p.log.includes("copy page"));
+    expect(signIn).toHaveBeenCalledTimes(1);
+    p.on[COPIED]();
+    await until(() => p.log.length === 3);
+    p.closePanel();
+    expect((await run).copy.handoff).toEqual({ text: "", open_url: "https://net.example/new" });
+  });
+
+  it("shows the copy page when the editor refuses the paste", async () => {
+    const p = panel([{ result: "refused", placed: 0, missing: [], url: "https://net.example/new" }]);
+    const run = writeArticle(p.api, article, editor);
+    await until(() => p.log.includes("copy page"));
+    p.on[COPIED]();
+    await until(() => p.log.length === 3);
+    expect(p.log).toEqual(["open https://net.example/new", "copy page", "open https://net.example/new"]);
+    p.closePanel();
+    await run;
+  });
+
+  it("shows the copy page in an app without moss's fill", async () => {
+    const p = panel([new Error("unknown command fill_browser_panel"), new Error("unknown command fill_browser_panel")]);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const run = writeArticle(p.api, article, editor);
+    await until(() => p.log.includes("copy page"));
+    p.closePanel();
+    await run;
+    expect(p.fills).toHaveLength(2);
+  });
+
+  it("opens nothing more when the author closes the panel halfway, and keeps the draft already made", async () => {
+    const p = panel([]);
+    let answer!: (a: FillAnswer) => void;
+    p.api.fillEditor = () => new Promise((r) => (answer = r));
+    const run = writeArticle(p.api, article, editor, { draft: async () => ({ id: "7", url: "https://pub.example/publish/post/7" }) });
+    await until(() => !!answer);
+    p.closePanel();
+    answer({ result: "no-editor", placed: 0, missing: [], url: "about:blank" });
+    expect((await run).copy.handoff).toEqual({ text: "", open_url: "https://pub.example/publish/post/7", id: "7" });
+    expect(p.log).toEqual(["open https://pub.example/publish/post/7", "left"]);
+  });
+
+  it("fills the title first where the editor makes its draft from it, then the body at the draft's address", async () => {
+    const p = panel([filled("https://net.example/new"), filled("https://net.example/edit/5")]);
+    const twoStep = { ...editor, fill: { ...shape, draftAddress: /\/edit\/\d+/ } };
+    const run = writeArticle(p.api, article, twoStep);
+    await until(() => p.fills.length === 1);
+    expect(p.fills[0]).toMatchObject({ title: "T", parts: [] });
+    p.on["browser-url-changed"]({ url: "https://net.example/edit/5" });
+    await until(() => p.fills.length === 2);
+    expect(p.fills[1].title).toBeUndefined();
+    expect(p.fills[1].parts).toHaveLength(3);
+    p.closePanel();
+    expect((await run).copy.handoff?.open_url).toBe("https://net.example/edit/5");
+  }, 10000);
+});

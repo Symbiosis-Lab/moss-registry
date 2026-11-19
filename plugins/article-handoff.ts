@@ -1,8 +1,9 @@
 /**
- * An article handed to a network that has an editor and no posting API: the
- * action panel shows the article with one button, which copies it as
- * formatted text and opens the network's own editor in the same panel. The
- * author pastes, checks and publishes there.
+ * An article handed to a network that has an editor and no posting API: moss
+ * puts it into the network's own editor in the action panel, where the author
+ * checks and publishes it. Where moss cannot fill the editor, the panel shows
+ * the article with one button, which copies it as formatted text and opens
+ * the editor for the author to paste.
  *
  * Shared by the channel plugins in this repository, so it takes moss-api's
  * calls as an argument (this file has no node_modules of its own). It moves
@@ -10,19 +11,39 @@
  * repository needs it.
  */
 
+export type ArticleBlock = { html: string } | { picture: { url: string; alt: string } };
+
 export interface Article {
   title: string;
   html: string;
+  /** `html` as an editor is given it, split at its pictures. */
+  blocks?: ArticleBlock[];
+}
+
+/** moss-api's `EditorFill` and its answer. */
+export type FillPart = { html: string } | { picture: { url: string; name: string; type: string; base64: string } };
+export interface Fill {
+  editor: { body: string; title?: string; ready?: string };
+  title?: string;
+  parts: FillPart[];
+  rules?: { headings?: "two-levels"; tables?: "rows"; code?: "paragraphs" };
+}
+export interface FillAnswer {
+  result: "filled" | "no-editor" | "refused";
+  placed: number;
+  missing: string[];
+  url: string;
 }
 
 /** The answer for a copy that waits in an editor: moss records where, and nothing to paste by hand. */
 export interface HandoffResult {
   success: boolean;
   message?: string;
-  copy: { handoff?: { text: string; open_url: string }; refused?: { cause: "content"; message: string } };
+  copy: { handoff?: { text: string; open_url: string; id?: string }; refused?: { cause: "content"; message: string } };
 }
 
-export const handoffResult = (url: string): HandoffResult => ({ success: true, copy: { handoff: { text: "", open_url: url } } });
+/** `id` is the draft's, when the network made one: the next send reopens it. */
+export const handoffResult = (url: string, id?: string): HandoffResult => ({ success: true, copy: { handoff: { text: "", open_url: url, ...(id ? { id } : {}) } } });
 
 /** A copy the author listed by its address under `syndicated:`: moss keeps the address as its id, and no API takes one. */
 export const listedByAddress = (previous: { id: string; url: string }) => previous.id === previous.url;
@@ -35,12 +56,37 @@ export interface Editor {
   name: string;
   /** The page where the author writes a new article. */
   url: string;
+  /** How moss fills this editor; without it the panel shows the copy page. */
+  fill?: EditorShape;
+}
+
+export interface EditorShape {
+  editor: Fill["editor"];
+  rules?: Fill["rules"];
+  /** "inline": pictures travel in the pasted HTML; "files": each is pasted as its own image file. */
+  pictures: "inline" | "files";
+  /** The editor makes its draft from the title and then moves to the draft's own address, which this matches; the body is filled there. */
+  draftAddress?: RegExp;
+}
+
+/** What a channel adds to an article's hand-off. */
+export interface Ways {
+  /** The draft an earlier send left on the network: reopened, never filled twice. */
+  previous?: { id: string; url: string } | null;
+  /** Makes the draft before the panel opens, for a network whose API can; null when signed out. */
+  draft?: () => Promise<{ id: string; url: string } | null>;
+  /** Runs the channel's sign-in; answers whether a session is there afterwards. */
+  signIn?: () => Promise<boolean>;
 }
 
 export interface PanelApi {
   openBrowser(url: string): Promise<{ closed: Promise<unknown> }>;
   openBrowserWithHtml(html: string): Promise<void>;
   onEvent<T>(name: string, handler: (payload: T) => void): Promise<() => void>;
+  /** moss-api's `fillEditor`; absent where moss has none. */
+  fillEditor?(fill: Fill): Promise<FillAnswer>;
+  /** moss-api's `fetchUrl`, for the pictures an editor takes as files. */
+  fetchUrl?(url: string): Promise<{ ok: boolean; contentType: string | null; body: Uint8Array }>;
   startTask(
     label: string,
     options: { hook: "syndicate"; trigger: "manual_one"; hasProgress: false; cancellable: false },
@@ -66,6 +112,14 @@ async function whileAuthor(api: Pick<PanelApi, "startTask">, does: string, netwo
 /** The page tells the plugin the article is on the clipboard. */
 export const COPIED = "article-handoff:copied";
 
+/** The article as moss shaped it for an editor (its head elements and a title repeated as h1 are gone), pictures in place. */
+function blocksHtml(article: Article): string {
+  if (!article.blocks) return article.html;
+  return article.blocks.map((b) => ("html" in b ? b.html : figure(b.picture))).join("");
+}
+
+const figure = (p: { url: string; alt: string }) => `<figure><img src="${escape(p.url)}" alt="${escape(p.alt)}"></figure>`;
+
 const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /**
@@ -75,7 +129,7 @@ const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").rep
  * sandbox allows nothing.
  */
 export function handoffPage(article: Article, editor: Editor): string {
-  const data = JSON.stringify({ title: article.title, html: article.html, event: COPIED }).replace(/</g, "\\u003c");
+  const data = JSON.stringify({ title: article.title, html: blocksHtml(article), event: COPIED }).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html>
 <head>
@@ -99,11 +153,6 @@ export function handoffPage(article: Article, editor: Editor): string {
 (function () {
   var data = ${data};
   var body = new DOMParser().parseFromString(data.html, "text/html").body;
-  // Not the article: each sends the frame elsewhere, or is code.
-  body.querySelectorAll("meta, base, link, script, style").forEach(function (e) { e.remove(); });
-  // The editor has its own title field.
-  var first = body.firstElementChild;
-  if (first && first.tagName === "H1" && first.textContent.trim() === data.title.trim()) first.remove();
   var html = body.innerHTML;
   // For an editor that takes only plain text: one paragraph per block.
   var text = Array.from(body.children, function (e) { return e.textContent.trim(); }).filter(Boolean).join("\\n\\n");
@@ -134,39 +183,178 @@ export function handoffPage(article: Article, editor: Editor): string {
 }
 
 /**
- * Show the article, and once the author has copied it, open the editor.
- * Resolves when the panel closes, whichever page it was on.
+ * The copy page: show the article, and once the author has copied it, open
+ * the editor. `result` answers whether the author got as far as the editor,
+ * once the panel closes, whichever page it was on.
  */
-export async function handOffArticle(api: PanelApi, article: Article, editor: Editor): Promise<void> {
+async function copyPage(api: PanelApi, article: Article, editor: Editor): Promise<{ result: () => Promise<boolean>; stop: () => void }> {
   let settle = (_copied: boolean) => {};
   const copied = new Promise<boolean>((resolve) => (settle = resolve));
   // A close heard before this page is up is the panel before it.
   let shown = false;
   const stops: (() => void)[] = [];
+  const stop = () => stops.forEach((s) => s());
   try {
     stops.push(await api.onEvent(COPIED, () => settle(true)));
     stops.push(await api.onEvent("browser-closed", () => shown && settle(false)));
     await api.openBrowserWithHtml(handoffPage(article, editor));
-    shown = true;
-    await whileAuthor(api, "paste and publish the article", editor.name, async () => {
-      if (!(await copied)) return false;
-      await (await api.openBrowser(editor.url)).closed;
-      return true;
-    });
+  } catch (e) {
+    stop();
+    throw e;
+  }
+  shown = true;
+  const result = async () => {
+    if (!(await copied)) return false;
+    await (await api.openBrowser(editor.url)).closed;
+    return true;
+  };
+  return { result, stop };
+}
+
+export async function handOffArticle(api: PanelApi, article: Article, editor: Editor): Promise<void> {
+  const page = await copyPage(api, article, editor);
+  try {
+    await whileAuthor(api, "paste and publish the article", editor.name, page.result);
   } finally {
-    for (const stop of stops) stop();
+    page.stop();
   }
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const TYPES: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", avif: "image/avif", svg: "image/svg+xml" };
+
+function base64(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
 /**
- * A channel's answer to an article: handed to the editor, the copy waits
- * there. A job that says article and carries none is refused, so it never
- * reaches the channel's way of sending a post.
+ * The article in the parts the editor takes. A picture that cannot be fetched
+ * goes with no bytes, so moss names it among the missing and places the rest.
  */
-export async function writeArticle(api: PanelApi, article: Article | null | undefined, editor: Editor): Promise<HandoffResult> {
+export async function fillParts(api: Pick<PanelApi, "fetchUrl">, article: Article, pictures: EditorShape["pictures"]): Promise<FillPart[]> {
+  const parts: FillPart[] = [];
+  for (const block of article.blocks ?? [{ html: article.html }]) {
+    if ("html" in block) parts.push({ html: block.html });
+    else if (pictures === "inline") parts.push({ html: figure(block.picture) });
+    else {
+      const { url } = block.picture;
+      const name = decodeURIComponent(new URL(url).pathname.split("/").pop() || "picture");
+      let type = TYPES[name.split(".").pop()!.toLowerCase()] ?? "image/jpeg";
+      let bytes = "";
+      try {
+        const r = await api.fetchUrl!(url);
+        if (r.ok) {
+          bytes = base64(r.body);
+          if (r.contentType?.startsWith("image/")) type = r.contentType.split(";")[0];
+        }
+      } catch {
+        // Named as missing below, by moss.
+      }
+      parts.push({ picture: { url, name, type, base64: bytes } });
+    }
+  }
+  return parts;
+}
+
+/**
+ * Open the editor and fill it. The panel may still be on the page before, so
+ * the first fill that cannot reach the editor is tried once more.
+ */
+async function fillIn(api: PanelApi, at: string, shape: EditorShape, article: Article, seen: { url: string }): Promise<{ answer: FillAnswer; closed: Promise<unknown> }> {
+  const { closed } = await api.openBrowser(at);
+  const fill = async (f: Omit<Fill, "editor" | "rules">) => {
+    const job = { editor: shape.editor, rules: shape.rules, ...f };
+    try {
+      return await api.fillEditor!(job);
+    } catch {
+      await sleep(1500);
+      return api.fillEditor!(job);
+    }
+  };
+  const parts = await fillParts(api, article, shape.pictures);
+  if (!shape.draftAddress) return { answer: await fill({ title: article.title, parts }), closed };
+  const titled = await fill({ title: article.title, parts: [] });
+  if (titled.result !== "filled") return { answer: titled, closed };
+  for (let waited = 0; !shape.draftAddress.test(seen.url) && waited < 15000; waited += 250) await sleep(250);
+  // The editor is built again at the draft's address.
+  await sleep(1500);
+  const body = await fill({ parts });
+  return { answer: { ...body, missing: [...titled.missing, ...body.missing] }, closed };
+}
+
+/**
+ * A channel's answer to an article: put into the network's editor, the copy
+ * waits there. A job that says article and carries none is refused, so it
+ * never reaches the channel's way of sending a post.
+ */
+export async function writeArticle(api: PanelApi, article: Article | null | undefined, editor: Editor, ways: Ways = {}): Promise<HandoffResult> {
   if (!article) return refusedContent("the copy has no article");
-  await ifPanel(editor.name, handOffArticle(api, article, editor));
-  return handoffResult(editor.url);
+  const { previous } = ways;
+  if (previous && !listedByAddress(previous)) {
+    await ifPanel(editor.name, openAndWait(api, "check and publish the article", editor.name, previous.url));
+    return handoffResult(previous.url, previous.id);
+  }
+  const shape = editor.fill;
+  if (!shape || !api.fillEditor) {
+    await ifPanel(editor.name, handOffArticle(api, article, editor));
+    return handoffResult(editor.url);
+  }
+  // Asked at most once a send: a dismissed sign-in is an answer.
+  let asked: Promise<boolean> | null = null;
+  const signIn = ways.signIn && (() => (asked ??= ways.signIn!()));
+  let draft: { id: string; url: string } | null = null;
+  try {
+    draft = (await ways.draft?.()) ?? null;
+    if (ways.draft && !draft && (await signIn?.())) draft = await ways.draft();
+  } catch (e) {
+    // The editor's own new page makes the draft instead.
+    console.warn(`${editor.name}: no draft made: ${e instanceof Error ? e.message : e}`);
+  }
+  const seen = { url: draft?.url ?? editor.url };
+  let open = { url: seen.url, id: draft?.id };
+  let fell = false;
+  const stops: (() => void)[] = [];
+  await ifPanel(
+    editor.name,
+    whileAuthor(api, "check and publish the article", editor.name, async () => {
+      // The author closing the panel cancels: nothing more is opened.
+      let gone = false;
+      stops.push(await api.onEvent<{ url: string }>("browser-url-changed", (p) => (seen.url = p.url)));
+      stops.push(await api.onEvent("browser-closed", () => (gone = true)));
+      // An app without moss's fill answers with an error: the copy page then.
+      const attempt = (at: string) => {
+        gone = false;
+        return fillIn(api, at, shape, article, seen).catch((e) => {
+          console.warn(`${editor.name}: not filled: ${e instanceof Error ? e.message : e}`);
+          return null;
+        });
+      };
+      let filled = await attempt(seen.url);
+      if (filled?.answer.result === "no-editor" && !gone && !asked && signIn && (await signIn())) filled = await attempt(draft?.url ?? editor.url);
+      const answer = filled?.answer;
+      if (filled && answer?.result === "filled") {
+        const { closed } = filled;
+        // The draft's own address, once the editor has moved to it.
+        if (!draft && answer.url !== editor.url) open = { url: answer.url, id: answer.url };
+        if (answer.missing.length) console.warn(`${editor.name}: not placed: ${answer.missing.join(", ")}`);
+        await closed;
+        return true;
+      }
+      if (gone) return false;
+      fell = true;
+      const page = await copyPage(api, article, editor);
+      try {
+        return await page.result();
+      } finally {
+        page.stop();
+      }
+    }).finally(() => stops.forEach((stop) => stop())),
+  );
+  // A draft already made is reopened by the next send, even after a cancel.
+  return fell && !draft ? handoffResult(editor.url) : handoffResult(open.url, open.id);
 }
 
 /**

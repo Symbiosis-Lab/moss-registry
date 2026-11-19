@@ -4,7 +4,7 @@
  * page in the same panel. moss decides what is due and shapes the text.
  */
 
-import { closeBrowser, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
+import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { handoffResult, ifPanel, openAndWait, refusedContent, writeArticle, type Article } from "../../article-handoff";
 import { panelAccount, panelSignIn, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
@@ -22,6 +22,8 @@ export interface CopyJob {
   parts?: Part[];
   article?: Article | null;
   teaser?: { title: string; description: string; url: string; cover?: string | null } | null;
+  /** The draft an earlier send left. */
+  previous?: { id: string; url: string } | null;
   config: Record<string, unknown>;
 }
 
@@ -47,10 +49,23 @@ function handoff(job: CopyJob): CopyResult {
   return { success: true, copy: { handoff: { text: rest.map((p) => p.text).join("\n\n"), open_url: `${COMPOSER}?text=${encodeURIComponent(first.text)}` } } };
 }
 
-const ARTICLES = { name: "X", url: "https://x.com/compose/articles" };
+/**
+ * X's article editor (Premium). Its paste keeps two heading levels and no
+ * code block or table, and drops pictures from pasted HTML, so each picture
+ * goes as its own file. Selectors as JimLiu/baoyu-skills' x-article.ts uses them.
+ */
+const ARTICLES = {
+  name: "X",
+  url: "https://x.com/compose/articles?action=create",
+  fill: {
+    editor: { title: 'textarea[placeholder="Add a title"], textarea[name="Article Title"]', body: '.DraftEditor-editorContainer [contenteditable="true"]' },
+    rules: { headings: "two-levels" as const, tables: "rows" as const, code: "paragraphs" as const },
+    pictures: "files" as const,
+  },
+};
 
 export async function publish_copy(job: CopyJob): Promise<CopyResult> {
-  if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask }, job.article, ARTICLES);
+  if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, ARTICLES, { previous: job.previous, signIn });
   if (!job.parts?.length) return refusedContent("the copy has no text");
   const result = handoff(job);
   await ifPanel("X", openAndWait({ openBrowser, startTask }, "post", "X", result.copy!.handoff!.open_url!));
@@ -59,7 +74,7 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
 
 /** A handed-off copy keeps waiting in the composer until the author lists its address. */
 export async function find_copy(job: CopyJob): Promise<CopyResult> {
-  if (job.form === "long") return handoffResult(ARTICLES.url);
+  if (job.form === "long") return job.previous ? handoffResult(job.previous.url, job.previous.id) : handoffResult(ARTICLES.url);
   return handoff(job);
 }
 
@@ -120,6 +135,14 @@ async function nameOf(s: Session, ended = false): Promise<string> {
 
 const SITE = { name: "X", url: LOGIN, session, ready: (s: Session) => !!s.id };
 const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
+
+/** Signs in in the panel; answers whether X's session is there afterwards. */
+async function signIn(): Promise<boolean> {
+  await login({ trigger: "manual_one" });
+  const cookies = await getPluginCookie();
+  const s = cookies && session(cookies);
+  return !!(s && SITE.ready(s));
+}
 
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
   return panelSignIn(api, { ...SITE, account: async (s, kept) => ({ boundUserName: await nameOf(s, kept), boundUserId: s.id! }) }, context.trigger);

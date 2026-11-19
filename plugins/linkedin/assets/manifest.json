@@ -4,7 +4,7 @@
   "display_name": "LinkedIn",
   "description": "Post a copy of each new post to your LinkedIn profile, linked back to your site",
   "author": "Symbiosis Lab",
-  "min_moss_version": "0.15.26",
+  "min_moss_version": "0.15.27",
   "preview": true,
   "entry": "main.bundle.js",
   "global_name": "LinkedinPlugin",

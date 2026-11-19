@@ -21,8 +21,9 @@ describe("handoffPage", () => {
     expect(() => new Function(/<script>([\s\S]*)<\/script>/.exec(page)![1])).not.toThrow();
   });
 
-  it("copies the article's words, not its script or style", () => {
-    const page = handoffPage({ title: "T", html: "<h1>T</h1><p>Words</p><p>a<script>code()</script></p><style>p { color: red }</style>" }, editor);
+  it("copies moss's blocks with each picture in its place", () => {
+    const blocks = [{ html: "<p>Words</p>" }, { picture: { url: "https://site.example/a.jpg", alt: 'A "cat"' } }, { html: "<p>after</p>" }];
+    const page = handoffPage({ title: "T", html: "<h1>T</h1><p>Words</p><img src=a.jpg><p>after</p>", blocks }, editor);
     const w = new Window();
     w.document.body.innerHTML = `<button id="copy"></button><iframe id="article"></iframe>`;
     const clip: Record<string, string> = {};
@@ -30,8 +31,8 @@ describe("handoffPage", () => {
     (w as any).mossApi = { emit() {} };
     new Function("window", "document", "DOMParser", "getSelection", /<script>([\s\S]*)<\/script>/.exec(page)![1])(w, w.document, w.DOMParser, () => w.getSelection());
     w.document.getElementById("copy")!.click();
-    expect(clip).toEqual({ "text/html": "<p>Words</p><p>a</p>", "text/plain": "Words\n\na" });
-    expect((w.document.getElementById("article") as any).srcdoc).not.toMatch(/code\(\)|color: red/);
+    expect(clip["text/html"]).toBe('<p>Words</p><figure><img src="https://site.example/a.jpg" alt="A &quot;cat&quot;"></figure><p>after</p>');
+    expect(clip["text/plain"]).toBe("Words\n\nafter");
   });
 });
 

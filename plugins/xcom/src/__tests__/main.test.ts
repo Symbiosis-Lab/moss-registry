@@ -11,6 +11,9 @@ const x = {
   tasks: [] as string[],
 };
 vi.mock("@symbiosis-lab/moss-api", () => ({
+  // An app without moss's fill: the copy page.
+  fillEditor: undefined,
+  fetchUrl: undefined,
   openBrowser: vi.fn(async (url: string) => {
     if (!panel.app) throw new Error("open_action_panel needs the moss app");
     panel.opened.push(url);
@@ -128,7 +131,7 @@ describe("find_copy", () => {
 
 describe("an article", () => {
   const article = { title: "On rivers", html: "<h1>On rivers</h1><p>Long.</p>" };
-  const editor = "https://x.com/compose/articles";
+  const editor = "https://x.com/compose/articles?action=create";
 
   it("is shown to copy, then X's article editor opens", async () => {
     const sent = publish_copy(job({ form: "long", parts: [], article }));

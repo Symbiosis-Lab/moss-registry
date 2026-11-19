@@ -6,7 +6,7 @@
  * author signs in once, on LinkedIn's own sign-in page in the panel.
  */
 
-import { closeBrowser, getPluginCookie, getSecret, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
+import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, getSecret, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { ifPanel, listedByAddress, openAndWait, refusedContent, writeArticle, type Article } from "../../article-handoff";
 import { panelAccount, panelSignIn, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
@@ -126,8 +126,21 @@ function refused(e: unknown): CopyResult {
   throw e;
 }
 
-/** LinkedIn's API makes posts, not articles: an article goes through its own editor. */
-const ARTICLES = { name: "LinkedIn", url: "https://www.linkedin.com/article/new/" };
+/**
+ * LinkedIn's API makes posts, not articles: an article goes into its own
+ * editor. The editor makes the draft from the title and moves to the draft's
+ * address, where it is built again, so the body is filled there.
+ */
+const ARTICLES = {
+  name: "LinkedIn",
+  url: "https://www.linkedin.com/article/new/",
+  fill: {
+    editor: { title: "#article-editor-headline__textarea", body: "[data-test-article-editor-content-textbox]" },
+    rules: { tables: "rows" as const },
+    pictures: "files" as const,
+    draftAddress: /^https:\/\/www\.linkedin\.com\/article\/edit\/\d+/,
+  },
+};
 
 /** LinkedIn's own composer, filled with `text`; LinkedIn does not document these two parameters. */
 const COMPOSER = "https://www.linkedin.com/feed/?shareActive=true&text=";
@@ -147,7 +160,7 @@ async function toComposer(job: CopyJob): Promise<CopyResult> {
 }
 
 export async function publish_copy(job: CopyJob): Promise<CopyResult> {
-  if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask }, job.article, ARTICLES);
+  if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, ARTICLES, { previous: job.previous, signIn });
   let a: Account;
   let author: string;
   try {
@@ -252,6 +265,13 @@ const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileE
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
   // li_at names no member, so without this read there is nothing to show or tie copies to.
   return panelSignIn(api, { ...SITE, account: (s, kept) => me(s.cookies, kept) }, context.trigger);
+}
+
+/** Signs in in the panel; answers whether LinkedIn's session is there afterwards. */
+async function signIn(): Promise<boolean> {
+  await login({ trigger: "manual_one" });
+  const cookies = await getPluginCookie();
+  return !!(cookies && SITE.session(cookies));
 }
 
 /** An access token posts without the panel's session, headless too, so then a missing session leaves copies untied. */

@@ -9,8 +9,17 @@ const site = {
   asked: [] as { url: string; headers: Record<string, string> }[],
   files: {} as Record<string, string>,
   tasks: [] as string[],
+  draft: { status: 200, body: { id: 225658577 } as unknown },
+  posted: [] as { url: string; body: unknown; cookie: string }[],
 };
 vi.mock("@symbiosis-lab/moss-api", () => ({
+  // An app without moss's fill: the copy page.
+  fillEditor: undefined,
+  fetchUrl: undefined,
+  httpPost: vi.fn(async (url: string, body: unknown, opts: { headers: Record<string, string> }) => {
+    site.posted.push({ url, body, cookie: opts.headers.cookie });
+    return { status: site.draft.status, ok: site.draft.status < 300, text: () => JSON.stringify(site.draft.body) };
+  }),
   openBrowser: vi.fn(async (url: string) => { panel.opened.push(url); return { closed: panel.closed }; }),
   closeBrowser: vi.fn(async () => { panel.closes++; }),
   openBrowserWithHtml: vi.fn(async (html: string) => { panel.pages.push(html); }),
@@ -38,7 +47,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   writePluginFile: vi.fn(async (path: string, content: string) => { site.files[path] = content; }),
 }));
 
-import { copy_account, find_copy, login, publish_copy, type CopyJob } from "../main";
+import { copy_account, find_copy, login, makeDraft, publish_copy, type CopyJob } from "../main";
 
 const SIGN_IN = "https://substack.com/sign-in";
 const PROFILE = "https://substack.com/api/v1/user/profile/self";
@@ -270,5 +279,31 @@ describe("copy_account", () => {
     expect(await copy_account(query(config()))).toEqual({ success: true, copy: { account: "7", name: "@ada" } });
     expect(site.asked).toEqual([]);
     expect(fetched).not.toHaveBeenCalled();
+  });
+});
+
+describe("makeDraft", () => {
+  const draftJob = (config: Record<string, unknown>) => ({ op: "publish" as const, channel: "substack", post: { url: "https://site.example/p", title: "On rivers" }, form: "long" as const, article: { title: "On rivers", html: "<p>x</p>" }, config });
+
+  it("makes a title-only draft with the account's byline at the substack.com address, and answers its edit page", async () => {
+    site.jar = () => [{ name: "substack.sid", value: "s1" }];
+    site.posted = [];
+    const d = await makeDraft(draftJob({ boundUserId: "7", substack_address: "https://rivers.substack.com" }), "https://rivers.example/publish/post");
+    expect(d).toEqual({ id: "225658577", url: "https://rivers.substack.com/publish/post/225658577" });
+    expect(site.posted).toEqual([{ url: "https://rivers.substack.com/api/v1/drafts", cookie: "substack.sid=s1", body: { draft_title: "On rivers", draft_bylines: [{ id: 7, is_guest: false }], type: "newsletter", audience: "everyone" } }]);
+  });
+
+  it("answers null when signed out, without asking Substack", async () => {
+    site.jar = () => [];
+    site.posted = [];
+    expect(await makeDraft(draftJob({ boundUserId: "7" }), "https://rivers.substack.com/publish/post")).toBeNull();
+    expect(site.posted).toEqual([]);
+  });
+
+  it("answers null when Substack has ended the session", async () => {
+    site.jar = () => [{ name: "substack.sid", value: "old" }];
+    site.draft = { status: 401, body: {} };
+    expect(await makeDraft(draftJob({ boundUserId: "7" }), "https://rivers.substack.com/publish/post")).toBeNull();
+    site.draft = { status: 200, body: { id: 225658577 } };
   });
 });

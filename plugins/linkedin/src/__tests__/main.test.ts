@@ -12,6 +12,9 @@ const site = {
   tasks: [] as string[],
 };
 vi.mock("@symbiosis-lab/moss-api", () => ({
+  // An app without moss's fill: the copy page.
+  fillEditor: undefined,
+  fetchUrl: undefined,
   getSecret: vi.fn(async (k: string) => secrets[k] ?? null),
   openBrowser: vi.fn(async (url: string) => { panel.opened.push(url); return { closed: panel.closed }; }),
   closeBrowser: vi.fn(async () => { panel.closes++; }),
