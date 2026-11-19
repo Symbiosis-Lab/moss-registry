@@ -55,8 +55,23 @@ describe("writeArticle into the editor", () => {
     expect(p.fills[0]).toMatchObject({ editor: shape.editor, title: "T" });
     expect(p.fills[0].parts).toHaveLength(3);
     p.closePanel();
-    expect(await run).toEqual({ success: true, copy: { handoff: { text: "", open_url: "https://net.example/edit/9", id: "https://net.example/edit/9" } } });
+    expect(await run).toEqual({ success: true, copy: { handoff: { text: "", open_url: "https://net.example/edit/9", id: "9" } } });
     expect(p.log).toEqual(["open https://net.example/new", "done"]);
+  });
+
+  it("reopens the draft the editor moved to on the next send, with no second draft", async () => {
+    const first = panel([filled("https://net.example/edit/9")]);
+    const run = writeArticle(first.api, article, editor);
+    await until(() => first.fills.length === 1);
+    first.closePanel();
+    const { open_url, id } = (await run).copy.handoff!;
+    const again = panel([]);
+    const second = writeArticle(again.api, article, editor, { previous: { id: id!, url: open_url } });
+    await until(() => again.log.length === 1);
+    again.closePanel();
+    expect(again.log[0]).toBe("open https://net.example/edit/9");
+    expect(again.fills).toEqual([]);
+    expect((await second).copy.handoff).toEqual({ text: "", open_url: "https://net.example/edit/9", id: "9" });
   });
 
   it("makes the draft first where the network's API can, opens it, and records its id", async () => {

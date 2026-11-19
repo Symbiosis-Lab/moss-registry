@@ -48,6 +48,8 @@ export const handoffResult = (url: string, id?: string): HandoffResult => ({ suc
 /** A copy the author listed by its address under `syndicated:`: moss keeps the address as its id, and no API takes one. */
 export const listedByAddress = (previous: { id: string; url: string }) => previous.id === previous.url;
 
+const draftId = (url: string) => new URL(url).pathname.split("/").filter(Boolean).pop() ?? url;
+
 /** A refusal said before anything is sent. */
 export const refusedContent = (message: string): HandoffResult => ({ success: false, message, copy: { refused: { cause: "content", message } } });
 
@@ -338,7 +340,8 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
       if (filled && answer?.result === "filled") {
         const { closed } = filled;
         // The draft's own address, once the editor has moved to it.
-        if (!draft && answer.url !== editor.url) open = { url: answer.url, id: answer.url };
+        // Its id is the address's last segment, never the address, which would read as one the author listed.
+        if (!draft && answer.url !== editor.url) open = { url: answer.url, id: draftId(answer.url) };
         if (answer.missing.length) console.warn(`${editor.name}: not placed: ${answer.missing.join(", ")}`);
         await closed;
         return true;
