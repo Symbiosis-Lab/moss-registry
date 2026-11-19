@@ -122,7 +122,10 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
         if (s) fields = await site.account(s, false, config);
       } catch (e) {
         // A network may set its session cookie before anyone signs in: the panel stays open.
-        if (!(e instanceof SessionEnded)) throw e;
+        if (!(e instanceof SessionEnded)) {
+          await api.closeBrowser().catch(() => {});
+          throw e;
+        }
         refused = s!.key;
         refusedAt = Date.now();
         if (!shut) continue;

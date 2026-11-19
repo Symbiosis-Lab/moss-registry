@@ -100,6 +100,23 @@ describe("panelSignIn", () => {
     expect(answer).toEqual({ success: true, message: "Signed in to Net as @9" });
   });
 
+  it("closes the panel and fails when the account read fails for another reason", async () => {
+    let jar: Cookie[] = [];
+    const { api, seen } = fakeApi(() => jar);
+    let closes = 0;
+    api.closeBrowser = async () => { closes++; };
+    const account = vi.fn(async () => { throw new Error("Net answered 503"); });
+    vi.useFakeTimers();
+    let answer: unknown = "waiting";
+    void panelSignIn(api, site(account)).then((r) => (answer = r));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(seen.opened).toEqual(["https://net.example/sign-in"]);
+    jar = [{ name: "sid", value: "a" }, { name: "uid", value: "9" }];
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(answer).toEqual({ success: false, message: "Sign-in to Net failed: Net answered 503" });
+    expect(closes).toBe(1);
+  });
+
   it("stops waiting, as dismissed, once the cookies can no longer be read", async () => {
     let jar: Cookie[] | null = [];
     const { api, seen } = fakeApi(() => jar);
