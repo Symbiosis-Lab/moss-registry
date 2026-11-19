@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { panelAccount, panelSignIn, type Cookie, type SignInApi } from "../../../panel-sign-in";
+import { panelAccount, panelSignIn, SessionEnded, type Cookie, type SignInApi } from "../../../panel-sign-in";
 
 function fakeApi(jar: () => Cookie[] | null) {
   const seen = { opened: [] as string[], tasks: [] as string[], files: {} as Record<string, string> };
@@ -56,6 +56,30 @@ describe("panelSignIn", () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(await done).toEqual({ success: true, message: "Signed in to Net as @9" });
     expect(JSON.parse(seen.files["config.json"])).toEqual({ boundUserName: "9" });
+  });
+
+  it("keeps the panel open while the network says the session cookie is not signed in", async () => {
+    let jar: Cookie[] = [];
+    const { api, seen } = fakeApi(() => jar);
+    let closes = 0;
+    api.closeBrowser = async () => { closes++; };
+    let signedIn = false;
+    const account = vi.fn(async (s: { key: string; id?: string }) => {
+      if (!signedIn) throw new SessionEnded("Net answered 401");
+      return { boundUserName: s.id! };
+    });
+    vi.useFakeTimers();
+    const done = panelSignIn(api, site(account));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(seen.opened).toEqual(["https://net.example/sign-in"]);
+    jar = [{ name: "sid", value: "a" }, { name: "uid", value: "9" }];
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(account).toHaveBeenCalledTimes(2);
+    expect(closes).toBe(0);
+    signedIn = true;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await done).toEqual({ success: true, message: "Signed in to Net as @9" });
+    expect(closes).toBe(1);
   });
 
   it("stops waiting, as dismissed, once the cookies can no longer be read", async () => {

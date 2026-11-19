@@ -108,14 +108,26 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
       }
     }
     const { closed } = await api.openBrowser(site.url);
-    // A session the network ended stays in the cookies until the new sign-in replaces it.
-    const s = await signedIn(api, site, closed, kept?.key);
-    if (!s) {
-      await task.succeeded("Sign-in dismissed");
-      return { success: true, message: "Sign-in dismissed" };
+    let shut = false;
+    void closed.then(() => (shut = true));
+    for (;;) {
+      // A session the network ended stays in the cookies until the new sign-in replaces it.
+      const s = await signedIn(api, site, closed, kept?.key);
+      let fields: ({ boundUserName: string } & Record<string, string>) | null = null;
+      try {
+        if (s) fields = await site.account(s, false, config);
+      } catch (e) {
+        // A network may set its session cookie before anyone signs in: the panel stays open.
+        if (!(e instanceof SessionEnded)) throw e;
+        if (!shut) continue;
+      }
+      if (!fields) {
+        await task.succeeded("Sign-in dismissed");
+        return { success: true, message: "Sign-in dismissed" };
+      }
+      await api.closeBrowser().catch(() => {});
+      return await done(fields);
     }
-    await api.closeBrowser().catch(() => {});
-    return await done(await site.account(s, false, config));
   } catch (e) {
     const message = e instanceof SignInRefused ? e.message : `Sign-in to ${site.name} failed: ${e instanceof Error ? e.message : e}`;
     await task.failed(message, true);

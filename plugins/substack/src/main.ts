@@ -149,9 +149,9 @@ function substackHome(config: Record<string, unknown>, editor: string): string {
  * of Substack's profile with the panel's session. An address already set is
  * kept; the substack.com address is recorded only for that same publication.
  */
-async function profile(sid: string, kept: boolean, config: Record<string, unknown>): Promise<{ boundUserName: string } & Record<string, string>> {
+async function profile(sid: string, config: Record<string, unknown>): Promise<{ boundUserName: string } & Record<string, string>> {
   const r = await httpGet(PROFILE, { headers: { cookie: `substack.sid=${sid}`, accept: "application/json" } });
-  if (kept && (r.status === 401 || r.status === 403)) throw new SessionEnded(`Substack answered ${r.status}`);
+  if (r.status === 401 || r.status === 403) throw new SessionEnded(`Substack answered ${r.status}`);
   if (!r.ok) throw new Error(`Substack answered ${r.status}`);
   const p = JSON.parse(r.text());
   if (p?.id == null) throw new Error("Substack's profile names no account");
@@ -179,7 +179,7 @@ const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileE
 
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
   // The session cookie names no account, so without this read there is nothing to show or tie copies to.
-  return panelSignIn(api, { ...SITE, account: (s, kept, config) => profile(s.key, kept, config) }, context.trigger);
+  return panelSignIn(api, { ...SITE, account: (s, _kept, config) => profile(s.key, config) }, context.trigger);
 }
 
 export const copy_account = (query: { channel: string; config: Record<string, unknown> }): Promise<AccountAnswer> => panelAccount(api, SITE, query.config);
