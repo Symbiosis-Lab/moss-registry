@@ -74,12 +74,30 @@ describe("panelSignIn", () => {
     expect(seen.opened).toEqual(["https://net.example/sign-in"]);
     jar = [{ name: "sid", value: "a" }, { name: "uid", value: "9" }];
     await vi.advanceTimersByTimeAsync(4000);
-    expect(account).toHaveBeenCalledTimes(2);
+    expect(account).toHaveBeenCalledTimes(1);
     expect(closes).toBe(0);
     signedIn = true;
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(10000);
     expect(await done).toEqual({ success: true, message: "Signed in to Net as @9" });
     expect(closes).toBe(1);
+  });
+
+  it("tries a refused cookie again, since signing in need not change it", async () => {
+    const jar: Cookie[] = [{ name: "sid", value: "a" }, { name: "uid", value: "9" }];
+    const { api } = fakeApi(() => jar);
+    let signedIn = false;
+    const account = vi.fn(async (s: { key: string; id?: string }) => {
+      if (!signedIn) throw new SessionEnded("Net answered 401");
+      return { boundUserName: s.id! };
+    });
+    vi.useFakeTimers();
+    let answer: unknown = "waiting";
+    void panelSignIn(api, site(account)).then((r) => (answer = r));
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(account).toHaveBeenCalledTimes(1);
+    signedIn = true;
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(answer).toEqual({ success: true, message: "Signed in to Net as @9" });
   });
 
   it("stops waiting, as dismissed, once the cookies can no longer be read", async () => {
