@@ -2,7 +2,7 @@
 
 ## 0.4.0
 
-- An article goes straight into X's article editor, pictures in their places, for you to check and publish. Sending it again opens the same draft. Where the editor cannot be filled (an account without articles, for one), the article is shown to copy as before.
+- An article goes straight into X's article editor, pictures in their places, for you to check and publish. Publishing again makes no second draft. Where the editor cannot be filled (an account without articles, for one), the article is shown to copy as before. Needs moss 0.15.28 or later.
 - Sign in to X with X's own sign-in page, opened in moss's panel from the channel's settings. moss remembers the sign-in, shows which account it is, and does not ask again; if you are already signed in to X in the panel, it only records the account.
 - The API key and token fields are gone. Every copy goes to X's composer, where you press Post; moss no longer posts through X's paid API, so it no longer looks interrupted sends up among your posts or removes copies itself.
 - Copies wait while you are signed out of X in the panel. Once another X account is signed in in the panel, moss leaves alone the copies sent from the first; connect again so the settings show it.

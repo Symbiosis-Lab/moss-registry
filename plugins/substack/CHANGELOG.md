@@ -2,7 +2,7 @@
 
 ## 0.2.0
 
-- An article goes straight into a new Substack draft: moss makes the draft with its title and puts the whole article into Substack's editor, pictures in their places, for you to check and publish. Sending it again opens the same draft. Where the editor cannot be filled, the article is shown to copy as before.
+- An article goes straight into a new Substack draft: moss makes the draft with its title and puts the whole article into Substack's editor, pictures in their places, for you to check and publish. Publishing again makes no second draft. Where the editor cannot be filled, the article is shown to copy as before. Needs moss 0.15.28 or later.
 - Sign in to Substack with Substack's own sign-in page, opened in moss's panel from the channel's settings. moss remembers the sign-in, shows which account it is, and does not ask again; if you are already signed in to Substack in the panel, it only records the account.
 - The Publication field is gone: signing in records your publication's address, its own domain if it has one. An address set before is kept. An account with no publication cannot sign in.
 - The published post is found among the publication's latest posts, read from its `substack.com` address even when it has its own domain.
