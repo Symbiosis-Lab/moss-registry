@@ -113,10 +113,10 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
     try {
       for (;;) {
         await new Promise((r) => setTimeout(r, POLL_MS));
-        const now = await api.getPluginCookie();
+        const jar = await api.getPluginCookie();
         // Read once more after a close, so a sign-in finished just before it counts.
-        const last = shut || now === null;
-        const s = now && site.session(now);
+        const last = shut || jar === null;
+        const s = jar && site.session(jar);
         if (ready(s) && (s.key !== refused || last || Date.now() - refusedAt >= RETRY_MS)) {
           const fields = await read(s);
           if (fields) return await done(fields);

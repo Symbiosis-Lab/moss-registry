@@ -228,7 +228,7 @@ const cookie = (cookies: Cookie[], name: string) => cookies.find((c) => c.name =
 /**
  * The member's id and public profile name (else their name, else the id),
  * in one request with the panel's session. LinkedIn restricts accounts it
- * sees as automated, so a failure is reported, never repeated. A refused
+ * sees as automated, so any other failure is reported, never repeated. A refused
  * li_at is read again every 10 s only while the panel is open; signing in
  * issues a new one.
  */
