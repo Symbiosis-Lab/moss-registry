@@ -174,12 +174,14 @@ const SITE = {
     const key = sessionOf(cookies);
     return key ? { key } : null;
   },
+  // Substack sets substack.sid before anyone signs in, and signing in keeps it.
+  sessionBeforeSignIn: true,
 };
 const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
 
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
   // The session cookie names no account, so without this read there is nothing to show or tie copies to.
-  return panelSignIn(api, { ...SITE, sessionBeforeSignIn: true, account: (s, config) => profile(s.key, config) }, context.trigger);
+  return panelSignIn(api, { ...SITE, account: (s, config) => profile(s.key, config) }, context.trigger);
 }
 
 export const copy_account = (query: { channel: string; config: Record<string, unknown> }): Promise<AccountAnswer> => panelAccount(api, SITE, query.config);
