@@ -3,6 +3,7 @@ import { getSecret } from "@symbiosis-lab/moss-api";
 vi.mock("@symbiosis-lab/moss-api", () => ({ getSecret: vi.fn(async () => "private-token") }));
 import plugin, { publish_copy, find_copy, delete_copy, copy_account, type CopyJob } from "../main";
 import manifest from "../../assets/manifest.json";
+import { ARTICLE_LIMIT } from "../article";
 
 const page = "https://example.org/note/";
 const parts = ["First & <one>", "Second 👨‍👩‍👧", `Third\n\n${page}`].map((text) => ({ text, links: [page] }));
@@ -84,10 +85,17 @@ it("publishes a long article as a text attachment under its title", async () => 
 it("posts a link post with the original as its link attachment", async () => {
   const net = standIn();
   const text = `On autumn\n\nAbout the season.\n\n${page}`;
-  const teaser = { title: "On autumn", description: "About the season.", url: page };
-  expect((await publish_copy(job({ form: "teaser", teaser, parts: [{ text, links: [page] }] }))).success).toBe(true);
+  expect((await publish_copy(job({ form: "teaser", parts: [{ text, links: [page] }] }))).success).toBe(true);
   const [create] = net.calls.filter((c) => c.path === "/me/threads");
   expect(create.body).toEqual({ media_type: "TEXT", text, link_attachment: page });
+});
+it("sends the article text moss counted against the manifest's limit", async () => {
+  const net = standIn();
+  const article = { title: "On autumn", html: "<p>ignored</p>", text: "- a\n\n- b" };
+  await publish_copy(job({ form: "long", parts: undefined, article }));
+  const [create] = net.calls.filter((c) => c.path === "/me/threads");
+  expect(create.body.text_attachment.plaintext).toBe("- a\n\n- b");
+  expect(manifest.contributes.channel.syndication.max_article_chars).toBe(ARTICLE_LIMIT);
 });
 it("refuses an article over 10,000 characters and posts nothing", async () => {
   const net = standIn();

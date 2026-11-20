@@ -21,7 +21,6 @@ export interface CopyJob {
   form?: "short" | "thread" | "teaser" | "long";
   parts?: Part[];
   article?: Article | null;
-  teaser?: { title: string; description: string; url: string; cover?: string | null } | null;
   /** The draft an earlier send left. */
   previous?: { id: string; url: string } | null;
   config: Record<string, unknown>;
