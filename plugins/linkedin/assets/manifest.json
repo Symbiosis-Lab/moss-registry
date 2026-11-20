@@ -18,12 +18,12 @@
       "setup": {
         "settings": [
           { "key": "access_token", "type": "secret", "hidden": true, "label": "Access token", "description": "Made with LinkedIn's token generator for your app, with the scopes openid, profile and w_member_social. It lasts 60 days.", "help_url": "https://www.linkedin.com/developers/tools/oauth/token-generator" },
-          { "key": "articles", "type": "boolean", "label": "Articles", "description": "Send long pages as LinkedIn articles, pasted into LinkedIn's own editor. Off, a long page is posted as its opening with a link.", "default": false },
+          { "key": "articles", "type": "boolean", "label": "Articles", "description": "Send long pages as LinkedIn articles, pasted into LinkedIn's own editor. Off, LinkedIn takes no long page.", "default": false },
           { "key": "api", "type": "string", "hidden": true, "default": "https://api.linkedin.com" }
         ]
       },
       "syndication": {
-        "forms": ["short", "long", "teaser"],
+        "forms": ["short", "long"],
         "long_setting": "articles",
         "max_chars": 3000,
         "counting": "utf16"

@@ -20,10 +20,9 @@ export interface CopyJob {
   channel: string;
   idempotency_key: string;
   post: { url: string; source_path: string; title: string; lang?: string | null; date?: string | null };
-  form?: "short" | "thread" | "teaser" | "long";
+  form?: "short" | "thread" | "long";
   parts?: Part[];
   article?: Article | null;
-  teaser?: { title: string; description: string; url: string; cover?: string | null } | null;
   previous?: { id: string; url: string; parts?: { id: string; url: string }[] } | null;
   config: Record<string, unknown>;
 }
@@ -148,8 +147,7 @@ const COMPOSER = "https://www.linkedin.com/feed/?shareActive=true&text=";
 /**
  * Without an access token, the copy goes to LinkedIn's composer in the
  * panel, where the author presses Post. The text comes back too, to paste
- * should the composer open empty; a teaser's text ends with the page's
- * address, from which the composer makes the card.
+ * should the composer open empty.
  */
 async function toComposer(job: CopyJob): Promise<CopyResult> {
   const text = job.parts?.[0]?.text;
@@ -181,8 +179,6 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
     lifecycleState: "PUBLISHED",
     isReshareDisabledByAuthor: false,
   };
-  // LinkedIn makes no card from a link in the text; an article card is sent whole.
-  if (job.form === "teaser" && job.teaser) body.content = { article: { source: job.teaser.url, title: job.teaser.title, description: job.teaser.description } };
   try {
     const urn = (await call(a, "POST", "/rest/posts", body)).headers.get("x-restli-id");
     if (!urn) throw new Error("LinkedIn accepted the post but did not say its id");

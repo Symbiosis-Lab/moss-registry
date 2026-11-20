@@ -19,7 +19,7 @@
         ]
       },
       "syndication": {
-        "forms": ["short", "thread", "teaser"],
+        "forms": ["short", "thread"],
         "max_chars": 300,
         "counting": "graphemes",
         "idempotent": true

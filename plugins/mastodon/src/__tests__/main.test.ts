@@ -155,11 +155,11 @@ describe("find_copy", () => {
     expect(await find_copy(job({ op: "find", form: "thread", parts: thread }))).toEqual(posted);
   });
 
-  it("finds a teaser by its link to the post though its words changed", async () => {
+  it("finds a post by its link to the post though its words changed", async () => {
     fakeServer();
-    const teaser = (text: string) => job({ op: "find", form: "teaser", parts: [{ text: `${text} https://notes.example.org/notes/a/`, links: ["https://notes.example.org/notes/a/"] }] });
-    const posted = await publish_copy(teaser("On autumn."));
-    expect((await find_copy(teaser("On autumn, revised."))).copy).toEqual(posted.copy);
+    const short = (text: string) => job({ op: "find", form: "short", parts: [{ text: `${text} https://notes.example.org/notes/a/`, links: ["https://notes.example.org/notes/a/"] }] });
+    const posted = await publish_copy(short("On autumn."));
+    expect((await find_copy(short("On autumn, revised."))).copy).toEqual(posted.copy);
   });
 
   // moss posts again on "none"; a status may exist that the lookup cannot recognise.

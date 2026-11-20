@@ -1,6 +1,6 @@
 {
   "name": "threads",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "display_name": "Threads",
   "description": "Post copies of your site to Threads, linked back to the original",
   "author": "Symbiosis Lab",
@@ -35,7 +35,7 @@
         "forms": [
           "short",
           "thread",
-          "teaser"
+          "long"
         ],
         "max_chars": 500,
         "counting": "utf16"

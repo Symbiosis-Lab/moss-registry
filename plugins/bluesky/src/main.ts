@@ -20,9 +20,8 @@ export interface CopyJob {
   channel: string;
   idempotency_key: string;
   post: { url: string; source_path: string; title: string; lang?: string | null; date?: string | null };
-  form?: "short" | "thread" | "teaser";
+  form?: "short" | "thread";
   parts?: Part[];
-  teaser?: { title: string; description: string; url: string; cover?: string | null } | null;
   previous?: { id: string; url: string; parts?: { id: string; url: string }[] } | null;
   config: Record<string, unknown>;
 }
@@ -115,9 +114,6 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
       };
       if (job.post.lang) record.langs = [job.post.lang];
       if (i > 0) record.reply = { root: refs[0], parent: refs[i - 1] };
-      if (job.form === "teaser" && job.teaser) {
-        record.embed = { $type: "app.bsky.embed.external", external: { uri: job.teaser.url, title: job.teaser.title, description: job.teaser.description } };
-      }
       refs.push(await putPost(s, recordKey(job.idempotency_key, i), record));
     }
     // A retry of a send whose post has since lost parts: the parts sent then are the copy's too.

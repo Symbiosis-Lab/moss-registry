@@ -2,6 +2,7 @@
 
 ## 0.2.0
 
+- A page too long for one post and its thread is refused; moss no longer sends an opening with a link.
 - Signs in through your server's own sign-in page, in your browser: press "Sign in to Mastodon", say which server, and approve moss there. No address or access token to fill in. A token pasted under an earlier version keeps working.
 - Says when the server has refused the sign-in, so moss asks you to sign in again rather than failing at publish.
 - Needs moss 0.15.27 or later.

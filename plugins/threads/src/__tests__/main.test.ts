@@ -59,19 +59,34 @@ beforeEach(() => { vi.clearAllMocks(); vi.mocked(getSecret).mockResolvedValue("p
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it("declares only implemented forms and conservative counting", () => {
-  expect(manifest.contributes.channel.syndication).toEqual({ forms: ["short", "thread", "teaser"], max_chars: 500, counting: "utf16" });
+  expect(manifest.contributes.channel.syndication).toEqual({ forms: ["short", "thread", "long"], max_chars: 500, counting: "utf16" });
   expect(plugin).not.toHaveProperty("update_copy");
 });
-it.each(["short", "thread", "teaser"] as const)("publishes %s without losing shaped text", async (form) => {
+it.each(["short", "thread"] as const)("publishes %s without losing shaped text", async (form) => {
   const net = standIn();
   const shaped = form === "thread" ? parts : [parts[2]];
-  const result = await publish_copy(job({ form, parts: shaped, teaser: { title: "Title", description: "Opening", url: page } }));
+  const result = await publish_copy(job({ form, parts: shaped }));
   expect(result.success).toBe(true);
   expect([...net.posts.values()].map((p) => p.text)).toEqual(shaped.map((p) => p.text));
   const creates = net.calls.filter((c) => c.path === "/me/threads");
   expect(creates.map((c) => c.body.reply_to_id)).toEqual(form === "thread" ? [undefined, "101", "103"] : [undefined]);
-  expect(creates[0].body).toEqual({ media_type: "TEXT", text: shaped[0].text, ...(form === "teaser" ? { link_attachment: page } : {}) });
+  expect(creates[0].body).toEqual({ media_type: "TEXT", text: shaped[0].text });
   expect(result.copy?.parts?.length).toBe(shaped.length - 1);
+});
+it("publishes a long article as a text attachment under its title", async () => {
+  const net = standIn();
+  const article = { title: "On autumn", html: "<h2>One</h2><p>It <em>ends</em> &amp; begins.</p><figure><img src=\"x\"></figure><ul><li>a</li><li>b</li></ul>" };
+  const result = await publish_copy(job({ form: "long", parts: undefined, article }));
+  expect(result.success).toBe(true);
+  const [create] = net.calls.filter((c) => c.path === "/me/threads");
+  expect(create.body).toEqual({ media_type: "TEXT", text: "On autumn", text_attachment: { plaintext: "One\n\nIt ends & begins.\n\n- a\n\n- b", link_attachment_url: page } });
+});
+it("refuses an article over 10,000 characters and posts nothing", async () => {
+  const net = standIn();
+  const article = { title: "Long", html: `<p>${"x".repeat(10001)}</p>` };
+  const result = await publish_copy(job({ form: "long", parts: undefined, article }));
+  expect(result.copy?.refused?.cause).toBe("content");
+  expect(net.calls.filter((c) => c.method === "POST")).toEqual([]);
 });
 it("waits for a FINISHED container before publishing", async () => {
   vi.useFakeTimers(); const net = standIn({ readiness: ["IN_PROGRESS", "FINISHED"] });

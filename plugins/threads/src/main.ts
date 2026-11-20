@@ -1,5 +1,6 @@
 import { account, call, id, ready, Refusal, refusal, remove, type Account } from "./api";
-import type { CopyJob, CopyResult } from "./types";
+import { articleText, ARTICLE_LIMIT } from "./article";
+import type { CopyJob, CopyResult, Part } from "./types";
 export type { CopyJob, CopyResult } from "./types";
 
 interface Post { id: string; permalink: string; text: string; is_reply: boolean; replied_to?: { id: string } | null }
@@ -21,14 +22,20 @@ function copy(posts: Post[]): CopyResult {
 
 export async function publish_copy(job: CopyJob): Promise<CopyResult> {
   let a: Account;
-  const parts = job.parts ?? [];
+  let parts = shapedParts(job);
+  let attachment: { plaintext: string; link_attachment_url: string } | undefined;
   try {
     a = await account(job);
-    if (!job.form || !["short", "thread", "teaser"].includes(job.form) || !parts.length
+    if (job.form === "long") {
+      const plaintext = articleText(job.article);
+      if (!plaintext) throw new Refusal("content", "Threads needs an article with a body");
+      if (plaintext.length > ARTICLE_LIMIT) throw new Refusal("content", `Threads takes ${ARTICLE_LIMIT.toLocaleString("en")} characters at most; this article has ${plaintext.length.toLocaleString("en")}`);
+      attachment = { plaintext, link_attachment_url: job.post.url };
+    }
+    if (!job.form || !["short", "thread", "long"].includes(job.form) || !parts.length
       || (job.form !== "thread" && parts.length !== 1)
-      || parts.some((p) => !p.text.trim() || p.text.length > 500)
-      || (job.form === "teaser" && !job.teaser?.url)) {
-      throw new Refusal("content", "Threads needs nonempty shaped text within 500 UTF-16 units per part and a link for a teaser");
+      || parts.some((p) => !p.text.trim() || p.text.length > 500)) {
+      throw new Refusal("content", "Threads needs nonempty shaped text within 500 UTF-16 units per part");
     }
   } catch (e) { return refusal(e); }
 
@@ -39,7 +46,7 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
       container = id(await call(a, "POST", "/me/threads", {
         media_type: "TEXT", text: part.text,
         ...(posted.length ? { reply_to_id: posted[posted.length - 1] } : {}),
-        ...(job.form === "teaser" ? { link_attachment: job.teaser!.url } : {}),
+        ...(attachment ? { text_attachment: attachment } : {}),
       }));
       await ready(a, container);
     } catch (e) {
@@ -62,10 +69,17 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
   return copy(posts);
 }
 
+/** What the post shows: the shaped parts, or an article's title above its text attachment. */
+function shapedParts(job: CopyJob): Part[] {
+  if (job.form !== "long") return job.parts ?? [];
+  const title = job.article?.title || job.post.title;
+  return title ? [{ text: [...title].slice(0, 500).join(""), links: [] }] : [];
+}
+
 /** A bounded listing can prove a complete match, never absence. No pagination URL is followed with the credential. */
 export async function find_copy(job: CopyJob): Promise<CopyResult> {
   const a = await account(job);
-  const parts = job.parts ?? [];
+  const parts = shapedParts(job);
   if (!parts.length) throw new Error("Threads recovery needs the original shaped text");
   let posts: Post[];
   if (job.previous) {

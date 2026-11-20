@@ -90,13 +90,6 @@ describe("publish_copy", () => {
     expect(pds.records.size).toBe(2);
   });
 
-  it("attaches a link card to a teaser", async () => {
-    const pds = fakePds();
-    await publish_copy(job({ form: "teaser", teaser: { title: "Autumn", description: "About the season.", url: "https://notes.example.org/a/" } }));
-    const [record] = [...pds.records.values()];
-    expect(record.embed.external).toEqual({ uri: "https://notes.example.org/a/", title: "Autumn", description: "About the season." });
-  });
-
   it("names the kind of refusal: no sign-in is auth, a text the server will not take is content", async () => {
     fakePds();
     account.mockRejectedValue(new SignedOut("sign in to Bluesky first"));

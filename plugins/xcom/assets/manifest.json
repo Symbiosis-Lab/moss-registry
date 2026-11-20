@@ -17,11 +17,11 @@
       "login": true,
       "setup": {
         "settings": [
-          { "key": "articles", "type": "boolean", "label": "Articles", "description": "Send long pages as X Articles, pasted into X's own editor. For paid X accounts. Off, a long page is posted as its opening with a link.", "default": false }
+          { "key": "articles", "type": "boolean", "label": "Articles", "description": "Send long pages as X Articles, pasted into X's own editor. For paid X accounts. Off, X takes no long page.", "default": false }
         ]
       },
       "syndication": {
-        "forms": ["short", "thread", "long", "teaser"],
+        "forms": ["short", "thread", "long"],
         "long_setting": "articles",
         "max_chars": 280,
         "counting": "weighted"
