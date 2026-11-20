@@ -2,8 +2,8 @@
 
 ## 0.2.0
 
-- Posts a long article as a Threads text attachment (up to 10,000 characters, plain text) under its title; a longer article is refused.
-- A page too long for a post and its thread is refused; moss no longer sends an opening with a link.
+- Posts a long article as a Threads text attachment (up to 10,000 characters, plain text) under its title. A longer article is posted as its title, its own description and its link; a description that does not fit whole is left out, and moss never quotes the page in its place.
+- Needs moss 0.15.29 or later.
 
 ## 0.1.1
 

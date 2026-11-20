@@ -32,10 +32,11 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
       if (plaintext.length > ARTICLE_LIMIT) throw new Refusal("content", `Threads takes ${ARTICLE_LIMIT.toLocaleString("en")} characters at most; this article has ${plaintext.length.toLocaleString("en")}`);
       attachment = { plaintext, link_attachment_url: job.post.url };
     }
-    if (!job.form || !["short", "thread", "long"].includes(job.form) || !parts.length
+    if (!job.form || !["short", "thread", "long", "teaser"].includes(job.form) || !parts.length
       || (job.form !== "thread" && parts.length !== 1)
-      || parts.some((p) => !p.text.trim() || p.text.length > 500)) {
-      throw new Refusal("content", "Threads needs nonempty shaped text within 500 UTF-16 units per part");
+      || parts.some((p) => !p.text.trim() || p.text.length > 500)
+      || (job.form === "teaser" && !job.teaser?.url)) {
+      throw new Refusal("content", "Threads needs nonempty shaped text within 500 UTF-16 units per part and a link for a link post");
     }
   } catch (e) { return refusal(e); }
 
@@ -47,6 +48,7 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
         media_type: "TEXT", text: part.text,
         ...(posted.length ? { reply_to_id: posted[posted.length - 1] } : {}),
         ...(attachment ? { text_attachment: attachment } : {}),
+        ...(job.form === "teaser" ? { link_attachment: job.teaser!.url } : {}),
       }));
       await ready(a, container);
     } catch (e) {

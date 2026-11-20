@@ -59,7 +59,7 @@ beforeEach(() => { vi.clearAllMocks(); vi.mocked(getSecret).mockResolvedValue("p
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it("declares only implemented forms and conservative counting", () => {
-  expect(manifest.contributes.channel.syndication).toEqual({ forms: ["short", "thread", "long"], max_chars: 500, counting: "utf16" });
+  expect(manifest.contributes.channel.syndication).toEqual({ forms: ["short", "thread", "long", "teaser"], max_chars: 500, max_article_chars: 10000, counting: "utf16" });
   expect(plugin).not.toHaveProperty("update_copy");
 });
 it.each(["short", "thread"] as const)("publishes %s without losing shaped text", async (form) => {
@@ -80,6 +80,14 @@ it("publishes a long article as a text attachment under its title", async () => 
   expect(result.success).toBe(true);
   const [create] = net.calls.filter((c) => c.path === "/me/threads");
   expect(create.body).toEqual({ media_type: "TEXT", text: "On autumn", text_attachment: { plaintext: "One\n\nIt ends & begins.\n\n- a\n\n- b", link_attachment_url: page } });
+});
+it("posts a link post with the original as its link attachment", async () => {
+  const net = standIn();
+  const text = `On autumn\n\nAbout the season.\n\n${page}`;
+  const teaser = { title: "On autumn", description: "About the season.", url: page };
+  expect((await publish_copy(job({ form: "teaser", teaser, parts: [{ text, links: [page] }] }))).success).toBe(true);
+  const [create] = net.calls.filter((c) => c.path === "/me/threads");
+  expect(create.body).toEqual({ media_type: "TEXT", text, link_attachment: page });
 });
 it("refuses an article over 10,000 characters and posts nothing", async () => {
   const net = standIn();
