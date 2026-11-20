@@ -2,10 +2,9 @@
 
 ## 0.2.0
 
-- A page too long for one post and its thread is refused; moss no longer sends an opening with a link.
+- A page too long for one post and its thread is posted as its title, its own description and its link; a description that does not fit whole is left out, and moss never quotes the page in its place. Needs moss 0.15.29 or later.
 - Signs in through your server's own sign-in page, in your browser: press "Sign in to Mastodon", say which server, and approve moss there. No address or access token to fill in. A token pasted under an earlier version keeps working.
 - Says when the server has refused the sign-in, so moss asks you to sign in again rather than failing at publish.
-- Needs moss 0.15.27 or later.
 
 ## 0.1.2
 

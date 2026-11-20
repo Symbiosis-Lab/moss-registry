@@ -156,6 +156,20 @@ describe("publish_copy", () => {
     expect(post.content).toBeUndefined();
   });
 
+  it("sends a teaser with an article card for the original", async () => {
+    const li = fakeLinkedin();
+    const teaser = { title: "On autumn", description: "Why the season reads as an ending.", url: "https://notes.example.org/essays/on-autumn/" };
+    await publish_copy(job({ form: "teaser", teaser, parts: [{ text: `On autumn\n\nWhy the season reads as an ending.\n\n${teaser.url}`, links: [teaser.url] }] }));
+    expect([...li.posts.values()][0].content).toEqual({ article: { source: teaser.url, title: "On autumn", description: "Why the season reads as an ending." } });
+  });
+
+  it("leaves the card's description out when the page has none", async () => {
+    const li = fakeLinkedin();
+    const teaser = { title: "On autumn", description: "", url: "https://notes.example.org/essays/on-autumn/" };
+    await publish_copy(job({ form: "teaser", teaser, parts: [{ text: `On autumn\n\n${teaser.url}`, links: [teaser.url] }] }));
+    expect([...li.posts.values()][0].content).toEqual({ article: { source: teaser.url, title: "On autumn" } });
+  });
+
   it("names what kind of refusal each answer is", async () => {
     for (const [status, cause] of [[401, "auth"], [403, "auth"], [422, "content"], [400, "content"], [429, "rate"]] as const) {
       fakeLinkedin({ failWith: status });
@@ -186,6 +200,13 @@ describe("publish_copy", () => {
     const r = await publish_copy(job());
     expect(r.copy?.refused?.cause).toBe("network");
     expect(panel.opened).toEqual([]);
+  });
+
+  it("without a token, hands a teaser to the composer with the page's address for its card", async () => {
+    secrets.access_token = null;
+    const text = "On rivers\n\nA walk.\n\nhttps://notes.example.org/notes/a/";
+    const r = await publish_copy(job({ form: "teaser", parts: [{ text, links: ["https://notes.example.org/notes/a/"] }], teaser: { title: "On rivers", description: "A walk.", url: "https://notes.example.org/notes/a/" } }));
+    expect(r.copy?.handoff?.open_url).toBe(`https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(text)}`);
   });
 
   it("sends the token nowhere but LinkedIn or a local test server", async () => {

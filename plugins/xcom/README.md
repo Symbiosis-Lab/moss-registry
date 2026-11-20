@@ -16,9 +16,9 @@ Sign in once: in the moss app, open the channel's settings and press the connect
 
 When moss posts a copy, X's composer opens in the panel with the post filled in: press Post, then close the panel. For a thread, the composer holds the first post and moss shows the rest to add as replies. Then put the post's address in the page's `syndicated:` list, and moss keeps track of that copy from then on.
 
-To send long pages as X Articles, turn on Articles in the channel's settings. X has Articles for paid accounts. moss shows the article with a button that copies it and opens X's article editor in the panel: type the title, paste, check the pictures, publish, close the panel, then put the article's address in the page's `syndicated:` list. With Articles off, a long page is refused.
+To send long pages as X Articles, turn on Articles in the channel's settings. X has Articles for paid accounts. moss shows the article with a button that copies it and opens X's article editor in the panel: type the title, paste, check the pictures, publish, close the panel, then put the article's address in the page's `syndicated:` list. With Articles off, a long page is posted as its title, the `description` from its front matter, and its link. The description is left out when there is none or when it does not fit whole; moss never quotes the page in its place.
 
-A post that fits in 280 characters goes out whole, counted as X counts: every link as 23, and Chinese, Japanese, Korean and emoji characters as two. A post written in parts, with a line holding only `---` between blank lines, goes out as a thread. Anything longer is refused unless it goes as an article.
+A post that fits in 280 characters goes out whole, counted as X counts: every link as 23, and Chinese, Japanese, Korean and emoji characters as two. A post written in parts, with a line holding only `---` between blank lines, goes out as a thread. Anything longer goes as an article, or as a link post with Articles off.
 
 A copy cannot be edited once posted: X allows edits only in the first 30 minutes and makes each edit a new post, so moss says so when a post changes after its copy went out. Once you connect a different X account from the one a copy went out from, moss leaves that copy alone. If X ends the session, X's sign-in page shows in the panel the next time a copy is handed off.
 

@@ -2,7 +2,7 @@
 
 ## 0.3.0
 
-- With Articles off, a page too long for a post is refused; moss no longer sends an opening with an article card.
+- With Articles off, a page too long for a post is posted with an article card: its title, its own description and its link; a description that does not fit whole is left out, and moss never quotes the page in its place. Needs moss 0.15.29 or later.
 - An article goes straight into LinkedIn's article editor, pictures in their places, for you to check and publish. Publishing again makes no second draft. Where the editor cannot be filled, the article is shown to copy as before. Needs moss 0.15.28 or later.
 - Sign in to LinkedIn with LinkedIn's own sign-in page, opened in moss's panel from the channel's settings. moss remembers the sign-in, shows which profile it is, and does not ask again; if you are already signed in to LinkedIn in the panel, it only records the profile.
 - Without an access token, each post goes to LinkedIn's composer in the panel, filled in: press Post, then list its address under `syndicated:`.

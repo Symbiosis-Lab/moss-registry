@@ -20,9 +20,9 @@ Headless, make an application on your server under Preferences, Development, wit
 printf '%s' 'the-access-token' | moss plugin secret set mastodon access_token ~/my-site
 ```
 
-A post that fits in 500 characters is posted whole, with every link counted as 23 characters, as Mastodon counts it. A post written in parts, with a line holding only `---` between blank lines, is posted as a thread of replies. Anything longer is refused: Mastodon has no long post on a person's account, and moss sends no opening and link in its place.
+A post that fits in 500 characters is posted whole, with every link counted as 23 characters, as Mastodon counts it. A post written in parts, with a line holding only `---` between blank lines, is posted as a thread of replies. Mastodon has no long post on a person's account, so anything longer is posted as its title, the `description` from its front matter, and its link. The description is left out when there is none or when it does not fit whole; moss never quotes the page in its place.
 
-When a post changes, each status of its copy is edited in place. A thread can change its words but not its number of parts; moss says so if it does. A send that is interrupted is looked up among your recent statuses before anything is posted again: by its text, or a teaser by its link to the post. If no single status matches, or a thread is only partly there or goes on past the post's last part, moss asks you rather than risk a second copy.
+When a post changes, each status of its copy is edited in place. A thread can change its words but not its number of parts; moss says so if it does. A send that is interrupted is looked up among your recent statuses before anything is posted again: by its text, or a link post by its link to the page. If no single status matches, or a thread is only partly there or goes on past the post's last part, moss asks you rather than risk a second copy.
 
 ## Network access
 

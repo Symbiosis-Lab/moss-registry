@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import manifest from "../../assets/manifest.json";
 
-it("declares no teaser: a page that fits none of these forms is refused, not sent as an opening and a link", () => {
-  expect(manifest.contributes.channel.syndication.forms).toEqual(["short", "thread", "long"]);
+it("takes a link post last: a page no other form takes goes as its title, description and link", () => {
+  expect(manifest.contributes.channel.syndication.forms).toEqual(["short", "thread", "long", "teaser"]);
 });

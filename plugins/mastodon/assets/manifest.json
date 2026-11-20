@@ -4,7 +4,7 @@
   "display_name": "Mastodon",
   "description": "Post a copy of each new post to your Mastodon account, linked back to your site",
   "author": "Symbiosis Lab",
-  "min_moss_version": "0.15.27",
+  "min_moss_version": "0.15.29",
   "preview": true,
   "entry": "main.bundle.js",
   "global_name": "MastodonPlugin",
@@ -20,7 +20,7 @@
         ]
       },
       "syndication": {
-        "forms": ["short", "thread"],
+        "forms": ["short", "thread", "teaser"],
         "max_chars": 500,
         "counting": "graphemes",
         "link_chars": 23,

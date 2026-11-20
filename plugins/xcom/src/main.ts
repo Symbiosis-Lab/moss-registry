@@ -18,9 +18,10 @@ export interface CopyJob {
   channel: string;
   idempotency_key: string;
   post: { url: string; source_path: string; title: string; lang?: string | null; date?: string | null };
-  form?: "short" | "thread" | "long";
+  form?: "short" | "thread" | "teaser" | "long";
   parts?: Part[];
   article?: Article | null;
+  teaser?: { title: string; description: string; url: string; cover?: string | null } | null;
   /** The draft an earlier send left. */
   previous?: { id: string; url: string } | null;
   config: Record<string, unknown>;
