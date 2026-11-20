@@ -69,7 +69,7 @@ describe("panelSignIn", () => {
       return { boundUserName: s.id! };
     });
     vi.useFakeTimers();
-    const done = panelSignIn(api, site(account));
+    const done = panelSignIn(api, { ...site(account), sessionBeforeSignIn: true });
     await vi.advanceTimersByTimeAsync(1);
     expect(seen.opened).toEqual(["https://net.example/sign-in"]);
     jar = [{ name: "sid", value: "a" }, { name: "uid", value: "9" }];
@@ -82,7 +82,7 @@ describe("panelSignIn", () => {
     expect(closes).toBe(1);
   });
 
-  it("tries a refused cookie again, since signing in need not change it", async () => {
+  it("tries a refused cookie again every 10 seconds where the network sets it before sign-in", async () => {
     const jar: Cookie[] = [{ name: "sid", value: "a" }, { name: "uid", value: "9" }];
     const { api } = fakeApi(() => jar);
     let signedIn = false;
@@ -92,12 +92,35 @@ describe("panelSignIn", () => {
     });
     vi.useFakeTimers();
     let answer: unknown = "waiting";
-    void panelSignIn(api, site(account)).then((r) => (answer = r));
-    await vi.advanceTimersByTimeAsync(4000);
-    expect(account).toHaveBeenCalledTimes(1);
-    signedIn = true;
+    void panelSignIn(api, { ...site(account), sessionBeforeSignIn: true }).then((r) => (answer = r));
     await vi.advanceTimersByTimeAsync(8000);
+    expect(account).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(account).toHaveBeenCalledTimes(2);
+    signedIn = true;
+    await vi.advanceTimersByTimeAsync(10000);
     expect(answer).toEqual({ success: true, message: "Signed in to Net as @9" });
+    expect(account).toHaveBeenCalledTimes(3);
+  });
+
+  it("reads a refused cookie once elsewhere, and waits for the new one a sign-in sets", async () => {
+    let jar: Cookie[] = [{ name: "sid", value: "a" }, { name: "uid", value: "9" }];
+    const { api } = fakeApi(() => jar);
+    const account = vi.fn(async (s: { key: string; id?: string }) => {
+      if (s.key === "a") throw new SessionEnded("Net answered 401");
+      return { boundUserName: s.id! };
+    });
+    vi.useFakeTimers();
+    let answer: unknown = "waiting";
+    void panelSignIn(api, site(account)).then((r) => (answer = r));
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(account).toHaveBeenCalledTimes(1);
+    expect(account.mock.calls[0][2]).toBe(true);
+    jar = [{ name: "sid", value: "b" }, { name: "uid", value: "9" }];
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(answer).toEqual({ success: true, message: "Signed in to Net as @9" });
+    expect(account).toHaveBeenCalledTimes(2);
+    expect(account.mock.calls[1][2]).toBe(false);
   });
 
   it("closes the panel and fails when the account read fails for another reason", async () => {

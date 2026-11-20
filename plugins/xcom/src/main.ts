@@ -122,12 +122,12 @@ async function screenName(s: Session): Promise<string> {
   return name;
 }
 
-/** The name the settings row shows; the account id when X will not say it. A refused session is thrown. */
-async function nameOf(s: Session): Promise<string> {
+/** The name the settings row shows; the account id when X will not say it. A refused session the panel already held is thrown. */
+async function nameOf(s: Session, kept: boolean): Promise<string> {
   try {
     return await screenName(s);
   } catch (e) {
-    if (e instanceof SessionEnded) throw e;
+    if (kept && e instanceof SessionEnded) throw e;
     console.warn(`X: signed in, but the screen name could not be read (${e instanceof Error ? e.message : e}); showing the account id`);
     return s.id!;
   }
@@ -145,7 +145,7 @@ async function signIn(): Promise<boolean> {
 }
 
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
-  return panelSignIn(api, { ...SITE, account: async (s) => ({ boundUserName: await nameOf(s), boundUserId: s.id! }) }, context.trigger);
+  return panelSignIn(api, { ...SITE, account: async (s, _config, kept) => ({ boundUserName: await nameOf(s, kept), boundUserId: s.id! }) }, context.trigger);
 }
 
 export const copy_account = (query: { channel: string; config: Record<string, unknown> }): Promise<AccountAnswer> => panelAccount(api, SITE, query.config);

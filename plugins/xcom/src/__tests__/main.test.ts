@@ -219,8 +219,8 @@ describe("login", () => {
     expect(config()).toEqual({ boundUserName: "42", boundUserId: "42" });
   });
 
-  it("shows the account id when X will not say the name after a sign-in in the panel", async () => {
-    x.settings = { status: 403, body: {} };
+  it.each([401, 403])("shows the account id when X answers %i for the name after a sign-in in the panel", async (status) => {
+    x.settings = { status, body: {} };
     const r = await signIn(async (tick) => {
       x.jar = () => signedIn();
       await tick();
@@ -254,16 +254,19 @@ describe("login", () => {
     expect(config()).toEqual({ boundUserName: "alex", boundUserId: "42" });
   });
 
-  it("records nothing while X keeps refusing the cookie the panel holds", async () => {
+  it("asks X once about a refused cookie, however long the panel stays open", async () => {
     x.jar = () => signedIn("old");
     x.settings = { status: 401, body: {} };
+    let close!: () => void;
+    const closed = new Promise<{ type: string }>((resolve) => { close = () => resolve({ type: "user" }); });
     const r = await signIn(async (tick) => {
-      for (let i = 0; i < 8; i++) await tick();
-      expect(x.files["config.json"]).toBeUndefined();
-      x.settings = { status: 200, body: { screen_name: "alex" } };
-      for (let i = 0; i < 5; i++) await tick();
-    });
-    expect(r).toEqual({ success: true, message: "Signed in to X as @alex" });
+      for (let i = 0; i < 15; i++) await tick();
+      expect(x.asked).toHaveLength(1);
+      close();
+      await tick();
+    }, closed);
+    expect(r).toEqual({ success: true, message: "Sign-in dismissed" });
+    expect(x.files["config.json"]).toBeUndefined();
   });
 });
 

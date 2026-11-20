@@ -194,6 +194,24 @@ describe("login", () => {
     expect(site.asked).toHaveLength(2);
   });
 
+  it("keeps the panel open on an anonymous sid, asking Substack every 10 seconds until that same sid is signed in", async () => {
+    site.jar = () => signedIn();
+    site.profile = { status: 401, body: {} };
+    const r = await signIn(async (tick) => {
+      expect(panel.opened).toEqual([SIGN_IN]);
+      for (let i = 0; i < 4; i++) await tick();
+      expect(site.asked).toHaveLength(1);
+      await tick();
+      expect(site.asked).toHaveLength(2);
+      expect(site.files["config.json"]).toBeUndefined();
+      site.profile = { status: 200, body: { id: 7, handle: "ada", primaryPublication: { subdomain: "rivers", custom_domain: null } } };
+      for (let i = 0; i < 5; i++) await tick();
+    });
+    expect(r).toEqual({ success: true, message: "Signed in to Substack as @ada" });
+    expect(site.asked).toHaveLength(3);
+    expect(new Set(site.asked.map((a: { headers: { cookie: string } }) => a.headers.cookie)).size).toBe(1);
+  });
+
   it("takes closing the panel as a dismissal, and records no account", async () => {
     let close!: () => void;
     const closed = new Promise((resolve) => { close = () => resolve({ type: "user" }); });

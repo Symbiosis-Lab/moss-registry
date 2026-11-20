@@ -3,8 +3,9 @@
  * declaring `contributes.channel.login`. A session already in the panel's
  * cookies is only recorded; otherwise the page opens and the cookies are read
  * until the network's session appears or the person closes the panel. The
- * account is then read once and merged into config.json, where moss's
- * settings row shows `boundUserName`. `copy_account` answers from that record
+ * account is read once per new session (a network with `sessionBeforeSignIn`
+ * every 10 s) and merged into config.json, where moss's settings row shows
+ * `boundUserName`. `copy_account` answers from that record
  * and the cookies alone, with no request to the network.
  *
  * Shared by the channel plugins in this repository, so it takes moss-api's
@@ -41,8 +42,10 @@ export interface SignInSite<S extends { key: string }> {
   session(cookies: Cookie[]): S | null;
   /** Whether the session is complete enough to record. Default: always. */
   ready?(session: S): boolean;
-  /** The read of the account: config.json's fields, `boundUserName` among them; `config` is config.json as it is. Throws SessionEnded when the network refuses the session. */
-  account(session: S, config: Record<string, unknown>): Promise<{ boundUserName: string } & Record<string, string>>;
+  /** The network sets its session cookie before anyone signs in, and signing in need not change it, so a refused one is read again every 10 s. Otherwise it is read once, and the next read waits for a new one. */
+  sessionBeforeSignIn?: boolean;
+  /** The read of the account: config.json's fields, `boundUserName` among them; `config` is config.json as it is; `kept` says the session was there before the panel opened. Throws SessionEnded when the network refuses the session. */
+  account(session: S, config: Record<string, unknown>, kept: boolean): Promise<{ boundUserName: string } & Record<string, string>>;
 }
 
 /** Thrown by `account` for a session the network refuses: not signed in, or no longer. */
@@ -52,7 +55,7 @@ export class SessionEnded extends Error {}
 export class SignInRefused extends Error {}
 
 const POLL_MS = 2000;
-/** How often one cookie the network refused is tried again: signing in need not change it. */
+/** How often a `sessionBeforeSignIn` network's refused cookie is tried again. */
 const RETRY_MS = 10000;
 
 /** config.json, or nothing before the first sign-in. One that cannot be read fails the sign-in, so its keys are never written over. */
@@ -88,21 +91,19 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
     const cookies = await api.getPluginCookie();
     if (cookies === null) throw new Error(`${site.name}'s cookies can be read only in the moss app`);
     const ready = (x: S | null): x is S => !!x && (site.ready?.(x) ?? true);
-    // A network may set its session cookie before anyone signs in, and signing in need not change
-    // it: a refused cookie means not signed in yet, and is read again every RETRY_MS.
-    let refused: string | undefined;
-    let refusedAt = 0;
+    // A refused session means not signed in yet: the panel stays open for the next one.
+    let refused: { key: string; at: number } | undefined;
+    const kept = site.session(cookies);
     const read = async (s: S) => {
       try {
-        return await site.account(s, config);
+        return await site.account(s, config, s.key === kept?.key);
       } catch (e) {
         if (!(e instanceof SessionEnded)) throw e;
-        refused = s.key;
-        refusedAt = Date.now();
+        refused = { key: s.key, at: Date.now() };
         return null;
       }
     };
-    const kept = site.session(cookies);
+    const due = (s: S) => s.key !== refused?.key || (!!site.sessionBeforeSignIn && Date.now() - refused.at >= RETRY_MS);
     if (ready(kept)) {
       const fields = await read(kept);
       if (fields) return await done(fields);
@@ -117,7 +118,7 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
         // Read once more after a close, so a sign-in finished just before it counts.
         const last = shut || jar === null;
         const s = jar && site.session(jar);
-        if (ready(s) && (s.key !== refused || last || Date.now() - refusedAt >= RETRY_MS)) {
+        if (ready(s) && (last || due(s))) {
           const fields = await read(s);
           if (fields) return await done(fields);
         }

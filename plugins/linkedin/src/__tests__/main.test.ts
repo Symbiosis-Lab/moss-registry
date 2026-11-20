@@ -374,19 +374,19 @@ describe("login", () => {
     expect(site.asked).toHaveLength(2);
   });
 
-  it("keeps the panel open while LinkedIn refuses the session it holds, asking at most every 10 seconds", async () => {
+  it("asks LinkedIn once about a refused li_at, however long the panel stays open, and waits for a new one", async () => {
     site.jar = () => signedIn();
     site.me = { status: 401, body: {} };
-    let answer: unknown = "waiting";
-    const r = signIn(async (tick) => {
-      for (let i = 0; i < 6; i++) await tick();
+    const r = await signIn(async (tick) => {
+      for (let i = 0; i < 15; i++) await tick();
       expect(site.files["config.json"]).toBeUndefined();
-      expect(site.asked).toHaveLength(2);
+      expect(site.asked).toHaveLength(1);
       site.me = { status: 200, body: { plainId: 123456, miniProfile: { publicIdentifier: "ada-lovelace" } } };
-      for (let i = 0; i < 5; i++) await tick();
-    }).then((x) => (answer = x));
-    await r;
-    expect(answer).toEqual({ success: true, message: "Signed in to LinkedIn as @ada-lovelace" });
+      site.jar = () => [{ name: "li_at", value: "AQEDAU" }, { name: "JSESSIONID", value: '"ajax:43"' }];
+      await tick();
+    });
+    expect(r).toEqual({ success: true, message: "Signed in to LinkedIn as @ada-lovelace" });
+    expect(site.asked).toHaveLength(2);
   });
 
   it("sends nothing when the session has no JSESSIONID to answer LinkedIn's CSRF check", async () => {
