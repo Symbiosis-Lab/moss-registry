@@ -12,7 +12,9 @@ cascade:
 ---
 ```
 
-Then connect your account once. On your server, make an application under Preferences, Development, with the scopes `read:statuses` and `write:statuses`, and copy its access token. In the moss app, enter your server's address and the token in the channel's settings. Headless, put the server in the plugin's settings and the token in moss's secret store, which is outside the site folder:
+Then sign in once: in the moss app, press "Sign in to Mastodon" in the channel's settings, say which server your account is on (`mastodon.social`, or your whole address, `@you@mastodon.social`), and approve moss on your server's own page, which opens in your browser. moss registers itself on your server for this and keeps the token outside the site folder.
+
+Headless, make an application on your server under Preferences, Development, with the scopes `read:accounts`, `read:statuses` and `write:statuses`, put the server in the plugin's settings and the token in moss's secret store:
 
 ```sh
 printf '%s' 'the-access-token' | moss plugin secret set mastodon access_token ~/my-site
@@ -24,5 +26,5 @@ When a post changes, each status of its copy is edited in place. A thread can ch
 
 ## Network access
 
-- Your server, at the address in the `server` setting: `GET`, `POST`, `PUT` and `DELETE` on `/api/v1/statuses`, and, to look a copy up, `/api/v1/accounts/verify_credentials` and your own account's statuses.
+- Your server, at the address in the `server` setting: to sign in, `POST /api/v1/apps`, its sign-in page `/oauth/authorize` in your browser, and `POST /oauth/token`; to post, `GET`, `POST`, `PUT` and `DELETE` on `/api/v1/statuses`, and, to look a copy up, `/api/v1/accounts/verify_credentials` and your own account's statuses.
 - Nothing else. The plugin reads no page and calls no other service.

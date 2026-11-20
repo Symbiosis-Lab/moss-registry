@@ -6,6 +6,10 @@
  */
 
 import { getSecret } from "@symbiosis-lab/moss-api";
+import { login, serverOf } from "./sign-in";
+
+// moss calls each hook by name on the bundle's global, never through `default`.
+export { login };
 
 export interface Part {
   text: string;
@@ -35,6 +39,10 @@ export interface CopyResult {
     parts?: { id: string; url: string }[];
     /** `copy_account`: the signed-in account, as its server and id. */
     account?: string;
+    /** `copy_account`: the account as the person knows it, `@name@server`. */
+    name?: string;
+    /** `copy_account`: the server refused the token; someone signs in again. */
+    signed_out?: boolean;
     refused?: { cause: Cause; message?: string };
   } | null;
 }
@@ -63,9 +71,9 @@ interface Account {
 }
 
 async function account(job: { config: Record<string, unknown> }): Promise<Account> {
-  const server = String(job.config.server ?? "").replace(/\/+$/, "");
+  const server = serverOf(String(job.config.server ?? ""));
   const token = await getSecret("access_token");
-  if (!server || !token) throw new ApiError(401, "connect Mastodon first: your server's address and an access token");
+  if (!server || !token) throw new ApiError(401, "Sign in to Mastodon first");
   return { server, token };
 }
 
@@ -263,12 +271,15 @@ export async function copy_account(query: { channel: string; config: Record<stri
   try {
     const a = await account(query);
     const me = await call(a, "GET", "/api/v1/accounts/verify_credentials");
-    return { success: true, copy: { account: `${new URL(a.server).host}/${me.id}` } };
+    const host = new URL(a.server).host;
+    return { success: true, copy: { account: `${host}/${me.id}`, name: `@${me.username ?? me.acct}@${host}` } };
   } catch (e) {
+    // A token the server refuses, or none at all, is a definite answer: signed out.
+    if (e instanceof ApiError && e.status === 401) return { success: true, copy: { signed_out: true } };
     return refused(e);
   }
 }
 
-const MastodonPlugin = { publish_copy, find_copy, update_copy, delete_copy, copy_account };
+const MastodonPlugin = { login, publish_copy, find_copy, update_copy, delete_copy, copy_account };
 (globalThis as unknown as { MastodonPlugin: typeof MastodonPlugin }).MastodonPlugin = MastodonPlugin;
 export default MastodonPlugin;

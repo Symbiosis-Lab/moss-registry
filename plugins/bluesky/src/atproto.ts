@@ -1,14 +1,11 @@
 /**
- * The few AT Protocol calls a copy needs: a session from an app password,
- * and creating, reading and deleting `app.bsky.feed.post` records.
+ * The few AT Protocol calls a copy needs: creating, reading and deleting
+ * `app.bsky.feed.post` records on the account's own server.
  */
 
-export interface Session {
-  service: string;
-  did: string;
-  handle: string;
-  accessJwt: string;
-}
+import type { Account } from "./oauth";
+
+export type Session = Account;
 
 export interface StrongRef {
   uri: string;
@@ -26,16 +23,14 @@ export class XrpcError extends Error {
   }
 }
 
-async function xrpc(service: string, method: string, init: { token?: string; body?: unknown; query?: Record<string, string> }): Promise<any> {
+/** A call to the account's server: signed with its tokens when `signed`, a public read otherwise. */
+async function xrpc(session: Session, method: string, init: { signed?: boolean; body?: unknown; query?: Record<string, string> }): Promise<any> {
   const query = init.query ? "?" + Object.entries(init.query).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&") : "";
   const headers: Record<string, string> = {};
-  if (init.token) headers["authorization"] = `Bearer ${init.token}`;
   if (init.body !== undefined) headers["content-type"] = "application/json";
-  const response = await fetch(`${service.replace(/\/+$/, "")}/xrpc/${method}${query}`, {
-    method: init.body !== undefined ? "POST" : "GET",
-    headers,
-    body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-  });
+  const url = `${session.pds.replace(/\/+$/, "")}/xrpc/${method}${query}`;
+  const request = { method: init.body !== undefined ? "POST" : "GET", headers, body: init.body !== undefined ? JSON.stringify(init.body) : undefined };
+  const response = init.signed ? await session.fetch(url, request) : await fetch(url, request);
   const text = await response.text();
   const data = text ? JSON.parse(text) : {};
   if (!response.ok) {
@@ -44,18 +39,13 @@ async function xrpc(service: string, method: string, init: { token?: string; bod
   return data;
 }
 
-export async function createSession(service: string, identifier: string, password: string): Promise<Session> {
-  const s = await xrpc(service, "com.atproto.server.createSession", { body: { identifier, password } });
-  return { service, did: s.did, handle: s.handle, accessJwt: s.accessJwt };
-}
-
 const POST = "app.bsky.feed.post";
 
 /** Create the record at `rkey`, or return the one already there. */
 export async function putPost(session: Session, rkey: string, record: Record<string, unknown>): Promise<StrongRef> {
   try {
-    const r = await xrpc(session.service, "com.atproto.repo.createRecord", {
-      token: session.accessJwt,
+    const r = await xrpc(session, "com.atproto.repo.createRecord", {
+      signed: true,
       body: { repo: session.did, collection: POST, rkey, record },
     });
     return { uri: r.uri, cid: r.cid };
@@ -69,7 +59,7 @@ export async function putPost(session: Session, rkey: string, record: Record<str
 
 export async function getPost(session: Session, rkey: string): Promise<StrongRef | null> {
   try {
-    const r = await xrpc(session.service, "com.atproto.repo.getRecord", {
+    const r = await xrpc(session, "com.atproto.repo.getRecord", {
       query: { repo: session.did, collection: POST, rkey },
     });
     return { uri: r.uri, cid: r.cid };
@@ -80,8 +70,8 @@ export async function getPost(session: Session, rkey: string): Promise<StrongRef
 }
 
 export async function deletePost(session: Session, rkey: string): Promise<void> {
-  await xrpc(session.service, "com.atproto.repo.deleteRecord", {
-    token: session.accessJwt,
+  await xrpc(session, "com.atproto.repo.deleteRecord", {
+    signed: true,
     body: { repo: session.did, collection: POST, rkey },
   });
 }

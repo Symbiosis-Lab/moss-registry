@@ -1,12 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@symbiosis-lab/moss-api", () => ({ getSecret: vi.fn(async () => "app-pass") }));
+vi.mock("@symbiosis-lab/moss-api", () => ({ getSecret: vi.fn(), setSecret: vi.fn(), startBrowserSignIn: vi.fn() }));
+// The signed-in account; oauth.test.ts covers how it is earned and kept.
+const { account } = vi.hoisted(() => ({ account: vi.fn() }));
+vi.mock("../oauth", async (actual) => ({ ...(await actual<typeof import("../oauth")>()), account }));
+import { SignedOut } from "../oauth";
+const signedIn = () =>
+  account.mockResolvedValue({ pds: "http://pds.test", did: "did:plc:alex", handle: "alex.example.org", fetch: (url: string, init: any) => fetch(url, init) });
 
 import { copy_account, delete_copy, find_copy, linkFacets, publish_copy, type CopyJob } from "../main";
 import { recordKey } from "../atproto";
 
 /** An in-memory data server: one repo, the calls the plugin makes. */
-function fakePds(opts: { password?: string; maxText?: number } = {}) {
+function fakePds(opts: { maxText?: number } = {}) {
+  signedIn();
   const records = new Map<string, any>();
   const calls: string[] = [];
   const reply = (status: number, body: unknown) => ({ ok: status < 400, status, text: async () => JSON.stringify(body) });
@@ -16,9 +23,6 @@ function fakePds(opts: { password?: string; maxText?: number } = {}) {
     calls.push(method);
     const body = init?.body ? JSON.parse(init.body) : {};
     switch (method) {
-      case "com.atproto.server.createSession":
-        if (body.password !== (opts.password ?? "app-pass")) return reply(401, { error: "AuthenticationRequired", message: "Invalid identifier or password" });
-        return reply(200, { did: "did:plc:alex", handle: body.identifier, accessJwt: "jwt" });
       case "com.atproto.repo.createRecord": {
         if (records.has(body.rkey)) return reply(400, { error: "InvalidRequest", message: "Record already exists" });
         if ((body.record.text as string).length > (opts.maxText ?? 300)) return reply(400, { error: "InvalidRecord", message: "Record/text must not be longer than 300 graphemes" });
@@ -48,7 +52,7 @@ function job(over: Partial<CopyJob> = {}): CopyJob {
     post: { url: "https://notes.example.org/notes/a/", source_path: "notes/a.md", title: "", lang: "en", date: "2026-11-06T14:32:00Z" },
     form: "short",
     parts: [{ text: "Autumn's first hotpot https://example.org", links: ["https://example.org"] }],
-    config: { handle: "alex.example.org", service: "http://pds.test" },
+    config: {},
     ...over,
   };
 }
@@ -93,8 +97,9 @@ describe("publish_copy", () => {
     expect(record.embed.external).toEqual({ uri: "https://notes.example.org/a/", title: "Autumn", description: "About the season." });
   });
 
-  it("names the kind of refusal: a wrong password is auth, a text the server will not take is content", async () => {
-    fakePds({ password: "other" });
+  it("names the kind of refusal: no sign-in is auth, a text the server will not take is content", async () => {
+    fakePds();
+    account.mockRejectedValue(new SignedOut("sign in to Bluesky first"));
     expect((await publish_copy(job())).copy?.refused?.cause).toBe("auth");
     fakePds({ maxText: 5 });
     const r = await publish_copy(job());
@@ -104,11 +109,13 @@ describe("publish_copy", () => {
 });
 
 describe("copy_account", () => {
-  it("names the account by its DID, and fails when the sign-in does", async () => {
+  it("names the account by its DID and handle, says signed out without a sign-in, and fails on anything else", async () => {
     fakePds();
-    expect(await copy_account({ channel: "bluesky", config: job().config })).toEqual({ success: true, copy: { account: "did:plc:alex" } });
-    fakePds({ password: "other" });
-    expect((await copy_account({ channel: "bluesky", config: job().config })).success).toBe(false);
+    expect(await copy_account()).toEqual({ success: true, copy: { account: "did:plc:alex", name: "@alex.example.org" } });
+    account.mockRejectedValue(new SignedOut("Bluesky signed moss out"));
+    expect(await copy_account()).toEqual({ success: true, copy: { signed_out: true } });
+    account.mockRejectedValue(new Error("network down"));
+    expect((await copy_account()).success).toBe(false);
   });
 });
 
@@ -190,5 +197,12 @@ describe("record keys and facets", () => {
     const text = "秋天 https://example.org";
     const [facet] = linkFacets(text, ["https://example.org"]) as any[];
     expect(facet.index).toEqual({ byteStart: 7, byteEnd: 7 + "https://example.org".length });
+  });
+});
+
+describe("the bundle global", () => {
+  it("names every hook moss calls", async () => {
+    const plugin: Record<string, unknown> = await import("../main");
+    for (const hook of ["login", "publish_copy", "find_copy", "delete_copy", "copy_account"]) expect(typeof plugin[hook], hook).toBe("function");
   });
 });

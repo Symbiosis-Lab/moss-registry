@@ -47,7 +47,7 @@ function fakeServer(opts: { token?: string; maxText?: number; failAt?: number; s
       const s = statuses.get(id);
       return s ? reply(200, s) : reply(404, { error: "Record not found" });
     }
-    if (u.pathname === "/api/v1/accounts/verify_credentials") return reply(200, { id: "7" });
+    if (u.pathname === "/api/v1/accounts/verify_credentials") return reply(200, { id: "7", username: "alex", acct: "alex" });
     if (u.pathname === "/api/v1/accounts/7/statuses") {
       // Newest first; with min_id, the oldest `limit` statuses after it.
       let mine = [...statuses.values()];
@@ -126,11 +126,18 @@ describe("publish_copy", () => {
 });
 
 describe("copy_account", () => {
-  it("names the account by its server and id, and fails when the token does", async () => {
+  it("names the account by its server and id, and says signed out when the server refuses the token", async () => {
     fakeServer();
-    expect(await copy_account({ channel: "mastodon", config: job().config })).toEqual({ success: true, copy: { account: `${new URL(String(job().config.server)).host}/7` } });
+    const host = new URL(String(job().config.server)).host;
+    expect(await copy_account({ channel: "mastodon", config: job().config })).toEqual({ success: true, copy: { account: `${host}/7`, name: `@alex@${host}` } });
     fakeServer({ token: "other" });
-    expect((await copy_account({ channel: "mastodon", config: job().config })).success).toBe(false);
+    expect(await copy_account({ channel: "mastodon", config: job().config })).toEqual({ success: true, copy: { signed_out: true } });
+  });
+
+  it("does not take a failing server for signed out", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 503, text: async () => "" })));
+    // Thrown, which moss reads as unknown: a server that is down says nothing about the sign-in.
+    await expect(copy_account({ channel: "mastodon", config: job().config })).rejects.toThrow();
   });
 });
 
@@ -274,5 +281,12 @@ describe("plainText", () => {
   it("reads a status's HTML back as the text that was posted", () => {
     expect(plainText('<p>A &amp; B</p><p>see <a href="https://x.org/a/long/path" rel="nofollow">x.org/a/long/…</a><br>end</p>')).toBe("A & B\n\nsee https://x.org/a/long/path\nend");
     expect(plainText('<p><a href="https://s.example/tags/autumn" class="hashtag">#<span>autumn</span></a></p>')).toBe("#autumn");
+  });
+});
+
+describe("the bundle global", () => {
+  it("names every hook moss calls", async () => {
+    const plugin: Record<string, unknown> = await import("../main");
+    for (const hook of ["login", "publish_copy", "find_copy", "update_copy", "delete_copy", "copy_account"]) expect(typeof plugin[hook], hook).toBe("function");
   });
 });

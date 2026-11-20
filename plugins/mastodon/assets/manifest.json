@@ -1,10 +1,10 @@
 {
   "name": "mastodon",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "display_name": "Mastodon",
   "description": "Post a copy of each new post to your Mastodon account, linked back to your site",
   "author": "Symbiosis Lab",
-  "min_moss_version": "0.15.19",
+  "min_moss_version": "0.15.27",
   "preview": true,
   "entry": "main.bundle.js",
   "global_name": "MastodonPlugin",
@@ -12,10 +12,11 @@
   "contributes": {
     "channel": {
       "display_name": "Mastodon",
+      "login": true,
       "setup": {
         "settings": [
-          { "key": "server", "type": "string", "required": true, "label": "Server", "description": "The address of the server your account is on, such as https://mastodon.social." },
-          { "key": "access_token", "type": "secret", "label": "Access token", "description": "Made on your server under Preferences, Development, New application, with the scopes read:statuses and write:statuses." }
+          {"key": "server", "type": "string", "label": "Your server", "default": "mastodon.social", "at_sign_in": true},
+          {"key": "access_token", "type": "secret", "label": "Access token", "hidden": true}
         ]
       },
       "syndication": {

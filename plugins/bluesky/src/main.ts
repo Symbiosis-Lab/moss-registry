@@ -4,8 +4,11 @@
  * `app.bsky.feed.post` records on the author's own account.
  */
 
-import { getSecret } from "@symbiosis-lab/moss-api";
-import { createSession, deletePost, getPost, putPost, recordKey, rkeyOf, XrpcError, type Session, type StrongRef } from "./atproto";
+import { deletePost, getPost, putPost, recordKey, rkeyOf, XrpcError, type Session, type StrongRef } from "./atproto";
+import { account, login, SignedOut } from "./oauth";
+
+// moss calls each hook by name on the bundle's global, never through `default`.
+export { login };
 
 export interface Part {
   text: string;
@@ -35,8 +38,10 @@ export interface CopyResult {
     parts?: { id: string; url: string }[];
     /** `find_copy`: no copy, or only part of a thread, is on the network. */
     absent?: boolean;
-    /** `copy_account`: the signed-in account's DID. */
+    /** `copy_account`: the signed-in account's DID, its handle, or that none is signed in. */
     account?: string;
+    name?: string;
+    signed_out?: boolean;
     refused?: { cause: Cause; message?: string };
   } | null;
 }
@@ -59,12 +64,13 @@ export function linkFacets(text: string, links: string[]): unknown[] {
   return facets;
 }
 
-async function session(job: { config: Record<string, unknown> }): Promise<Session> {
-  const handle = String(job.config.handle ?? "");
-  const service = String(job.config.service || "https://bsky.social");
-  const password = await getSecret("app_password");
-  if (!handle || !password) throw new XrpcError(401, "NoCredentials", "connect Bluesky first: a handle and an app password");
-  return createSession(service, handle, password);
+async function session(): Promise<Session> {
+  try {
+    return await account();
+  } catch (e) {
+    if (e instanceof SignedOut) throw new XrpcError(401, "SignedOut", e.message);
+    throw e;
+  }
 }
 
 function postUrl(s: Session, ref: StrongRef): string {
@@ -93,7 +99,7 @@ async function postedFrom(s: Session, idempotencyKey: string, from: number): Pro
 export async function publish_copy(job: CopyJob): Promise<CopyResult> {
   let s: Session;
   try {
-    s = await session(job);
+    s = await session();
   } catch (e) {
     return refused(e);
   }
@@ -130,7 +136,7 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
 
 export async function find_copy(job: CopyJob): Promise<CopyResult> {
   try {
-    const s = await session(job);
+    const s = await session();
     // Every part on the network, the planned count or not, so a later delete reaches them all.
     const refs = await postedFrom(s, job.idempotency_key, 0);
     // The record keys are the copy's own, so their absence is certain. A thread
@@ -145,7 +151,7 @@ export async function find_copy(job: CopyJob): Promise<CopyResult> {
 
 export async function delete_copy(job: CopyJob): Promise<CopyResult> {
   try {
-    const s = await session(job);
+    const s = await session();
     const previous = job.previous;
     if (!previous) return { success: true };
     for (const part of [...(previous.parts ?? [])].reverse()) await deletePost(s, rkeyOf(part.id));
@@ -156,17 +162,19 @@ export async function delete_copy(job: CopyJob): Promise<CopyResult> {
   }
 }
 
-/** The account moss keeps each copy with: the DID, which a new handle keeps. */
-export async function copy_account(query: { channel: string; config: Record<string, unknown> }): Promise<CopyResult> {
+/** The account moss keeps each copy with: the DID, which a new handle keeps. Reading it asks Bluesky nothing. */
+export async function copy_account(): Promise<CopyResult> {
   try {
-    return { success: true, copy: { account: (await session(query)).did } };
+    const s = await account();
+    return { success: true, copy: { account: s.did, name: `@${s.handle}` } };
   } catch (e) {
-    return refused(e);
+    if (e instanceof SignedOut) return { success: true, copy: { signed_out: true } };
+    return { success: false, message: e instanceof Error ? e.message : String(e) };
   }
 }
 
 // Bluesky cannot edit a post once made, so there is no update_copy: moss
 // reports such a copy as one that cannot be edited.
-const BlueskyPlugin = { publish_copy, find_copy, delete_copy, copy_account };
+const BlueskyPlugin = { login, publish_copy, find_copy, delete_copy, copy_account };
 (globalThis as unknown as { BlueskyPlugin: typeof BlueskyPlugin }).BlueskyPlugin = BlueskyPlugin;
 export default BlueskyPlugin;

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- Signs in through Bluesky's own sign-in page, in your browser: press "Sign in to Bluesky" and approve moss there. No handle or app password to fill in. An account connected with an app password signs in once more.
+- Bluesky's sign-in page names moss, and keeps you signed in for as long as Bluesky keeps its own apps signed in.
+- Names the account it is signed in to as its handle, and says when Bluesky has signed moss out, so moss asks you to sign in again rather than failing at publish.
+- Needs moss 0.15.27 or later.
+
 ## 0.1.2
 
 - An interrupted send whose post is not on Bluesky is sent again once moss looks it up, with moss releases that send a copy again only when the network says outright it is not there.
