@@ -56,7 +56,8 @@ const b64url = (b: Buffer) => b.toString("base64").replace(/\+/g, "-").replace(/
 /** example.social, a Mastodon server; not-mastodon.example answers something else. */
 function fakeServer(opts: { listFails?: boolean } = {}) {
   const calls: { path: string; body: any }[] = [];
-  const apps = new Set<string>();
+  /** Each app by client_id, with the scopes it registered. */
+  const apps = new Map<string, string[]>();
   let registered = 0;
   let challenge = "";
   const reply = (status: number, body: unknown) => ({ ok: status < 400, status, text: async () => JSON.stringify(body), json: async () => body });
@@ -69,11 +70,12 @@ function fakeServer(opts: { listFails?: boolean } = {}) {
     if (u.pathname === "/api/v1/instance") return reply(200, { version: "4.3.0" });
     if (u.pathname === "/api/v1/apps") {
       const id = `cid-${++registered}`;
-      apps.add(id);
+      apps.set(id, String(body.scopes).split(" "));
       return reply(200, { client_id: id, client_secret: `secret-${id}` });
     }
     if (u.pathname === "/oauth/token") {
       if (!apps.has(body.client_id) || body.client_secret !== `secret-${body.client_id}`) return reply(401, { error: "invalid_client", error_description: "Client authentication failed" });
+      if (!String(body.scope ?? "").split(" ").every((s) => apps.get(body.client_id)!.includes(s))) return reply(400, { error: "invalid_scope" });
       if (body.grant_type === "client_credentials") return reply(200, { access_token: "app-token" });
       const ok = body.code === "the-code" && b64url(createHash("sha256").update(body.code_verifier).digest()) === challenge;
       return ok ? reply(200, { access_token: "tok-1" }) : reply(400, { error: "invalid_grant" });
@@ -187,6 +189,21 @@ describe("login", () => {
     expect((await login()).status).toBe("completed");
     expect(moss.pages[0]).toContain('id="server"');
     expect(moss.pages[0]).not.toContain("data-domain");
+  });
+
+  it("fails, rather than waits, when the picker cannot open", async () => {
+    fakeServer();
+    const { openBrowserWithHtml } = await import("@symbiosis-lab/moss-api");
+    vi.mocked(openBrowserWithHtml).mockRejectedValueOnce(new Error("the panel did not open"));
+    expect(await login()).toEqual({ status: "failed", message: "the panel did not open" });
+  });
+
+  it("fails, rather than waits, when the picker cannot show why a server was refused", async () => {
+    fakeServer();
+    moss.picks = ["guo"];
+    const { emitEvent } = await import("@symbiosis-lab/moss-api");
+    vi.mocked(emitEvent).mockRejectedValueOnce(new Error("the panel is gone"));
+    expect(await login()).toEqual({ status: "failed", message: "the panel is gone" });
   });
 
   it("refuses an answer to a different sign-in", async () => {

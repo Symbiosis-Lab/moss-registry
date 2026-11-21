@@ -128,7 +128,7 @@ async function appOn(server: string): Promise<App> {
   const app = await storedApp(server);
   if (!app) return register(server);
   try {
-    await postJson(`${server}/oauth/token`, { grant_type: "client_credentials", client_id: app.client_id, client_secret: app.client_secret, scope: "read" });
+    await postJson(`${server}/oauth/token`, { grant_type: "client_credentials", client_id: app.client_id, client_secret: app.client_secret, scope: SCOPES });
     return app;
   } catch (e) {
     if (e instanceof Refused && e.error === "invalid_client") return register(server);
@@ -164,20 +164,26 @@ async function suggestions(): Promise<{ domain: string; description: string; use
 
 /** The person's server, asked in a page in the panel; null when they close it. */
 async function pickServer(): Promise<string | null> {
+  let answer!: (server: string | null) => void;
+  let fail!: (e: unknown) => void;
+  const picked = new Promise<string | null>((ok, no) => ((answer = ok), (fail = no)));
   const unlisten: (() => void)[] = [];
   try {
-    return await new Promise<string | null>(async (resolve) => {
-      unlisten.push(await onEvent("browser-closed", () => resolve(null)));
-      unlisten.push(
-        await onEvent<{ typed: string }>(PICKED, async ({ typed }) => {
+    unlisten.push(await onEvent("browser-closed", () => answer(null)));
+    unlisten.push(
+      await onEvent<{ typed: string }>(PICKED, async ({ typed }) => {
+        try {
           const server = serverOf(typed);
           const why = server ? await speaksMastodon(server) : `${typed.trim() || "That"} is not a server address`;
           if (why) await emitEvent(REFUSED, { message: why });
-          else resolve(server);
-        }),
-      );
-      await openBrowserWithHtml(pickerPage(await suggestions()));
-    });
+          else answer(server);
+        } catch (e) {
+          fail(e);
+        }
+      }),
+    );
+    await openBrowserWithHtml(pickerPage(await suggestions()));
+    return await picked;
   } finally {
     for (const stop of unlisten) stop();
   }
