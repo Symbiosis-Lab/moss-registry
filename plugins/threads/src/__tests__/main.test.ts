@@ -76,11 +76,12 @@ it.each(["short", "thread"] as const)("publishes %s without losing shaped text",
 });
 it("publishes a long article as a text attachment under its title", async () => {
   const net = standIn();
-  const article = { title: "On autumn", html: "<h2>One</h2><p>It <em>ends</em> &amp; begins.</p><figure><img src=\"x\"></figure><ul><li>a</li><li>b</li></ul>" };
+  // The same input and output as moss's own plain-text test, so the two strippers count alike.
+  const article = { title: "On autumn", html: "<h2>One</h2><p>It <em>ends</em> &amp; begins.<br>Again.</p><figure><img src=\"x\"></figure><ul><li>a</li><li>b</li></ul>", blocks: [{ html: "<p><a href=\"https://example.org/v.mp4\">https://example.org/v.mp4</a></p>" }] };
   const result = await publish_copy(job({ form: "long", parts: undefined, article }));
   expect(result.success).toBe(true);
   const [create] = net.calls.filter((c) => c.path === "/me/threads");
-  expect(create.body).toEqual({ media_type: "TEXT", text: "On autumn", text_attachment: { plaintext: "One\n\nIt ends & begins.\n\n- a\n\n- b", link_attachment_url: page } });
+  expect(create.body).toEqual({ media_type: "TEXT", text: "On autumn", text_attachment: { plaintext: "One\n\nIt ends & begins.\nAgain.\n\n- a\n\n- b", link_attachment_url: page } });
 });
 it("posts a link post with the original as its link attachment", async () => {
   const net = standIn();

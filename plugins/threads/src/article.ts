@@ -8,8 +8,8 @@ const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"'
 /** The article's words as plain text, paragraphs and list items on their own lines; pictures and markup are dropped. */
 export function articleText(article: CopyJob["article"]): string {
   if (!article) return "";
-  const html = article.blocks ? article.blocks.map((b) => ("html" in b ? b.html : "")).join("") : article.html;
-  return html
+  // moss counts max_article_chars on `html`; `blocks` would add each embed's link.
+  return article.html
     .replace(/<(script|style|figure)\b[\s\S]*?<\/\1>/gi, "")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<li\b[^>]*>/gi, "- ")
