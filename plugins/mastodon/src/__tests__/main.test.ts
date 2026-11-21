@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@symbiosis-lab/moss-api", () => ({ getSecret: vi.fn(async () => "token") }));
+const secrets = vi.hoisted(() => new Map<string, string>());
+vi.mock("@symbiosis-lab/moss-api", () => ({ getSecret: vi.fn(async (k: string) => secrets.get(k) ?? null) }));
 
 import { copy_account, delete_copy, find_copy, plainText, publish_copy, update_copy, type CopyJob } from "../main";
 
@@ -85,7 +86,11 @@ function job(over: Partial<CopyJob> = {}): CopyJob {
 
 const thread = [{ text: "One.", links: [] }, { text: "Two.", links: [] }, { text: "Three.", links: [] }];
 
-beforeEach(() => vi.unstubAllGlobals());
+beforeEach(() => {
+  vi.unstubAllGlobals();
+  secrets.clear();
+  secrets.set("session", JSON.stringify({ server: "https://example.social", token: "token" }));
+});
 
 describe("publish_copy", () => {
   it("posts the text publicly, in the post's language, with the job's key, and returns the copy's address", async () => {
@@ -132,6 +137,15 @@ describe("copy_account", () => {
     expect(await copy_account({ channel: "mastodon", config: job().config })).toEqual({ success: true, copy: { account: `${host}/7`, name: `@alex@${host}` } });
     fakeServer({ token: "other" });
     expect(await copy_account({ channel: "mastodon", config: job().config })).toEqual({ success: true, copy: { signed_out: true } });
+  });
+
+  it("reads a folder updated from a pasted token as signed out, and posts nothing until someone signs in", async () => {
+    const server = fakeServer();
+    secrets.clear();
+    secrets.set("access_token", "token");
+    expect(await copy_account({ channel: "mastodon", config: { server: "https://example.social/" } })).toEqual({ success: true, copy: { signed_out: true } });
+    await publish_copy(job()).catch(() => undefined);
+    expect(server.calls).toEqual([]);
   });
 
   it("does not take a failing server for signed out", async () => {

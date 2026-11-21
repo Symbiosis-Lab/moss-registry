@@ -15,16 +15,14 @@
       "login": true,
       "setup": {
         "settings": [
-          {"key": "server", "type": "string", "label": "Your server", "default": "mastodon.social", "at_sign_in": true},
-          {"key": "access_token", "type": "secret", "label": "Access token", "hidden": true}
+          {"key": "session", "type": "secret", "label": "Session", "hidden": true}
         ]
       },
       "syndication": {
         "forms": ["short", "thread", "teaser"],
         "max_chars": 500,
         "counting": "graphemes",
-        "link_chars": 23,
-        "host_setting": "server"
+        "link_chars": 23
       }
     }
   }

@@ -3,7 +3,7 @@
 ## 0.2.0
 
 - A page too long for one post and its thread is posted as its title, its own description and its link; a description that does not fit whole is left out, and moss never quotes the page in its place. Needs moss 0.15.29 or later.
-- Signs in through your server's own sign-in page, in your browser: press "Sign in to Mastodon", say which server, and approve moss there. No address or access token to fill in. A token pasted under an earlier version keeps working.
+- Signs in with one button: choose your server, or find one to join, then sign in or create an account on the server's own page, in your browser. No address or access token to fill in. A token pasted under an earlier version no longer works: sign in once. Needs moss 0.15.29 or later.
 - Says when the server has refused the sign-in, so moss asks you to sign in again rather than failing at publish.
 
 ## 0.1.2
