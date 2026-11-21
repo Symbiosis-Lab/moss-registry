@@ -6,6 +6,8 @@ const panel = { pages: [] as string[], on: {} as Record<string, () => void>, ope
 const x = {
   jar: (): Cookie[] | null => [],
   settings: { status: 200, body: { screen_name: "alex" } as unknown },
+  /** X's answer to the settings read, by the headers sent; `settings` when unset. */
+  answer: undefined as undefined | ((headers: Record<string, string>) => { status: number; body: unknown }),
   asked: [] as { url: string; headers: Record<string, string> }[],
   files: {} as Record<string, string>,
   tasks: [] as string[],
@@ -34,7 +36,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   getPluginCookie: vi.fn(async () => x.jar()),
   httpGet: vi.fn(async (url: string, opts: { headers: Record<string, string> }) => {
     x.asked.push({ url, headers: opts.headers });
-    const { status, body } = x.settings;
+    const { status, body } = x.answer?.(opts.headers) ?? x.settings;
     return { status, ok: status < 300, text: () => JSON.stringify(body) };
   }),
   pluginFileExists: vi.fn(async (path: string) => path in x.files),
@@ -74,7 +76,7 @@ const composer = (text: string) => `https://x.com/intent/post?text=${encodeURICo
 
 beforeEach(() => {
   Object.assign(panel, { pages: [], on: {}, opened: [], closes: 0, closed: Promise.resolve({ type: "user" }), app: true, waits: [] });
-  Object.assign(x, { jar: () => [], settings: { status: 200, body: { screen_name: "alex" } }, asked: [], files: {}, tasks: [] });
+  Object.assign(x, { jar: () => [], settings: { status: 200, body: { screen_name: "alex" } }, answer: undefined, asked: [], files: {}, tasks: [] });
 });
 
 afterEach(() => {
@@ -224,16 +226,46 @@ describe("login", () => {
     const r = await signIn(async (tick) => {
       x.jar = () => signedIn();
       await tick();
+      await tick();
+      await tick();
     });
     expect(r.success).toBe(true);
     expect(config()).toEqual({ boundUserName: "42", boundUserId: "42" });
     expect(panel.closes).toBe(1);
   });
 
+  it("waits for X's CSRF token before reading the name", async () => {
+    x.answer = (h) => (h["x-csrf-token"] === "csrf1" ? { status: 200, body: { screen_name: "alex" } } : { status: 403, body: { errors: [{ code: 353 }] } });
+    const r = await signIn(async (tick) => {
+      x.jar = () => signedIn().filter((c) => c.name !== "ct0");
+      for (let i = 0; i < 4; i++) await tick();
+      x.jar = () => signedIn();
+      await tick();
+    });
+    expect(r).toEqual({ success: true, message: "Signed in to X as @alex" });
+    expect(config()).toEqual({ boundUserName: "alex", boundUserId: "42" });
+  });
+
+  it("reads the name again with the CSRF token x.com set after sign-in", async () => {
+    x.answer = (h) => (h["x-csrf-token"] === "fresh" ? { status: 200, body: { screen_name: "alex" } } : { status: 403, body: { errors: [{ code: 353 }] } });
+    const stale = () => signedIn().map((c) => (c.name === "ct0" ? { ...c, value: "stale" } : c));
+    const r = await signIn(async (tick) => {
+      x.jar = stale;
+      await tick();
+      x.jar = () => signedIn().map((c) => (c.name === "ct0" ? { ...c, value: "fresh" } : c));
+      await tick();
+    });
+    expect(r).toEqual({ success: true, message: "Signed in to X as @alex" });
+    expect(config()).toEqual({ boundUserName: "alex", boundUserId: "42" });
+  });
+
   it("records the account id, without asking for a sign-in again, when X refuses only the name read", async () => {
     x.jar = () => signedIn();
     x.settings = { status: 403, body: {} };
-    const r = await login({});
+    vi.useFakeTimers();
+    const done = login({});
+    await vi.runAllTimersAsync();
+    const r = await done;
     expect(panel.opened).toEqual([]);
     expect(r.success).toBe(true);
     expect(config()).toEqual({ boundUserName: "42", boundUserId: "42" });

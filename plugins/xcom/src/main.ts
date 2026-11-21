@@ -103,6 +103,16 @@ function session(cookies: Cookie[]): Session | null {
   return { key: authToken, authToken, csrf: get("ct0"), id };
 }
 
+class NameRefused extends Error {
+  constructor(readonly status: number) {
+    super(`X answered ${status}`);
+  }
+}
+
+/** Between reads of the name: x.com's own script replaces `ct0` just after sign-in, and X answers a stale one with 403. */
+const NAME_RETRY_MS = 1500;
+const NAME_READS = 3;
+
 /** The account's screen name, from the same call x.com makes for its own settings page. */
 async function screenName(s: Session): Promise<string> {
   const headers: Record<string, string> = {
@@ -115,7 +125,7 @@ async function screenName(s: Session): Promise<string> {
   const r = await httpGet(SETTINGS, { headers });
   // 401: X has ended the session. A 403 can also be a refused token on a live one.
   if (r.status === 401) throw new SessionEnded("X answered 401");
-  if (!r.ok) throw new Error(`X answered ${r.status}`);
+  if (!r.ok) throw new NameRefused(r.status);
   const name = JSON.parse(r.text())?.screen_name;
   if (typeof name !== "string" || !name) throw new Error("X's settings carry no screen name");
   return name;
@@ -123,16 +133,25 @@ async function screenName(s: Session): Promise<string> {
 
 /** The name the settings row shows; the account id when X will not say it. A refused session the panel already held is thrown. */
 async function nameOf(s: Session, kept: boolean): Promise<string> {
-  try {
-    return await screenName(s);
-  } catch (e) {
-    if (kept && e instanceof SessionEnded) throw e;
-    console.warn(`X: signed in, but the screen name could not be read (${e instanceof Error ? e.message : e}); showing the account id`);
-    return s.id!;
+  for (let read = 1; ; read++) {
+    try {
+      return await screenName(s);
+    } catch (e) {
+      if (kept && e instanceof SessionEnded) throw e;
+      if (e instanceof NameRefused && e.status === 403 && read < NAME_READS) {
+        await new Promise((r) => setTimeout(r, NAME_RETRY_MS));
+        const now = session((await getPluginCookie()) ?? []);
+        if (now?.key === s.key) s = now;
+        continue;
+      }
+      console.warn(`X: signed in, but the screen name could not be read (${e instanceof Error ? e.message : e}); showing the account id`);
+      return s.id!;
+    }
   }
 }
 
-const SITE = { name: "X", url: LOGIN, session, ready: (s: Session) => !!s.id };
+/** Signed in once X has named the account (`twid`) and set the CSRF token its API requires (`ct0`). */
+const SITE = { name: "X", url: LOGIN, session, ready: (s: Session) => !!s.id && !!s.csrf };
 const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
 
 /** Signs in in the panel; answers whether X's session is there afterwards. */

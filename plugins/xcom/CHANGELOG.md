@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+- After you sign in, Settings shows your @handle rather than your account number. If you see a number, sign out and sign in again.
+
 ## 0.4.0
 
 - With Articles off, a page too long for a post and its thread is posted as its title, its own description and its link; a description that does not fit whole is left out, and moss never quotes the page in its place. Needs moss 0.15.29 or later.
