@@ -78,6 +78,8 @@ export interface MattersPinnedWork {
 }
 
 export interface MattersUserProfile {
+  /** Matters' global ID for the account; it outlives a renamed handle. */
+  id?: string;
   userName: string;
   displayName: string;
   description?: string;
@@ -441,8 +443,9 @@ export interface MattersDraftWithArticle extends MattersDraft {
     id: string;
     shortHash: string;
     slug: string;
+    state?: string;
   };
-  publishState: "unpublished" | "pending" | "published";
+  publishState: "unpublished" | "pending" | "published" | "error";
 }
 
 export interface PutDraftInput {
@@ -451,8 +454,14 @@ export interface PutDraftInput {
   content?: string;
   summary?: string;
   tags?: string[];
-  cover?: string;
+  /** Omit to retain the cover; null removes it. */
+  cover?: string | null;
   collections?: string[];
+}
+
+export interface EditArticleInput extends Omit<PutDraftInput, "id"> {
+  id: string;
+  state?: "archived";
 }
 
 export interface PutDraftResponse {
