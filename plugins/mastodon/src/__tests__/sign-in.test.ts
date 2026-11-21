@@ -10,11 +10,14 @@ const moss = vi.hoisted(() => ({
   opened: [] as string[],
   handlers: new Map<string, (payload: any) => void>(),
   answer: (_url: URL): Record<string, string> | Error => ({}),
+  /** The hidden secrets the manifest declares: the only keys moss lets this plugin keep. */
+  declared: new Set<string>(),
 }));
 
-/** The key names moss refuses: a path separator, NUL, `..`, a Windows device name, over 128 bytes. */
+/** The key names moss refuses (a path separator, NUL, `..`, a Windows device name, over 128 bytes), and any key the manifest does not declare as a hidden secret. */
 function keyName(k: string): true {
   if (!k || /[/\\\0]/.test(k) || k.includes("..") || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(k) || k.length > 128) throw new Error(`secrets: InvalidName (${k})`);
+  if (!moss.declared.has(k)) throw new Error(`'set_plugin_secret' refused: plugin 'mastodon' does not declare '${k}' as a hidden \`secret\` setting`);
   return true;
 }
 
@@ -55,7 +58,8 @@ vi.mock("@symbiosis-lab/moss-api", () => {
 });
 
 import { copy_account } from "../main";
-import { appKey, login, logout, serverOf } from "../sign-in";
+import { login, logout, serverOf, SESSION } from "../sign-in";
+import manifest from "../../assets/manifest.json";
 
 const b64url = (b: Buffer) => b.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
@@ -98,6 +102,7 @@ function fakeServer(opts: { listFails?: boolean } = {}) {
 }
 
 beforeEach(() => {
+  moss.declared = new Set(manifest.contributes.channel.setup.settings.filter((s) => s.type === "secret" && s.hidden).map((s) => s.key));
   moss.secrets.clear();
   moss.pages.length = 0;
   moss.refusals.length = 0;
@@ -120,13 +125,6 @@ describe("serverOf", () => {
   });
 });
 
-describe("appKey", () => {
-  it("keys a server by its host as the URL standard writes it, a name moss can keep", () => {
-    expect(appKey("https://Example.Social:8443")).toBe("app-example.social_8443");
-    expect(appKey("https://bücher.social")).toBe("app-xn--bcher-kva.social");
-  });
-});
-
 describe("login", () => {
   it("asks the server in the panel, signs in on its own page with PKCE, and names the account as copy_account does", async () => {
     const server = fakeServer();
@@ -135,30 +133,21 @@ describe("login", () => {
     expect(result).toEqual({ status: "completed", account: { id: "example.social/7", name: "@guo@example.social", host: "example.social" } });
 
     const app = server.calls.find((c) => c.path === "example.social/api/v1/apps")!;
-    expect(app.body).toMatchObject({ client_name: "moss", redirect_uris: "http://127.0.0.1/callback" });
+    expect(app.body).toMatchObject({ client_name: "moss", redirect_uris: "http://127.0.0.1:5123/callback" });
     const opened = new URL(moss.opened[0]);
     expect(opened.origin + opened.pathname).toBe("https://example.social/oauth/authorize");
     expect(Object.fromEntries(opened.searchParams)).toMatchObject({ client_id: "cid-1", redirect_uri: "http://127.0.0.1:5123/callback", code_challenge_method: "S256" });
-    expect(JSON.parse(moss.secrets.get("session")!)).toEqual({ server: "https://example.social", token: "tok-1" });
+    expect(JSON.parse(moss.secrets.get(SESSION)!)).toEqual({ server: "https://example.social", token: "tok-1", app: { client_id: "cid-1", client_secret: "secret-cid-1" } });
+    expect([...moss.secrets.keys()]).toEqual([SESSION]);
     expect(moss.pages[0]).toContain('data-domain="example.social"');
 
     expect((await copy_account({ channel: "mastodon", config: {} })).copy?.account).toBe("example.social/7");
   });
 
-  it("registers on a server once and reuses the app at every later sign-in", async () => {
+  it("registers with the exact address moss listens on, at each sign-in", async () => {
     const server = fakeServer();
     moss.picks = ["example.social"];
     await login();
-    moss.picks = ["example.social"];
-    expect((await login()).status).toBe("completed");
-    expect(server.registrations()).toBe(1);
-  });
-
-  it("registers again, once, when the server has forgotten the stored app", async () => {
-    const server = fakeServer();
-    moss.picks = ["example.social"];
-    await login();
-    server.apps.clear();
     moss.picks = ["example.social"];
     expect((await login()).status).toBe("completed");
     expect(server.registrations()).toBe(2);
@@ -229,12 +218,11 @@ describe("login", () => {
 });
 
 describe("logout", () => {
-  it("revokes the token on its server and keeps the app for the next sign-in", async () => {
+  it("revokes the token with the app it was issued to", async () => {
     const server = fakeServer();
     moss.picks = ["example.social"];
     await login();
     expect(await logout()).toEqual({ success: true });
     expect(server.calls.at(-1)).toEqual({ path: "example.social/oauth/revoke", body: { client_id: "cid-1", client_secret: "secret-cid-1", token: "tok-1" } });
-    expect(moss.secrets.has("app-example.social")).toBe(true);
   });
 });

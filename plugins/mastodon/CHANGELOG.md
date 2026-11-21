@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Signing in finishes: 0.2.0 stopped after you chose your server, with an error about a setting moss would not keep.
+
 ## 0.2.0
 
 - A page too long for one post and its thread is posted as its title, its own description and its link; a description that does not fit whole is left out, and moss never quotes the page in its place. Needs moss 0.15.29 or later.

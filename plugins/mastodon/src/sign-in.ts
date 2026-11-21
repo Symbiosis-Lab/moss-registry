@@ -1,6 +1,6 @@
 /**
  * Signing in to Mastodon the way Mastodon apps do. The person names their
- * server in a page moss shows, moss registers itself on that server once,
+ * server in a page moss shows, moss registers itself on that server,
  * and the server's own sign-in page opens in their browser, where they sign
  * in or create an account, and hands back a code (OAuth 2 with PKCE).
  */
@@ -50,6 +50,8 @@ export function accountOf(server: string, me: { id: string; username?: string; a
 export interface Session {
   server: string;
   token: string;
+  /** The app the token was issued to, which revoking it needs. Absent in a session from before 0.2.1. */
+  app?: App;
 }
 
 /** What this computer is signed in with, or null. A token pasted under 0.1.x is not read: the person signs in again. */
@@ -58,7 +60,7 @@ export async function session(): Promise<Session | null> {
   if (!raw) return null;
   try {
     const s = JSON.parse(raw);
-    return typeof s?.server === "string" && typeof s?.token === "string" && serverOf(s.server) ? { server: serverOf(s.server)!, token: s.token } : null;
+    return typeof s?.server === "string" && typeof s?.token === "string" && serverOf(s.server) ? { server: serverOf(s.server)!, token: s.token, app: s.app?.client_id && s.app?.client_secret ? { client_id: s.app.client_id, client_secret: s.app.client_secret } : undefined } : null;
   } catch {
     return null;
   }
@@ -96,48 +98,19 @@ async function postJson(url: string, body: Record<string, string>): Promise<any>
   return data;
 }
 
-/** A loopback redirect without its port: Mastodon's Doorkeeper lets the port vary on loopback (RFC 8252 §7.3), so one app serves every sign-in. */
-export const REDIRECT = "http://127.0.0.1/callback";
-
 interface App {
   client_id: string;
   client_secret: string;
 }
 
-/** moss keeps a secret as a file named by its key, so the key holds no `/` and, for Windows, no `:`. */
-export const appKey = (server: string) => `app-${hostOf(server).replace(/:/g, "_")}`;
-
-async function storedApp(server: string): Promise<App | null> {
-  try {
-    const app = JSON.parse((await getSecret(appKey(server))) ?? "null");
-    return app?.client_id && app?.client_secret ? app : null;
-  } catch {
-    return null;
-  }
-}
-
-async function register(server: string): Promise<App> {
-  const app = await postJson(`${server}/api/v1/apps`, { client_name: "moss", redirect_uris: REDIRECT, scopes: SCOPES, website: "https://mosspub.com" });
-  await setSecret(appKey(server), JSON.stringify({ client_id: app.client_id, client_secret: app.client_secret }));
-  return app;
-}
-
 /**
- * This computer's app on `server`: registered the first time, then reused,
- * kept outside the folder and through a sign-out. A server that forgot it
- * would refuse it on its own sign-in page, out of moss's sight, so it is
- * checked first and registered again once if refused.
+ * moss's app on `server`, registered for this one sign-in with the exact
+ * loopback address moss listens on. Its credentials live in the session
+ * beside the token: moss lets a channel keep only the secrets its manifest
+ * declares, and an app per server can't be declared.
  */
-async function appOn(server: string): Promise<App> {
-  const app = await storedApp(server);
-  if (!app) return register(server);
-  try {
-    await postJson(`${server}/oauth/token`, { grant_type: "client_credentials", client_id: app.client_id, client_secret: app.client_secret, scope: SCOPES });
-    return app;
-  } catch (e) {
-    if (e instanceof Refused && e.error === "invalid_client") return register(server);
-    throw e;
-  }
+async function register(server: string, redirectUri: string): Promise<App> {
+  return postJson(`${server}/api/v1/apps`, { client_name: "moss", redirect_uris: redirectUri, scopes: SCOPES, website: "https://mosspub.com" });
 }
 
 /** Whether `server` answers as a Mastodon server; the reason in words if not. */
@@ -202,8 +175,8 @@ export async function login(): Promise<LoginResult> {
     const server = await pickServer();
     if (!server) return { status: "cancelled" };
     const host = hostOf(server);
-    const app = await appOn(server);
     const signIn = await startBrowserSignIn();
+    const app = await register(server, signIn.redirectUri);
     const verifier = random();
     const state = random();
     const authorize = new URL(`${server}/oauth/authorize`);
@@ -224,7 +197,7 @@ export async function login(): Promise<LoginResult> {
       scope: SCOPES,
     });
     const me = await fetch(`${server}/api/v1/accounts/verify_credentials`, { headers: { authorization: `Bearer ${token.access_token}` } }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${host} did not say who signed in`))));
-    await setSecret(SESSION, JSON.stringify({ server, token: token.access_token }));
+    await setSecret(SESSION, JSON.stringify({ server, token: token.access_token, app: { client_id: app.client_id, client_secret: app.client_secret } }));
     return { status: "completed", account: accountOf(server, me) };
   } catch (e) {
     if (cancelled(e)) return { status: "cancelled" };
@@ -235,7 +208,7 @@ export async function login(): Promise<LoginResult> {
 /** Revoke the token on its server; moss then removes the session and the folder's account. */
 export async function logout(): Promise<{ success: boolean; message?: string }> {
   const s = await session();
-  const app = s && (await storedApp(s.server));
+  const app = s?.app;
   if (!s || !app) return { success: true };
   const r = await fetch(`${s.server}/oauth/revoke`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_id: app.client_id, client_secret: app.client_secret, token: s.token }) });
   return r.ok ? { success: true } : { success: false, message: `${hostOf(s.server)} did not revoke the sign-in (${r.status})` };
