@@ -44,7 +44,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
 }));
 
 import { getPluginCookie, getSecret } from "@symbiosis-lab/moss-api";
-import { copy_account, delete_copy, littleText, login, publish_copy, update_copy, type CopyJob } from "../main";
+import LinkedinPlugin, { copy_account, delete_copy, littleText, login, publish_copy, update_copy, type CopyJob } from "../main";
 
 const SIGN_IN = "https://www.linkedin.com/login";
 const ME = "https://www.linkedin.com/voyager/api/me";
@@ -446,5 +446,13 @@ describe("copy_account", () => {
   it("fails when the session cannot be read, even with an access token", async () => {
     vi.mocked(getPluginCookie).mockRejectedValueOnce(new Error("no panel"));
     expect(await copy_account(query())).toEqual({ success: false, message: "LinkedIn's session could not be read: no panel" });
+  });
+});
+
+describe("logout", () => {
+  it("signs out through the plugin's global, as moss calls it, and leaves the settings alone", async () => {
+    site.files = { "config.json": JSON.stringify({ boundUserId: "7", boundUserName: "ada" }) };
+    expect(await LinkedinPlugin.logout()).toEqual({ success: true });
+    expect(JSON.parse(site.files["config.json"])).toEqual({ boundUserId: "7", boundUserName: "ada" });
   });
 });

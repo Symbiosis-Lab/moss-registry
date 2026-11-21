@@ -8,7 +8,7 @@
 
 import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, getSecret, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { ifPanel, listedByAddress, openAndWait, refusedContent, writeArticle, type Article } from "../../article-handoff";
-import { panelAccount, panelSignIn, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
+import { panelAccount, panelSignIn, panelSignOut, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface Part {
   text: string;
@@ -282,6 +282,9 @@ export const copy_account = (query: { channel: string; config: Record<string, un
   panelAccount(api, SITE, query.config, async () => !!(await getSecret("access_token").catch(() => null)));
 
 // No find_copy: see `stated` above.
-const LinkedinPlugin = { publish_copy, update_copy, delete_copy, copy_account, login };
+/** Nothing of its own to forget: moss clears the session, the secrets and the binding. */
+export const logout = () => panelSignOut(api, []);
+
+const LinkedinPlugin = { publish_copy, update_copy, delete_copy, copy_account, login, logout };
 (globalThis as unknown as { LinkedinPlugin: typeof LinkedinPlugin }).LinkedinPlugin = LinkedinPlugin;
 export default LinkedinPlugin;

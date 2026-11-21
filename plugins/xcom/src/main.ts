@@ -6,7 +6,7 @@
 
 import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { handoffResult, ifPanel, openAndWait, refusedContent, writeArticle, type Article } from "../../article-handoff";
-import { panelAccount, panelSignIn, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
+import { panelAccount, panelSignIn, panelSignOut, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface Part {
   text: string;
@@ -171,6 +171,9 @@ export async function login(context: { trigger?: TriggerContext } = {}): Promise
 
 export const copy_account = (query: { channel: string; config: Record<string, unknown> }): Promise<AccountAnswer> => panelAccount(api, SITE, query.config);
 
-const XcomPlugin = { publish_copy, find_copy, copy_account, login };
+/** Nothing of its own to forget: moss clears the session, the secrets and the binding. */
+export const logout = () => panelSignOut(api, []);
+
+const XcomPlugin = { publish_copy, find_copy, copy_account, login, logout };
 (globalThis as unknown as { XcomPlugin: typeof XcomPlugin }).XcomPlugin = XcomPlugin;
 export default XcomPlugin;

@@ -47,7 +47,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   writePluginFile: vi.fn(async (path: string, content: string) => { x.files[path] = content; }),
 }));
 
-import { copy_account, find_copy, login, publish_copy, type CopyJob } from "../main";
+import XcomPlugin, { copy_account, find_copy, login, publish_copy, type CopyJob } from "../main";
 
 const LOGIN = "https://x.com/i/flow/login";
 const signedIn = (token = "tok"): Cookie[] => [
@@ -369,5 +369,13 @@ describe("copy_account", () => {
     x.jar = () => signedIn();
     expect(await copy_account(query({ boundUserName: "ada", boundUserId: "7" }))).toEqual({ success: true, copy: { account: "42" } });
     expect(x.asked).toEqual([]);
+  });
+});
+
+describe("logout", () => {
+  it("signs out through the plugin's global, as moss calls it, and leaves the settings alone", async () => {
+    x.files = { "config.json": JSON.stringify({ boundUserId: "7", boundUserName: "ada" }) };
+    expect(await XcomPlugin.logout()).toEqual({ success: true });
+    expect(JSON.parse(x.files["config.json"])).toEqual({ boundUserId: "7", boundUserName: "ada" });
   });
 });
