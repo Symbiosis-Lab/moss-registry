@@ -8,7 +8,7 @@
 
 import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, httpPost, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { handoffResult, writeArticle, type Article } from "../../article-handoff";
-import { panelAccount, panelSignIn, SessionEnded, SignInRefused, type AccountAnswer, type Cookie } from "../../panel-sign-in";
+import { panelAccount, panelSignIn, panelSignOut, SessionEnded, SignInRefused, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface CopyJob {
   op: "publish" | "update" | "delete" | "find";
@@ -186,6 +186,9 @@ export async function login(context: { trigger?: TriggerContext } = {}): Promise
 
 export const copy_account = (query: { channel: string; config: Record<string, unknown> }): Promise<AccountAnswer> => panelAccount(api, SITE, query.config);
 
-const SubstackPlugin = { publish_copy, find_copy, copy_account, login };
+/** The publication is the signed-in account's; the next account's sign-in finds its own. */
+export const logout = () => panelSignOut(api, ["publication", "substack_address"]);
+
+const SubstackPlugin = { publish_copy, find_copy, copy_account, login, logout };
 (globalThis as unknown as { SubstackPlugin: typeof SubstackPlugin }).SubstackPlugin = SubstackPlugin;
 export default SubstackPlugin;

@@ -82,6 +82,23 @@ const nameIn = (config: Record<string, unknown>): string | undefined => {
   return typeof name === "string" && name && name !== config.boundUserId ? name : undefined;
 };
 
+/**
+ * `logout` for a channel whose sign-in fills settings of its own (`learned`):
+ * forget them, so the next account's sign-in fills them again rather than
+ * posting to the last one's. moss clears the session, the secrets and the binding.
+ */
+export async function panelSignOut(api: ConfigFiles, learned: readonly string[]): Promise<{ success: boolean; message?: string }> {
+  try {
+    const config = await savedConfig(api);
+    if (!learned.some((key) => key in config)) return { success: true };
+    for (const key of learned) delete config[key];
+    await api.writePluginFile("config.json", JSON.stringify(config, null, 2));
+    return { success: true };
+  } catch (e) {
+    return { success: false, message: `config.json could not be cleared: ${e instanceof Error ? e.message : e}` };
+  }
+}
+
 /** The account as the person knows it: `@` and its handle, or the name alone where the sign-in recorded no handle (`boundUserHandle: ""`). */
 const named = (fields: Record<string, unknown>): string => {
   const name = nameIn(fields);

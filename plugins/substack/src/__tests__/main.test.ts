@@ -47,7 +47,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   writePluginFile: vi.fn(async (path: string, content: string) => { site.files[path] = content; }),
 }));
 
-import { copy_account, find_copy, login, makeDraft, publish_copy, type CopyJob } from "../main";
+import SubstackPlugin, { copy_account, find_copy, login, makeDraft, publish_copy, type CopyJob } from "../main";
 
 const SIGN_IN = "https://substack.com/sign-in";
 const PROFILE = "https://substack.com/api/v1/user/profile/self";
@@ -324,5 +324,26 @@ describe("makeDraft", () => {
     site.draft = { status: 401, body: {} };
     expect(await makeDraft(draftJob({ boundUserId: "7" }), "https://rivers.substack.com/publish/post")).toBeNull();
     site.draft = { status: 200, body: { id: 225658577 } };
+  });
+});
+
+describe("logout", () => {
+  /** As moss calls it: through the plugin's global. */
+  const logout = () => SubstackPlugin.logout();
+
+  it("forgets the publication, so the next account's sign-in posts to its own", async () => {
+    site.jar = () => signedIn();
+    await login({});
+    expect(config().publication).toBe(HOME);
+    expect(await logout()).toEqual({ success: true });
+    expect(config()).toEqual({ boundUserName: "ada", boundUserId: "7" });
+    site.profile = { status: 200, body: { id: 8, handle: "bo", name: "Bo", primaryPublication: { subdomain: "lakes", custom_domain: null } } };
+    await login({});
+    expect(config().publication).toBe("https://lakes.substack.com");
+  });
+
+  it("leaves a folder that never signed in alone", async () => {
+    expect(await logout()).toEqual({ success: true });
+    expect(site.files).toEqual({});
   });
 });
