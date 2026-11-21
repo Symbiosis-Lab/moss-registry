@@ -2,6 +2,8 @@ import { account, call, id, ready, Refusal, refusal, remove, type Account } from
 import { articleText, ARTICLE_LIMIT } from "./article";
 import type { CopyJob, CopyResult, Part } from "./types";
 export type { CopyJob, CopyResult } from "./types";
+import { login, logout } from "./sign-in";
+export { login, logout };
 
 interface Post { id: string; permalink: string; text: string; is_reply: boolean; replied_to?: { id: string } | null }
 const fields = "id,text,permalink,is_reply,replied_to";
@@ -121,6 +123,6 @@ export async function copy_account(query: { channel: string; config: Record<stri
   } catch (e) { return refusal(e); }
 }
 
-const ThreadsPlugin = { publish_copy, find_copy, delete_copy, copy_account };
+const ThreadsPlugin = { publish_copy, find_copy, delete_copy, copy_account, login, logout };
 (globalThis as unknown as { ThreadsPlugin: typeof ThreadsPlugin }).ThreadsPlugin = ThreadsPlugin;
 export default ThreadsPlugin;

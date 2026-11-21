@@ -30,7 +30,7 @@
     "directory": "plugins/threads"
   },
   "devDependencies": {
-    "@symbiosis-lab/moss-api": "^0.15.0",
+    "@symbiosis-lab/moss-api": "^0.21.0",
     "@tauri-apps/api": "^2.9.1",
     "@types/node": "^20.0.0",
     "esbuild": "^0.27.0",

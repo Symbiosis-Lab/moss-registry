@@ -2,6 +2,7 @@
 
 ## 0.2.0
 
+- Sign in to Threads with Threads' own page, from the channel's settings: no access token to paste. moss remembers the account and shows which one it is.
 - Posts a long article as a Threads text attachment (up to 10,000 characters, plain text) under its title. A longer article is posted as its title, its own description and its link; a description that does not fit whole is left out, and moss never quotes the page in its place.
 - Needs moss 0.15.29 or later.
 

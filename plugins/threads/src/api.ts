@@ -6,7 +6,7 @@ export class Refusal extends Error {
 }
 
 export interface Account { api: string; token: string }
-const API = "https://graph.threads.net";
+export const API = "https://graph.threads.net";
 
 export async function account(job: Pick<CopyJob, "config">): Promise<Account> {
   const api = String(job.config.api ?? API).replace(/\/+$/, "");
@@ -17,7 +17,7 @@ export async function account(job: Pick<CopyJob, "config">): Promise<Account> {
   let token: string | null;
   try { token = await getSecret("access_token"); }
   catch { throw new Refusal("auth", "Threads access token could not be read"); }
-  if (!token) throw new Refusal("auth", "Connect Threads with an access token first");
+  if (!token) throw new Refusal("auth", "Sign in to Threads first");
   return { api, token };
 }
 
