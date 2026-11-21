@@ -12,9 +12,9 @@ const moss = vi.hoisted(() => ({
   answer: (_url: URL): Record<string, string> | Error => ({}),
 }));
 
-/** moss keeps each secret as a file named by its key: no path separator, and none of Windows' reserved `:`. */
+/** The key names moss refuses: a path separator, NUL, `..`, a Windows device name, over 128 bytes. */
 function keyName(k: string): true {
-  if (!k || /[/\\\0:]/.test(k) || k.includes("..") || k.length > 128) throw new Error(`secrets: InvalidName (${k})`);
+  if (!k || /[/\\\0]/.test(k) || k.includes("..") || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(k) || k.length > 128) throw new Error(`secrets: InvalidName (${k})`);
   return true;
 }
 
