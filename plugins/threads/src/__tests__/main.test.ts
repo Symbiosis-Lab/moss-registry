@@ -89,12 +89,7 @@ it("posts a link post with the original as its link attachment", async () => {
   const [create] = net.calls.filter((c) => c.path === "/me/threads");
   expect(create.body).toEqual({ media_type: "TEXT", text, link_attachment: page });
 });
-it("sends the article text moss counted against the manifest's limit", async () => {
-  const net = standIn();
-  const article = { title: "On autumn", html: "<p>ignored</p>", text: "- a\n\n- b" };
-  await publish_copy(job({ form: "long", parts: undefined, article }));
-  const [create] = net.calls.filter((c) => c.path === "/me/threads");
-  expect(create.body.text_attachment.plaintext).toBe("- a\n\n- b");
+it("states the same article limit moss counts against", () => {
   expect(manifest.contributes.channel.syndication.max_article_chars).toBe(ARTICLE_LIMIT);
 });
 it("refuses an article over 10,000 characters and posts nothing", async () => {

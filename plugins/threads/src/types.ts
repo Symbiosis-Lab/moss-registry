@@ -10,7 +10,7 @@ export interface CopyJob {
   post: { url: string; source_path: string; title: string; lang?: string | null; date?: string | null };
   form?: "short" | "thread" | "long" | "teaser";
   parts?: Part[];
-  article?: { title: string; html: string; text?: string; blocks?: ({ html: string } | { picture: unknown })[] } | null;
+  article?: { title: string; html: string; blocks?: ({ html: string } | { picture: unknown })[] } | null;
   previous?: { id: string; url: string; parts?: { id: string; url: string }[] } | null;
   config: Record<string, unknown>;
 }

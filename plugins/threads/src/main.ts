@@ -27,7 +27,7 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
   try {
     a = await account(job);
     if (job.form === "long") {
-      const plaintext = job.article?.text || articleText(job.article);
+      const plaintext = articleText(job.article);
       if (!plaintext) throw new Refusal("content", "Threads needs an article with a body");
       if (plaintext.length > ARTICLE_LIMIT) throw new Refusal("content", `Threads takes ${ARTICLE_LIMIT.toLocaleString("en")} characters at most; this article has ${plaintext.length.toLocaleString("en")}`);
       attachment = { plaintext, link_attachment_url: job.post.url };
