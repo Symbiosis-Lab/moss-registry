@@ -12,6 +12,12 @@ const moss = vi.hoisted(() => ({
   answer: (_url: URL): Record<string, string> | Error => ({}),
 }));
 
+/** moss keeps each secret as a file named by its key: no path separator, and none of Windows' reserved `:`. */
+function keyName(k: string): true {
+  if (!k || /[/\\\0:]/.test(k) || k.includes("..") || k.length > 128) throw new Error(`secrets: InvalidName (${k})`);
+  return true;
+}
+
 vi.mock("@symbiosis-lab/moss-api", () => {
   const next = () =>
     queueMicrotask(() => {
@@ -20,8 +26,8 @@ vi.mock("@symbiosis-lab/moss-api", () => {
       else moss.handlers.get("mastodon:server")?.({ typed });
     });
   return {
-    getSecret: vi.fn(async (k: string) => moss.secrets.get(k) ?? null),
-    setSecret: vi.fn(async (k: string, v: string) => void (v ? moss.secrets.set(k, v) : moss.secrets.delete(k))),
+    getSecret: vi.fn(async (k: string) => keyName(k) && (moss.secrets.get(k) ?? null)),
+    setSecret: vi.fn(async (k: string, v: string) => keyName(k) && void (v ? moss.secrets.set(k, v) : moss.secrets.delete(k))),
     onEvent: vi.fn(async (name: string, handler: (p: any) => void) => {
       moss.handlers.set(name, handler);
       return () => moss.handlers.delete(name);
@@ -49,7 +55,7 @@ vi.mock("@symbiosis-lab/moss-api", () => {
 });
 
 import { copy_account } from "../main";
-import { login, logout, serverOf } from "../sign-in";
+import { appKey, login, logout, serverOf } from "../sign-in";
 
 const b64url = (b: Buffer) => b.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
@@ -111,6 +117,13 @@ describe("serverOf", () => {
 
   it("refuses what is not a server", () => {
     for (const typed of ["", "guo", "http://mastodon.social", "javascript:alert(1)", "@guo"]) expect(serverOf(typed), typed).toBeNull();
+  });
+});
+
+describe("appKey", () => {
+  it("keys a server by its host as the URL standard writes it, a name moss can keep", () => {
+    expect(appKey("https://Example.Social:8443")).toBe("app-example.social_8443");
+    expect(appKey("https://bücher.social")).toBe("app-xn--bcher-kva.social");
   });
 });
 
@@ -222,6 +235,6 @@ describe("logout", () => {
     await login();
     expect(await logout()).toEqual({ success: true });
     expect(server.calls.at(-1)).toEqual({ path: "example.social/oauth/revoke", body: { client_id: "cid-1", client_secret: "secret-cid-1", token: "tok-1" } });
-    expect(moss.secrets.has("app:https://example.social")).toBe(true);
+    expect(moss.secrets.has("app-example.social")).toBe(true);
   });
 });

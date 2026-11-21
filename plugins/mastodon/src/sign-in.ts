@@ -39,8 +39,11 @@ export function serverOf(typed: string): string | null {
 }
 
 /** The account as moss binds it and as `copy_account` names it: an account id is unique only on its own server. */
+/** A server address's host as the URL standard writes it: lowercase, punycode, port kept. */
+const hostOf = (address: string) => new URL(address).host;
+
 export function accountOf(server: string, me: { id: string; username?: string; acct?: string }) {
-  const host = new URL(server).host;
+  const host = hostOf(server);
   return { id: `${host}/${me.id}`, name: `@${me.username ?? me.acct}@${host}`, host };
 }
 
@@ -89,7 +92,7 @@ async function postJson(url: string, body: Record<string, string>): Promise<any>
   } catch {
     data = null;
   }
-  if (!r.ok) throw new Refused(r.status, data?.error, data?.error_description ?? data?.error ?? `${new URL(url).host} answered ${r.status}`);
+  if (!r.ok) throw new Refused(r.status, data?.error, data?.error_description ?? data?.error ?? `${hostOf(url)} answered ${r.status}`);
   return data;
 }
 
@@ -101,7 +104,8 @@ interface App {
   client_secret: string;
 }
 
-const appKey = (server: string) => `app:${server}`;
+/** moss keeps a secret as a file named by its key, so the key holds no `/` and, for Windows, no `:`. */
+export const appKey = (server: string) => `app-${hostOf(server).replace(/:/g, "_")}`;
 
 async function storedApp(server: string): Promise<App | null> {
   try {
@@ -138,7 +142,7 @@ async function appOn(server: string): Promise<App> {
 
 /** Whether `server` answers as a Mastodon server; the reason in words if not. */
 async function speaksMastodon(server: string): Promise<string | null> {
-  const host = new URL(server).host;
+  const host = hostOf(server);
   try {
     const r = await fetch(`${server}/api/v1/instance`);
     const data = r.ok ? await r.json() : null;
@@ -197,7 +201,7 @@ export async function login(): Promise<LoginResult> {
   try {
     const server = await pickServer();
     if (!server) return { status: "cancelled" };
-    const host = new URL(server).host;
+    const host = hostOf(server);
     const app = await appOn(server);
     const signIn = await startBrowserSignIn();
     const verifier = random();
@@ -234,5 +238,5 @@ export async function logout(): Promise<{ success: boolean; message?: string }> 
   const app = s && (await storedApp(s.server));
   if (!s || !app) return { success: true };
   const r = await fetch(`${s.server}/oauth/revoke`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_id: app.client_id, client_secret: app.client_secret, token: s.token }) });
-  return r.ok ? { success: true } : { success: false, message: `${new URL(s.server).host} did not revoke the sign-in (${r.status})` };
+  return r.ok ? { success: true } : { success: false, message: `${hostOf(s.server)} did not revoke the sign-in (${r.status})` };
 }
