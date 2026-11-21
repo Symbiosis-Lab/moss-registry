@@ -76,7 +76,7 @@ async function bind(api: ConfigFiles, fields: Record<string, string | undefined>
   await api.writePluginFile("config.json", JSON.stringify({ ...(await savedConfig(api)), ...fields }, null, 2));
 }
 
-/** The recorded name, or undefined when none was read: a name equal to the id is how earlier versions stored "unread". */
+/** The recorded name, or undefined when none was read. A name equal to the id only appears in rows stored by earlier versions, which wrote the id for "unread". */
 const nameIn = (config: Record<string, unknown>): string | undefined => {
   const name = config.boundUserName;
   return typeof name === "string" && name && name !== config.boundUserId ? name : undefined;

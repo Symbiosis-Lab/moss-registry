@@ -226,11 +226,12 @@ describe("login", () => {
     expect(site.tasks).toEqual(["Sign in to Substack", "succeeded: Sign-in dismissed"]);
   });
 
-  it("shows the account id when Substack's profile has no handle", async () => {
+  it("stores no name when Substack's profile has no handle", async () => {
     site.jar = () => signedIn();
     site.profile = { status: 200, body: { id: 7, primaryPublication: { subdomain: "rivers" } } };
     expect((await login({})).success).toBe(true);
-    expect(config()).toMatchObject({ boundUserName: "7", boundUserId: "7" });
+    expect(config()).toMatchObject({ boundUserId: "7" });
+    expect(config()).not.toHaveProperty("boundUserName");
   });
 
   it("learns the publication's own domain, and its substack.com address for reading posts", async () => {

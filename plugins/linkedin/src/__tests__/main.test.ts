@@ -348,7 +348,7 @@ describe("login", () => {
     expect(site.tasks).toEqual(["Sign in to LinkedIn", "succeeded: Sign-in dismissed"]);
   });
 
-  it("shows the member's name, with no @, when LinkedIn gives no public profile name, and the id when it gives neither", async () => {
+  it("shows the member's name, with no @, when LinkedIn gives no public profile name, and stores no name when it gives neither", async () => {
     site.jar = () => signedIn();
     expect((await login({})).success).toBe(true);
     site.me = { status: 200, body: { plainId: 123456, miniProfile: { firstName: "Ada", lastName: "Lovelace" } } };
@@ -357,7 +357,7 @@ describe("login", () => {
     expect(await copy_account({ channel: "linkedin", config: config() })).toEqual({ success: true, copy: { account: "123456", name: "Ada Lovelace" } });
     site.me = { status: 200, body: { plainId: 123456, miniProfile: {} } };
     expect((await login({})).success).toBe(true);
-    expect(config()).toEqual({ boundUserName: "123456", boundUserId: "123456", boundUserHandle: "" });
+    expect(config()).toEqual({ boundUserId: "123456", boundUserHandle: "" });
   });
 
   it("fails after one refused request, never asking again, and records nothing", async () => {

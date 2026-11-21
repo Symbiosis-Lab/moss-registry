@@ -229,12 +229,12 @@ const ME = "https://www.linkedin.com/voyager/api/me";
 const cookie = (cookies: Cookie[], name: string) => cookies.find((c) => c.name === name)?.value || null;
 
 /**
- * The member's id and public profile name (else their name, else the id),
+ * The member's id and public profile name (else their name, else no name),
  * in one request with the panel's session. LinkedIn restricts accounts it
  * sees as automated, so a failure is never repeated: a refused li_at keeps the
  * panel open for the new one signing in issues, and any other failure is reported.
  */
-async function me(cookies: Cookie[]): Promise<{ boundUserName: string; boundUserId: string; boundUserHandle: string }> {
+async function me(cookies: Cookie[]): Promise<{ boundUserName?: string; boundUserId: string; boundUserHandle: string }> {
   const session = cookie(cookies, "li_at")!;
   const jsession = cookie(cookies, "JSESSIONID");
   // LinkedIn takes the JSESSIONID value, unquoted, as the CSRF token.
@@ -251,7 +251,8 @@ async function me(cookies: Cookie[]): Promise<{ boundUserName: string; boundUser
   const p = d.miniProfile ?? {};
   const handle = text(p.publicIdentifier);
   // Written empty too, so a later sign-in without a public profile name drops the "@".
-  return { boundUserName: handle || [text(p.firstName), text(p.lastName)].filter(Boolean).join(" ") || String(id), boundUserId: String(id), boundUserHandle: handle };
+  const name = handle || [text(p.firstName), text(p.lastName)].filter(Boolean).join(" ");
+  return { ...(name && { boundUserName: name }), boundUserId: String(id), boundUserHandle: handle };
 }
 
 const SITE = {
