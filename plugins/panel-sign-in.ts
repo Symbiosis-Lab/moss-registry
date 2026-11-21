@@ -5,8 +5,9 @@
  * until the network's session appears or the person closes the panel. The
  * account is read once per new session (a network with `sessionBeforeSignIn`
  * every 10 s) and merged into config.json, where moss's settings row shows
- * `boundUserName`. `copy_account` answers from that record
- * and the cookies alone, with no request to the network.
+ * `boundUserName`, stored only once the network has said it. `copy_account`
+ * answers from that record and the cookies alone, except to read a name the
+ * sign-in could not (see `panelAccount`).
  *
  * Shared by the channel plugins in this repository, so it takes moss-api's
  * calls as an argument, as article-handoff.ts does.
@@ -44,8 +45,10 @@ export interface SignInSite<S extends { key: string }> {
   ready?(session: S): boolean;
   /** The network sets its session cookie before anyone signs in, and signing in need not change it, so a refused one is read again every 10 s. Otherwise it is read once, and the next read waits for a new one. */
   sessionBeforeSignIn?: boolean;
-  /** The read of the account: config.json's fields, `boundUserName` among them; `config` is config.json as it is; `kept` says the session was there before the panel opened. Throws SessionEnded when the network refuses the session. */
-  account(session: S, config: Record<string, unknown>, kept: boolean): Promise<{ boundUserName: string } & Record<string, string>>;
+  /** The read of the account: config.json's fields, `boundUserId` among them and `boundUserName` when the network said it; `config` is config.json as it is; `kept` says the session was there before the panel opened. Throws SessionEnded when the network refuses the session. */
+  account(session: S, config: Record<string, unknown>, kept: boolean): Promise<Record<string, string>>;
+  /** The account's name alone, or null when the network will not say it: `copy_account` reads it later for a sign-in that recorded none. */
+  readName?(session: S): Promise<string | null>;
 }
 
 /** Thrown by `account` for a session the network refuses: not signed in, or no longer. */
@@ -59,28 +62,41 @@ const POLL_MS = 2000;
 const RETRY_MS = 10000;
 
 /** config.json, or nothing before the first sign-in. One that cannot be read fails the sign-in, so its keys are never written over. */
-async function savedConfig(api: SignInApi): Promise<Record<string, unknown>> {
+async function savedConfig(api: ConfigFiles): Promise<Record<string, unknown>> {
   if (!(await api.pluginFileExists("config.json"))) return {};
   const config = JSON.parse(await api.readPluginFile("config.json"));
   if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("config.json holds no settings");
   return config;
 }
 
-/** Merged into config.json as it is now, keeping every other key. */
-async function bind(api: SignInApi, fields: Record<string, string>): Promise<void> {
+type ConfigFiles = Pick<SignInApi, "pluginFileExists" | "readPluginFile" | "writePluginFile">;
+
+/** Merged into config.json as it is now, keeping every other key; a key set to undefined is removed. */
+async function bind(api: ConfigFiles, fields: Record<string, string | undefined>): Promise<void> {
   await api.writePluginFile("config.json", JSON.stringify({ ...(await savedConfig(api)), ...fields }, null, 2));
 }
 
+/** The recorded name, or undefined when none was read: a name equal to the id is how earlier versions stored "unread". */
+const nameIn = (config: Record<string, unknown>): string | undefined => {
+  const name = config.boundUserName;
+  return typeof name === "string" && name && name !== config.boundUserId ? name : undefined;
+};
+
 /** The account as the person knows it: `@` and its handle, or the name alone where the sign-in recorded no handle (`boundUserHandle: ""`). */
-const named = (fields: Record<string, unknown>) => (fields.boundUserHandle === "" ? `${fields.boundUserName}` : `@${fields.boundUserName}`);
+const named = (fields: Record<string, unknown>): string => {
+  const name = nameIn(fields);
+  if (name) return fields.boundUserHandle === "" ? name : `@${name}`;
+  return typeof fields.boundUserHandle === "string" && fields.boundUserHandle ? `@${fields.boundUserHandle}` : String(fields.boundUserId ?? "");
+};
 
 export async function panelSignIn<S extends { key: string }>(api: SignInApi, site: SignInSite<S>, trigger: Trigger = "settings_manual"): Promise<{ success: boolean; message?: string }> {
   const task = await api.startTask(`Sign in to ${site.name}`, { trigger, hasProgress: false, cancellable: false });
   // Awaiting holds off the host's inactivity watchdog for as long as the person takes. moss shows
   // no cancel for it and tells the plugin of none, so closing the panel is the only way out.
   await task.awaiting(`Sign in to ${site.name}`, "");
-  const done = async (fields: { boundUserName: string } & Record<string, string>) => {
-    await bind(api, fields);
+  const done = async (fields: Record<string, string>) => {
+    // A new sign-in whose name went unread must not keep the last account's.
+    await bind(api, { boundUserName: undefined, nameTriedAt: undefined, ...fields });
     const message = `Signed in to ${site.name} as ${named(fields)}`;
     await task.succeeded(message);
     return { success: true, message };
@@ -158,8 +174,8 @@ export interface AccountAnswer {
  * a missing session leaves them untied rather than signed out.
  */
 export async function panelAccount<S extends { key: string; id?: string }>(
-  api: Pick<SignInApi, "getPluginCookie">,
-  site: Pick<SignInSite<S>, "name" | "session">,
+  api: Pick<SignInApi, "getPluginCookie"> & ConfigFiles,
+  site: Pick<SignInSite<S>, "name" | "session" | "readName">,
   config: Record<string, unknown>,
   postsWithoutPanel?: () => Promise<boolean>,
 ): Promise<AccountAnswer> {
@@ -174,9 +190,43 @@ export async function panelAccount<S extends { key: string; id?: string }>(
     if (await postsWithoutPanel?.()) return { success: true, copy: {} };
     return cookies ? { success: true, copy: { signed_out: true } } : { success: false, message: `${site.name}'s session can be read only in the moss app` };
   }
-  const { boundUserId: recorded, boundUserName: name } = config;
+  const recorded = config.boundUserId;
   const id = s.id || (typeof recorded === "string" ? recorded : "");
   if (!id) return { success: true, copy: {} };
   // The recorded name is another account's when the session names one the sign-in did not record.
-  return { success: true, copy: { account: id, ...(id === recorded && typeof name === "string" && name ? { name: named(config) } : {}) } };
+  if (id !== recorded) return { success: true, copy: { account: id } };
+  const name = nameIn(config) ?? (site.readName ? await readLater(api, site.name, () => site.readName!(s)) : undefined);
+  return { success: true, copy: { account: id, name: named({ ...config, boundUserName: name }) } };
+}
+
+/** How long a name the network would not say waits before `copy_account` asks again. */
+export const NAME_RETRY_MS = 10 * 60 * 1000;
+const nameReads = new Map<string, Promise<string | undefined>>();
+
+/**
+ * The name a sign-in could not read, asked once more and kept. One read at a
+ * time per channel, and none within NAME_RETRY_MS of the last: the stamp is
+ * written before the network is asked.
+ */
+function readLater(api: ConfigFiles, channel: string, read: () => Promise<string | null>): Promise<string | undefined> {
+  const running = nameReads.get(channel);
+  if (running) return running;
+  const reading = (async () => {
+    try {
+      const config = await savedConfig(api);
+      const tried = typeof config.nameTriedAt === "string" ? Date.parse(config.nameTriedAt) : NaN;
+      if (Date.now() - tried < NAME_RETRY_MS) return undefined;
+      // Clears a name equal to the id that an earlier version stored.
+      await bind(api, { nameTriedAt: new Date().toISOString(), ...(nameIn(config) ? {} : { boundUserName: undefined }) });
+      const name = await read().catch(() => null);
+      if (name) await bind(api, { boundUserName: name, nameTriedAt: undefined });
+      return name ?? undefined;
+    } catch {
+      return undefined;
+    } finally {
+      nameReads.delete(channel);
+    }
+  })();
+  nameReads.set(channel, reading);
+  return reading;
 }

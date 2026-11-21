@@ -131,8 +131,8 @@ async function screenName(s: Session): Promise<string> {
   return name;
 }
 
-/** The name the settings row shows; the account id when X will not say it. A refused session the panel already held is thrown. */
-async function nameOf(s: Session, kept: boolean): Promise<string> {
+/** The name the settings row shows, or undefined when X will not say it; copy_account asks again later. A refused session the panel already held is thrown. */
+async function nameOf(s: Session, kept: boolean): Promise<string | undefined> {
   for (let read = 1; ; read++) {
     try {
       return await screenName(s);
@@ -144,14 +144,14 @@ async function nameOf(s: Session, kept: boolean): Promise<string> {
         if (now?.key === s.key) s = now;
         continue;
       }
-      console.warn(`X: signed in, but the screen name could not be read (${e instanceof Error ? e.message : e}); showing the account id`);
-      return s.id!;
+      console.warn(`X: signed in, but the screen name could not be read (${e instanceof Error ? e.message : e})`);
+      return undefined;
     }
   }
 }
 
 /** Signed in once X has named the account (`twid`) and set the CSRF token its API requires (`ct0`). */
-const SITE = { name: "X", url: LOGIN, session, ready: (s: Session) => !!s.id && !!s.csrf };
+const SITE = { name: "X", url: LOGIN, session, ready: (s: Session) => !!s.id && !!s.csrf, readName: (s: Session) => screenName(s).catch(() => null) };
 const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
 
 /** Signs in in the panel; answers whether X's session is there afterwards. */
@@ -163,7 +163,10 @@ async function signIn(): Promise<boolean> {
 }
 
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
-  return panelSignIn(api, { ...SITE, account: async (s, _config, kept) => ({ boundUserName: await nameOf(s, kept), boundUserId: s.id! }) }, context.trigger);
+  return panelSignIn(api, { ...SITE, account: async (s, _config, kept) => {
+        const name = await nameOf(s, kept);
+        return { boundUserId: s.id!, ...(name ? { boundUserName: name } : {}) };
+      } }, context.trigger);
 }
 
 export const copy_account = (query: { channel: string; config: Record<string, unknown> }): Promise<AccountAnswer> => panelAccount(api, SITE, query.config);

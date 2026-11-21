@@ -213,15 +213,15 @@ describe("login", () => {
     expect(x.tasks).toEqual(["Sign in to X", "succeeded: Sign-in dismissed"]);
   });
 
-  it("shows the account id when X will not say the name", async () => {
+  it("records no name when X will not say it", async () => {
     x.jar = () => signedIn();
     x.settings = { status: 500, body: {} };
     const r = await login({});
     expect(r.success).toBe(true);
-    expect(config()).toEqual({ boundUserName: "42", boundUserId: "42" });
+    expect(config()).toEqual({ boundUserId: "42" });
   });
 
-  it.each([401, 403])("shows the account id when X answers %i for the name after a sign-in in the panel", async (status) => {
+  it.each([401, 403])("records no name when X answers %i for the name after a sign-in in the panel", async (status) => {
     x.settings = { status, body: {} };
     const r = await signIn(async (tick) => {
       x.jar = () => signedIn();
@@ -230,7 +230,7 @@ describe("login", () => {
       await tick();
     });
     expect(r.success).toBe(true);
-    expect(config()).toEqual({ boundUserName: "42", boundUserId: "42" });
+    expect(config()).toEqual({ boundUserId: "42" });
     expect(panel.closes).toBe(1);
   });
 
@@ -268,7 +268,7 @@ describe("login", () => {
     const r = await done;
     expect(panel.opened).toEqual([]);
     expect(r.success).toBe(true);
-    expect(config()).toEqual({ boundUserName: "42", boundUserId: "42" });
+    expect(config()).toEqual({ boundUserId: "42" });
   });
 
   it("asks for a new sign-in when X refuses the session the panel still holds, and waits for the new one", async () => {
@@ -323,6 +323,46 @@ describe("copy_account", () => {
     const asked = x.asked.length;
     expect(await copy_account(query(config()))).toEqual({ success: true, copy: { account: "42", name: "@alex" } });
     expect(x.asked).toHaveLength(asked);
+  });
+
+  /** A sign-in whose name read failed: config.json holds the id and no name. */
+  async function unnamed() {
+    x.jar = () => signedIn();
+    x.settings = { status: 500, body: {} };
+    expect((await login({})).success).toBe(true);
+    x.settings = { status: 200, body: { screen_name: "alex" } };
+    x.asked = [];
+  }
+
+  it("reads a name the sign-in could not, and keeps it", async () => {
+    await unnamed();
+    expect(await copy_account(query(config()))).toEqual({ success: true, copy: { account: "42", name: "@alex" } });
+    expect(config()).toMatchObject({ boundUserName: "alex", boundUserId: "42" });
+    expect(config().nameTriedAt).toBeUndefined();
+    expect(x.asked).toHaveLength(1);
+  });
+
+  it("asks X for the name at most once in ten minutes", async () => {
+    await unnamed();
+    x.settings = { status: 500, body: {} };
+    expect(await copy_account(query(config()))).toEqual({ success: true, copy: { account: "42", name: "42" } });
+    x.settings = { status: 200, body: { screen_name: "alex" } };
+    expect(await copy_account(query(config()))).toEqual({ success: true, copy: { account: "42", name: "42" } });
+    expect(x.asked).toHaveLength(1);
+  });
+
+  it("makes one read for calls that arrive together", async () => {
+    await unnamed();
+    const answers = await Promise.all([copy_account(query(config())), copy_account(query(config()))]);
+    expect(answers.map((a) => a.copy?.name)).toEqual(["@alex", "@alex"]);
+    expect(x.asked).toHaveLength(1);
+  });
+
+  it("takes a name equal to the id, as earlier versions stored it, as unread", async () => {
+    x.jar = () => signedIn();
+    x.files["config.json"] = JSON.stringify({ boundUserName: "42", boundUserId: "42" });
+    expect(await copy_account(query(config()))).toEqual({ success: true, copy: { account: "42", name: "@alex" } });
+    expect(config()).toMatchObject({ boundUserName: "alex", boundUserId: "42" });
   });
 
   it("answers the account twid names, without the recorded name, once another is signed in in the panel", async () => {
