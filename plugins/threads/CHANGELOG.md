@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Posts a long article as its title, its description and its link, with a link card, instead of the article as a text attachment.
+
 ## 0.2.0
 
 - Sign in to Threads with Threads' own page, from the channel's settings: no access token to paste. moss remembers the account and shows which one it is.

@@ -1,6 +1,6 @@
 # Threads
 
-Posts short copies, reply threads and long articles to your own Threads account, preserving moss's shaped text and links back to your site. This is a preview plugin for moss 0.15.29 or newer. A long article is posted as a text attachment of up to 10,000 characters of plain text under its title; a longer one is posted as its title, the `description` from its front matter and its link, with the description left out when there is none or when it does not fit whole. It does not upload images, or edit copies after publication.
+Posts short copies, reply threads and links to long articles to your own Threads account, preserving moss's shaped text and links back to your site. This is a preview plugin for moss 0.15.29 or newer. A long article is posted as its title, the `description` from its front matter and its link, with a link card; the description is left out when there is none or when it does not fit whole. It does not upload images, or edit copies after publication.
 
 ## Connect your account
 

@@ -8,9 +8,8 @@ export interface CopyJob {
   channel: string;
   idempotency_key: string;
   post: { url: string; source_path: string; title: string; lang?: string | null; date?: string | null };
-  form?: "short" | "thread" | "long" | "teaser";
+  form?: "short" | "thread" | "teaser";
   parts?: Part[];
-  article?: { title: string; html: string } | null;
   previous?: { id: string; url: string; parts?: { id: string; url: string }[] } | null;
   config: Record<string, unknown>;
 }

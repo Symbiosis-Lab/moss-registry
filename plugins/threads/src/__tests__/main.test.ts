@@ -3,7 +3,6 @@ import { getSecret } from "@symbiosis-lab/moss-api";
 vi.mock("@symbiosis-lab/moss-api", () => ({ getSecret: vi.fn(async () => "private-token") }));
 import plugin, { publish_copy, find_copy, delete_copy, copy_account, type CopyJob } from "../main";
 import manifest from "../../assets/manifest.json";
-import { ARTICLE_LIMIT } from "../article";
 
 const page = "https://example.org/note/";
 const parts = ["First & <one>", "Second 👨‍👩‍👧", `Third\n\n${page}`].map((text) => ({ text, links: [page] }));
@@ -60,7 +59,7 @@ beforeEach(() => { vi.clearAllMocks(); vi.mocked(getSecret).mockResolvedValue("p
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it("declares only implemented forms and conservative counting", () => {
-  expect(manifest.contributes.channel.syndication).toEqual({ forms: ["short", "thread", "long", "teaser"], max_chars: 500, max_article_chars: 10000, counting: "utf16" });
+  expect(manifest.contributes.channel.syndication).toEqual({ forms: ["short", "thread", "teaser"], max_chars: 500, counting: "utf16" });
   expect(plugin).not.toHaveProperty("update_copy");
 });
 it.each(["short", "thread"] as const)("publishes %s without losing shaped text", async (form) => {
@@ -74,15 +73,6 @@ it.each(["short", "thread"] as const)("publishes %s without losing shaped text",
   expect(creates[0].body).toEqual({ media_type: "TEXT", text: shaped[0].text });
   expect(result.copy?.parts?.length).toBe(shaped.length - 1);
 });
-it("publishes a long article as a text attachment under its title", async () => {
-  const net = standIn();
-  // The same input and output as moss's own plain-text test, so the two strippers count alike.
-  const article = { title: "On autumn", html: "<h2>One</h2><p>It <em>ends</em> &amp; begins.<br>Again.</p><figure><img src=\"x\"></figure><ul><li>a</li><li>b</li></ul>", blocks: [{ html: "<p><a href=\"https://example.org/v.mp4\">https://example.org/v.mp4</a></p>" }] };
-  const result = await publish_copy(job({ form: "long", parts: undefined, article }));
-  expect(result.success).toBe(true);
-  const [create] = net.calls.filter((c) => c.path === "/me/threads");
-  expect(create.body).toEqual({ media_type: "TEXT", text: "On autumn", text_attachment: { plaintext: "One\n\nIt ends & begins.\nAgain.\n\n- a\n\n- b", link_attachment_url: page } });
-});
 it("posts a link post with the original as its link attachment", async () => {
   const net = standIn();
   const text = `On autumn\n\nAbout the season.\n\n${page}`;
@@ -90,13 +80,10 @@ it("posts a link post with the original as its link attachment", async () => {
   const [create] = net.calls.filter((c) => c.path === "/me/threads");
   expect(create.body).toEqual({ media_type: "TEXT", text, link_attachment: page });
 });
-it("states the same article limit moss counts against", () => {
-  expect(manifest.contributes.channel.syndication.max_article_chars).toBe(ARTICLE_LIMIT);
-});
-it("refuses an article over 10,000 characters and posts nothing", async () => {
+it("refuses a long copy, which moss never sends Threads, and posts nothing", async () => {
   const net = standIn();
-  const article = { title: "Long", html: `<p>${"x".repeat(10001)}</p>` };
-  const result = await publish_copy(job({ form: "long", parts: undefined, article }));
+  const article = { title: "On autumn", html: "<p>It ends.</p>" };
+  const result = await publish_copy(job({ form: "long" as never, parts: undefined, article } as never));
   expect(result.copy?.refused?.cause).toBe("content");
   expect(net.calls.filter((c) => c.method === "POST")).toEqual([]);
 });
