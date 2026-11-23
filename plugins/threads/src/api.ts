@@ -12,13 +12,18 @@ export async function account(job: Pick<CopyJob, "config">): Promise<Account> {
   const api = String(job.config.api ?? API).replace(/\/+$/, "");
   // Compare the whole origin before asking the host for a secret.
   if (api !== API && !/^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(api)) {
-    throw new Refusal("auth", "Threads API must be https://graph.threads.net or an explicit 127.0.0.1 test server");
+    throw new Refusal("unknown", "Threads API must be https://graph.threads.net or an explicit 127.0.0.1 test server");
   }
+  return { api, token: await readToken() };
+}
+
+/** The stored token. Only a missing one is `auth`: a store that cannot be read says nothing about the sign-in. */
+async function readToken(): Promise<string> {
   let token: string | null;
   try { token = await getSecret("access_token"); }
-  catch { throw new Refusal("auth", "Threads access token could not be read"); }
+  catch { throw new Refusal("unknown", "Threads access token could not be read"); }
   if (!token) throw new Refusal("auth", "Sign in to Threads first");
-  return { api, token };
+  return token;
 }
 
 /** Only an explicit refusal makes a publish safe to retry. Never echo provider messages or transport errors containing credentials. */

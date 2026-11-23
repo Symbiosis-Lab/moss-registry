@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- The Threads row in settings names the signed-in account by its @username, and before sign-in shows only the Sign in action, not an error.
+
 ## 0.2.1
 
 - Posts a long article as its title, its description and its link, with a link card, instead of the article as a text attachment.

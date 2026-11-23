@@ -99,12 +99,14 @@ export async function delete_copy(job: CopyJob): Promise<CopyResult> {
   return { success: true };
 }
 
-/** The account moss keeps each copy with. */
+/** The account moss keeps each copy with, by its user id, shown as its @username. */
 export async function copy_account(query: { channel: string; config: Record<string, unknown> }): Promise<CopyResult> {
   try {
-    const a = await account(query);
-    return { success: true, copy: { account: id(await call(a, "GET", "/me?fields=id")) } };
-  } catch (e) { return refusal(e); }
+    const me = await call(await account(query), "GET", "/me?fields=id,username");
+    return { success: true, copy: { account: id(me), ...(typeof me.username === "string" && me.username && { name: `@${me.username}` }) } };
+  } catch (e) {
+    return e instanceof Refusal && e.cause === "auth" ? { success: true, copy: { signed_out: true } } : refusal(e);
+  }
 }
 
 const ThreadsPlugin = { publish_copy, find_copy, delete_copy, copy_account, login, logout };

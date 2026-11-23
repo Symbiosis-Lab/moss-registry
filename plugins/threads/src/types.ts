@@ -23,8 +23,10 @@ export interface CopyResult {
     id?: string;
     url?: string;
     parts?: { id: string; url: string }[];
-    /** `copy_account`: the signed-in account's Threads user id. */
+    /** `copy_account`: the user id; `name` is only shown; `signed_out` when no token is stored. */
     account?: string;
+    name?: string;
+    signed_out?: boolean;
     refused?: { cause: Cause; message?: string };
   } | null;
 }

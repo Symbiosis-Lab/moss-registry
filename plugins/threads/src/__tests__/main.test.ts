@@ -46,7 +46,7 @@ function standIn(o: Options = {}) {
       posts.delete(path.slice(1)); return response(200, { success: true });
     }
     if (path === "/me/threads") return response(200, { data: [...posts.values()] });
-    if (path === "/me") return response(200, { id: "7001" });
+    if (path === "/me") return response(200, { id: "7001", username: "ada" });
     if (containers.has(path.slice(1))) {
       const statuses = o.readiness ?? ["FINISHED"];
       return response(200, { status: statuses[Math.min(polls++, statuses.length - 1)] });
@@ -113,7 +113,7 @@ it("refuses transport loss before any publication", async () => {
 it.each(["https://graph.threads.net.evil.test", "http://graph.threads.net", "https://user:private-token@graph.threads.net", "https://graph.threads.net@evil.test", "ftp://graph.threads.net", "https://graph.threads.net/path", "https://graph.threads.net?token=private-token", "http://127.0.0.1.evil.test", "http://127.0.0.1:9@evil.test", "http://localhost:9", "http://[::1]:9"])("guards origin before reading secrets: %s", async (api) => {
   const net = standIn();
   const result = await publish_copy(job({ config: { api } }));
-  expect(result.copy?.refused?.cause).toBe("auth");
+  expect(result.copy?.refused?.cause).toBe("unknown");
   expect(getSecret).not.toHaveBeenCalled();
   expect(net.calls).toEqual([]);
   expect(JSON.stringify(result)).not.toContain("private-token");
@@ -196,12 +196,14 @@ it("removes earlier parts if a later container explicitly refuses", async () => 
 it("does not expose a secret-store error", async () => {
   standIn(); vi.mocked(getSecret).mockRejectedValueOnce(new Error("private-token"));
   const result = await publish_copy(job());
-  expect(result.copy?.refused?.cause).toBe("auth"); expect(JSON.stringify(result)).not.toContain("private-token");
+  expect(result.copy?.refused?.cause).toBe("unknown"); expect(JSON.stringify(result)).not.toContain("private-token");
 });
 
-it("names the signed-in account by its Threads user id, and fails without a token", async () => {
+it("binds the signed-in account by its user id, shows its @username, and is signed out without a token", async () => {
   standIn();
-  expect(await copy_account({ channel: "threads", config: job().config })).toEqual({ success: true, copy: { account: "7001" } });
+  expect(await copy_account({ channel: "threads", config: job().config })).toEqual({ success: true, copy: { account: "7001", name: "@ada" } });
   vi.mocked(getSecret).mockResolvedValue(null);
-  expect((await copy_account({ channel: "threads", config: job().config })).success).toBe(false);
+  expect(await copy_account({ channel: "threads", config: job().config })).toEqual({ success: true, copy: { signed_out: true } });
+  vi.mocked(getSecret).mockRejectedValue(new Error("keychain locked"));
+  expect(await copy_account({ channel: "threads", config: job().config })).toMatchObject({ success: false, copy: { refused: { cause: "unknown" } } });
 });
