@@ -5,7 +5,7 @@
  */
 
 import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
-import { handoffResult, ifPanel, openAndWait, refusedContent, writeArticle, type Article, type HandoffResult } from "../../article-handoff";
+import { handoffResult, ifPanel, openAndWait, refusedContent, updateArticle, writeArticle, type Article, type HandoffResult } from "../../article-handoff";
 import { panelAccount, panelSignIn, panelSignOut, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface Part {
@@ -107,9 +107,20 @@ export async function find_copy(job: CopyJob): Promise<CopyResult> {
   return handoff(job);
 }
 
-// X edits a post only within 30 minutes of posting it, and each edit makes a
-// new post, so there is no update_copy: moss reports such a copy as one that
-// cannot be edited.
+/**
+ * An article's draft in X's editor is filled again in place. X shows its
+ * missing-page marker for an account without Articles and for any error, so
+ * it is no evidence that a draft was deleted: a draft that cannot be filled
+ * is a failure, never absent.
+ *
+ * X edits a post only within 30 minutes of posting it, and each edit makes a
+ * new post, so a post has no update_copy: moss reports it as one that cannot
+ * be edited.
+ */
+export async function update_copy(job: CopyJob): Promise<CopyResult> {
+  if (job.form !== "long") return { success: false, message: "X edits only an article's draft" };
+  return updateArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, ARTICLES, job.previous);
+}
 
 const LOGIN = "https://x.com/i/flow/login";
 const SETTINGS = "https://api.x.com/1.1/account/settings.json";
@@ -204,6 +215,6 @@ export const copy_account = (query: { channel: string; config: Record<string, un
 /** Nothing of its own to forget: moss clears the session, the secrets and the binding. */
 export const logout = () => panelSignOut(api, []);
 
-const XcomPlugin = { publish_copy, find_copy, copy_account, login, logout };
+const XcomPlugin = { publish_copy, update_copy, find_copy, copy_account, login, logout };
 (globalThis as unknown as { XcomPlugin: typeof XcomPlugin }).XcomPlugin = XcomPlugin;
 export default XcomPlugin;

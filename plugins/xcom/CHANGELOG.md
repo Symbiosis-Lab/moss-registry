@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.3
+
+- Publishing an X article again fills the draft it already made with the new text instead of starting a second draft. If X will not open the draft, moss says so and leaves it as it was. Needs moss 0.15.30 or later.
+
 ## 0.4.2
 
 - With Articles on and an account X gives no Articles, X answers its article editor with "this page doesn't exist". moss now sees that page and opens X's composer with the article's title, its description and its link, instead of a copy sheet that led back to the same page.
