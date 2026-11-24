@@ -42,7 +42,7 @@ export interface FillAnswer {
 export interface HandoffResult {
   success: boolean;
   message?: string;
-  copy: { handoff?: { text: string; open_url: string; id?: string }; refused?: { cause: "content"; message: string } };
+  copy: { handoff?: { text: string; open_url: string; id?: string }; refused?: { cause: "content"; message: string }; absent?: boolean };
 }
 
 /** `id` is the draft's, when the network made one: the next send reopens it. */
@@ -409,4 +409,53 @@ export async function openAndWait(api: Pick<PanelApi, "openBrowser" | "startTask
  */
 export async function ifPanel(network: string, shown: Promise<void>): Promise<void> {
   await shown.catch((e) => console.warn(`${network}: not shown in the panel: ${e instanceof Error ? e.message : e}`));
+}
+
+/**
+ * A channel's `update_copy` for an article it handed off: the draft the
+ * earlier send left is filled again in place and keeps its id, and no second
+ * draft is made. `gone` answers true only where the network clearly says the
+ * draft no longer exists, which moss answers by making a new one; any other
+ * answer, or a throw, is a failure and the draft is left alone. A draft with
+ * no id of its own (one the author listed by its address) or an editor moss
+ * cannot fill is only reopened.
+ */
+export async function updateArticle(
+  api: PanelApi,
+  article: Article | null | undefined,
+  editor: Editor,
+  previous: { id: string; url: string } | null | undefined,
+  gone?: (previous: { id: string; url: string }) => Promise<boolean>,
+): Promise<HandoffResult> {
+  if (!article) return refusedContent("the copy has no article");
+  if (!previous) return { success: false, message: `${editor.name}: no draft is recorded for this copy`, copy: {} };
+  if (gone) {
+    try {
+      if (await gone(previous)) return { success: true, copy: { absent: true } };
+    } catch (e) {
+      return { success: false, message: `${editor.name}: could not tell whether the draft is still there: ${e instanceof Error ? e.message : e}`, copy: {} };
+    }
+  }
+  const shape = editor.fill;
+  if (listedByAddress(previous) || !shape || !api.fillEditor) {
+    await ifPanel(editor.name, openAndWait(api, "check and publish the article", editor.name, previous.url));
+    return handoffResult(previous.url, previous.id);
+  }
+  let refilled = false;
+  await ifPanel(
+    editor.name,
+    whileAuthor(api, "check and publish the article", editor.name, async () => {
+      // The draft is already at its own address: no title-first step.
+      const filled = await fillIn(api, previous.url, { ...shape, draftAddress: undefined }, article, { url: previous.url }).catch((e) => {
+        console.warn(`${editor.name}: draft not filled again: ${e instanceof Error ? e.message : e}`);
+        return null;
+      });
+      if (filled?.answer.result !== "filled") return false;
+      refilled = true;
+      await filled.closed;
+      return true;
+    }),
+  );
+  if (!refilled) return { success: false, message: `${editor.name}: the draft could not be filled again and is as it was`, copy: {} };
+  return handoffResult(previous.url, previous.id);
 }
