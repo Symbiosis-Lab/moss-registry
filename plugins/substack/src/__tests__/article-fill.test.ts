@@ -115,6 +115,33 @@ describe("writeArticle into the editor", () => {
     expect((await run).copy.handoff).toEqual({ text: "", open_url: "https://net.example/new" });
   });
 
+  it("sends the channel's own post, with no sign-in and no copy page, where the network shows its missing page for the editor", async () => {
+    const absent = { ...editor, fill: { ...shape, absent: "#missing" } };
+    const missing = { result: "no-editor" as const, placed: 0, missing: [], url: "https://net.example/new" };
+    const p = panel([missing, filled()]);
+    const signIn = vi.fn(async () => true);
+    const without = vi.fn(async () => ({ success: true, copy: { handoff: { text: "", open_url: "https://net.example/post" } } }));
+    const run = writeArticle(p.api, article, absent, { signIn, without });
+    expect(await run).toEqual({ success: true, copy: { handoff: { text: "", open_url: "https://net.example/post" } } });
+    expect(p.fills[0].editor.ready).toBe("#body, #missing");
+    expect(p.fills[1]).toEqual({ editor: { body: "#missing" }, parts: [], timeout_ms: 1 });
+    expect(without).toHaveBeenCalledTimes(1);
+    expect(signIn).not.toHaveBeenCalled();
+    expect(p.log).not.toContain("copy page");
+  });
+
+  it("signs in as before where the editor does not appear and the missing page is not shown", async () => {
+    const absent = { ...editor, fill: { ...shape, absent: "#missing" } };
+    const none = { result: "no-editor" as const, placed: 0, missing: [], url: "https://net.example/login" };
+    const p = panel([none, none, filled()]);
+    const without = vi.fn();
+    const run = writeArticle(p.api, article, absent, { signIn: async () => true, without });
+    await until(() => p.fills.length === 3);
+    p.closePanel();
+    await run;
+    expect(without).not.toHaveBeenCalled();
+  });
+
   it("shows the copy page when the editor refuses the paste", async () => {
     const p = panel([{ result: "refused", placed: 0, missing: [], url: "https://net.example/new" }]);
     const run = writeArticle(p.api, article, editor);

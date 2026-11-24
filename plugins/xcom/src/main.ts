@@ -5,7 +5,7 @@
  */
 
 import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
-import { handoffResult, ifPanel, openAndWait, refusedContent, writeArticle, type Article } from "../../article-handoff";
+import { handoffResult, ifPanel, openAndWait, refusedContent, writeArticle, type Article, type HandoffResult } from "../../article-handoff";
 import { panelAccount, panelSignIn, panelSignOut, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface Part {
@@ -60,11 +60,41 @@ const ARTICLES = {
     editor: { title: 'textarea[placeholder="Add a title"], textarea[name="Article Title"]', body: '.DraftEditor-editorContainer [contenteditable="true"]' },
     rules: { headings: "two-levels" as const, tables: "rows" as const, code: "paragraphs" as const },
     pictures: "files" as const,
+    // What X shows for the editor's address to an account without Articles.
+    absent: '[data-testid="error-detail"]',
   },
 };
 
+/** X's weighted length: every link counts 23, and characters outside its light ranges (CJK, emoji) count two. */
+export function weightedLength(text: string): number {
+  let n = 0;
+  for (const piece of text.split(/(https?:\/\/\S+)/)) {
+    if (/^https?:\/\//.test(piece)) { n += 23; continue; }
+    for (const ch of piece) {
+      const c = ch.codePointAt(0)!;
+      n += c <= 4351 || (c >= 8192 && c <= 8205) || (c >= 8208 && c <= 8223) || (c >= 8242 && c <= 8247) ? 1 : 2;
+    }
+  }
+  return n;
+}
+
+/**
+ * Without Articles the article goes as a post in X's composer: its title, its
+ * own description and its address. A description that does not fit whole is
+ * left out, never cut, as moss shapes a link post.
+ */
+async function linkPost(job: CopyJob): Promise<HandoffResult> {
+  const title = (job.article?.title || job.post.title).trim();
+  const compose = (desc: string) => [title, desc, job.post.url].filter(Boolean).join("\n\n");
+  const described = compose(job.article?.description?.trim() ?? "");
+  const text = weightedLength(described) <= 280 ? described : compose("");
+  const open_url = `${COMPOSER}?text=${encodeURIComponent(text)}`;
+  await (await openBrowser(open_url)).closed;
+  return handoffResult(open_url);
+}
+
 export async function publish_copy(job: CopyJob): Promise<CopyResult> {
-  if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, ARTICLES, { previous: job.previous, signIn });
+  if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, ARTICLES, { previous: job.previous, signIn, without: () => linkPost(job) });
   if (!job.parts?.length) return refusedContent("the copy has no text");
   const result = handoff(job);
   await ifPanel("X", openAndWait({ openBrowser, startTask }, "post", "X", result.copy!.handoff!.open_url!));

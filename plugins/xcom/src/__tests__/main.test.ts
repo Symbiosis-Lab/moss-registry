@@ -11,10 +11,11 @@ const x = {
   asked: [] as { url: string; headers: Record<string, string> }[],
   files: {} as Record<string, string>,
   tasks: [] as string[],
+  /** moss's fill, answering each call in turn; undefined is an app without it. */
+  fill: undefined as undefined | ((job: { editor: { body: string; ready?: string } }) => Promise<{ result: string; placed: number; missing: string[]; url: string }>),
 };
 vi.mock("@symbiosis-lab/moss-api", () => ({
-  // An app without moss's fill: the copy page.
-  fillEditor: undefined,
+  get fillEditor() { return x.fill; },
   fetchUrl: undefined,
   openBrowser: vi.fn(async (url: string) => {
     if (!panel.app) throw new Error("open_action_panel needs the moss app");
@@ -76,7 +77,7 @@ const composer = (text: string) => `https://x.com/intent/post?text=${encodeURICo
 
 beforeEach(() => {
   Object.assign(panel, { pages: [], on: {}, opened: [], closes: 0, closed: Promise.resolve({ type: "user" }), app: true, waits: [] });
-  Object.assign(x, { jar: () => [], settings: { status: 200, body: { screen_name: "alex" } }, answer: undefined, asked: [], files: {}, tasks: [] });
+  Object.assign(x, { jar: () => [], settings: { status: 200, body: { screen_name: "alex" } }, answer: undefined, asked: [], files: {}, tasks: [], fill: undefined });
 });
 
 afterEach(() => {
@@ -145,6 +146,23 @@ describe("an article", () => {
     panel.on["article-handoff:copied"]();
     expect(await sent).toEqual({ success: true, copy: { handoff: { text: "", open_url: editor } } });
     expect(panel.opened).toEqual([editor]);
+  });
+
+  it("goes as its title, description and address in X's composer where X shows its missing page for the editor", async () => {
+    // The editor's wait ends at X's missing page; the look that follows finds it there.
+    x.fill = async (f) => ({ result: f.editor.body === '[data-testid="error-detail"]' ? "filled" : "no-editor", placed: 0, missing: [], url: editor });
+    const described = { ...article, description: "Where they go." };
+    const text = "On rivers\n\nWhere they go.\n\nhttps://notes.example.org/notes/a/";
+    expect(await publish_copy(job({ form: "long", parts: [], article: described }))).toEqual({ success: true, copy: { handoff: { text: "", open_url: composer(text) } } });
+    expect(panel.opened).toEqual([editor, composer(text)]);
+    expect(panel.pages).toEqual([]);
+  });
+
+  it("leaves out a description that does not fit X's 280, counted as X counts", async () => {
+    x.fill = async (f) => ({ result: f.editor.body === '[data-testid="error-detail"]' ? "filled" : "no-editor", placed: 0, missing: [], url: editor });
+    const described = { ...article, description: "河".repeat(130) };
+    const r = await publish_copy(job({ form: "long", parts: [], article: described }));
+    expect(r.copy?.handoff?.open_url).toBe(composer("On rivers\n\nhttps://notes.example.org/notes/a/"));
   });
 
   it("waits to be listed under syndicated:", async () => {

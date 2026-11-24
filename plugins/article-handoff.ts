@@ -16,6 +16,8 @@ export type ArticleBlock = { html: string } | { picture: { url: string; alt: str
 export interface Article {
   title: string;
   html: string;
+  /** The page's own `description`, when it has one. */
+  description?: string | null;
   /** `html` as an editor is given it, split at its pictures. */
   blocks?: ArticleBlock[];
 }
@@ -27,6 +29,7 @@ export interface Fill {
   title?: string;
   parts: FillPart[];
   rules?: { headings?: "two-levels"; tables?: "rows"; code?: "paragraphs" };
+  timeout_ms?: number;
 }
 export interface FillAnswer {
   result: "filled" | "no-editor" | "refused";
@@ -69,6 +72,8 @@ export interface EditorShape {
   pictures: "inline" | "files";
   /** The editor makes its draft from the title and then moves to the draft's own address, which this matches; the body is filled there. */
   draftAddress?: RegExp;
+  /** The network's page saying there is no such page, as it answers an account without this editor. */
+  absent?: string;
 }
 
 /** What a channel adds to an article's hand-off. */
@@ -79,6 +84,8 @@ export interface Ways {
   draft?: () => Promise<{ id: string; url: string } | null>;
   /** Runs the channel's sign-in; answers whether a session is there afterwards. */
   signIn?: () => Promise<boolean>;
+  /** What the channel sends in the panel instead, where the network shows `absent` for the editor. */
+  without?: () => Promise<HandoffResult>;
 }
 
 export interface PanelApi {
@@ -267,8 +274,10 @@ export async function fillParts(api: Pick<PanelApi, "fetchUrl">, article: Articl
  */
 async function fillIn(api: PanelApi, at: string, shape: EditorShape, article: Article, seen: { url: string }): Promise<{ answer: FillAnswer; closed: Promise<unknown> }> {
   const { closed } = await api.openBrowser(at);
+  // The wait ends at the network's missing page too, not only at the editor.
+  const editor = shape.absent ? { ...shape.editor, ready: `${shape.editor.ready ?? shape.editor.body}, ${shape.absent}` } : shape.editor;
   const fill = async (f: Omit<Fill, "editor" | "rules">) => {
-    const job = { editor: shape.editor, rules: shape.rules, ...f };
+    const job = { editor, rules: shape.rules, ...f };
     try {
       return await api.fillEditor!(job);
     } catch {
@@ -285,6 +294,13 @@ async function fillIn(api: PanelApi, at: string, shape: EditorShape, article: Ar
   await sleep(1500);
   const body = await fill({ parts });
   return { answer: { ...body, missing: [...titled.missing, ...body.missing] }, closed };
+}
+
+/** Whether the panel's page shows `selector` now: a fill of nothing answers "filled" where it is there. */
+async function shows(api: PanelApi, selector: string | undefined): Promise<boolean> {
+  if (!selector) return false;
+  const answer = await api.fillEditor!({ editor: { body: selector }, parts: [], timeout_ms: 1 }).catch(() => null);
+  return answer?.result === "filled";
 }
 
 /**
@@ -318,6 +334,7 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
   const seen = { url: draft?.url ?? editor.url };
   let open = { url: seen.url, id: draft?.id };
   let fell = false;
+  let instead: HandoffResult | null = null;
   const stops: (() => void)[] = [];
   await ifPanel(
     editor.name,
@@ -335,6 +352,10 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
         });
       };
       let filled = await attempt(seen.url);
+      if (filled?.answer.result === "no-editor" && !gone && ways.without && (await shows(api, shape.absent))) {
+        instead = await ways.without();
+        return true;
+      }
       if (filled?.answer.result === "no-editor" && !gone && signIn && (await signIn())) filled = await attempt(draft?.url ?? editor.url);
       const answer = filled?.answer;
       if (filled && answer?.result === "filled") {
@@ -356,6 +377,7 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
       }
     }).finally(() => stops.forEach((stop) => stop())),
   );
+  if (instead) return instead;
   // A draft already made is reopened by the next send, even after a cancel.
   return fell && !draft ? handoffResult(editor.url) : handoffResult(open.url, open.id);
 }

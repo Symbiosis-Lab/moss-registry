@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- With Articles on and an account X gives no Articles, X answers its article editor with "this page doesn't exist". moss now sees that page and opens X's composer with the article's title, its description and its link, instead of a copy sheet that led back to the same page.
+
 ## 0.4.1
 
 - After you sign in, Settings shows your @handle rather than your account number. If you see a number, sign out and sign in again.
