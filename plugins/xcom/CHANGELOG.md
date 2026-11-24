@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.5
+
+- The manifest lists the hosts the plugin contacts (`network`), and your site's own address, where an article's pictures are fetched to paste into the editor. moss refuses a request to any other host.
+
 ## 0.4.4
 
 - When X's settings will not give the account's name, moss reads the @handle from your X page, so Settings shows it after you sign in. Where it cannot, no name is shown, never a number.

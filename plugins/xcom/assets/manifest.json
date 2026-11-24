@@ -1,12 +1,18 @@
 {
   "name": "xcom",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "display_name": "X",
   "description": "Post a copy of each new post to your X account, linked back to your site",
   "author": "Symbiosis Lab",
   "min_moss_version": "0.15.30",
   "preview": true,
   "entry": "main.bundle.js",
+  "network": {
+    "hosts": [
+      "api.x.com"
+    ],
+    "site": true
+  },
   "global_name": "XcomPlugin",
   "icon": "icon.svg",
   "domain": "x.com",
