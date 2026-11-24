@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.4
+
+- When X's settings will not give the account's name, moss reads the @handle from your X page, so Settings shows it after you sign in. Where it cannot, no name is shown, never a number.
+- The Articles setting is gone. A long page goes into X's article editor, and where your account has no Articles it goes as its title, description and link.
+
 ## 0.4.3
 
 - Publishing an X article again fills the draft it already made with the new text instead of starting a second draft. If X will not open the draft, moss says so and leaves it as it was. Needs moss 0.15.30 or later.

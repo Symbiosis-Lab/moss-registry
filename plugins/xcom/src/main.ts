@@ -172,8 +172,39 @@ async function screenName(s: Session): Promise<string> {
   return name;
 }
 
-/** The name the settings row shows, or undefined when X will not say it; copy_account asks again later. A refused session the panel already held is thrown. */
-async function nameOf(s: Session, kept: boolean): Promise<string | undefined> {
+const HANDLE_PATH = /^\/([A-Za-z0-9_]{1,15})\/?$/;
+const HANDLE_WAIT_MS = 15000;
+
+/**
+ * The handle, from the page X sends the signed-in person to: x.com/i/user/<id>
+ * lands on /<handle>. The address is only a candidate; it counts once the page's
+ * own profile link, in the tab bar only a signed-in page has, points at it.
+ */
+async function handleFromPage(id: string): Promise<string | undefined> {
+  if (!fillEditor) return undefined;
+  let at = "";
+  const stop = await onEvent<{ url: string }>("browser-url-changed", (p) => (at = p.url));
+  try {
+    await openBrowser(`https://x.com/i/user/${id}`);
+    for (let waited = 0; waited < HANDLE_WAIT_MS; waited += 500) {
+      await new Promise((r) => setTimeout(r, 500));
+      const handle = HANDLE_PATH.exec(new URL(at || "about:blank", "https://x.com").pathname)?.[1];
+      if (!handle) continue;
+      const link = `[data-testid="AppTabBar_Profile_Link"][href="/${handle}" i]`;
+      const seen = await fillEditor({ editor: { body: link }, parts: [], timeout_ms: 1 }).catch(() => null);
+      if (seen?.result === "filled") return handle;
+    }
+  } catch {
+    // No name rather than a wrong one.
+  } finally {
+    stop();
+    await closeBrowser().catch(() => {});
+  }
+  return undefined;
+}
+
+/** The name the settings row shows, or undefined when no handle can be read; copy_account asks again later. A refused session the panel already held is thrown. */
+async function nameOf(s: Session, kept: boolean, pressed: boolean): Promise<string | undefined> {
   for (let read = 1; ; read++) {
     try {
       return await screenName(s);
@@ -185,8 +216,9 @@ async function nameOf(s: Session, kept: boolean): Promise<string | undefined> {
         if (now?.key === s.key) s = now;
         continue;
       }
-      console.warn(`X: signed in, but the screen name could not be read (${e instanceof Error ? e.message : e})`);
-      return undefined;
+      console.warn(`X: the settings call gave no screen name (${e instanceof Error ? e.message : e}); reading it from the page`);
+      // A window opens only for a sign-in a person pressed.
+      return s.id && pressed ? handleFromPage(s.id) : undefined;
     }
   }
 }
@@ -205,7 +237,7 @@ async function signIn(): Promise<boolean> {
 
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
   return panelSignIn(api, { ...SITE, account: async (s, _config, kept) => {
-        const name = await nameOf(s, kept);
+        const name = await nameOf(s, kept, context.trigger !== "background");
         return { boundUserId: s.id!, ...(name ? { boundUserName: name } : {}) };
       } }, context.trigger);
 }

@@ -1,6 +1,6 @@
 {
   "name": "xcom",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "display_name": "X",
   "description": "Post a copy of each new post to your X account, linked back to your site",
   "author": "Symbiosis Lab",
@@ -15,14 +15,8 @@
     "channel": {
       "display_name": "X",
       "login": true,
-      "setup": {
-        "settings": [
-          { "key": "articles", "type": "boolean", "label": "Articles", "description": "Send long pages as X Articles, pasted into X's own editor. For paid X accounts. Off, a long page is posted as its title, description and link.", "default": false }
-        ]
-      },
       "syndication": {
         "forms": ["short", "thread", "long", "teaser"],
-        "long_setting": "articles",
         "max_chars": 280,
         "counting": "weighted"
       }

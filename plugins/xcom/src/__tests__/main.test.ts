@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Cookie = { name: string; value: string };
-const panel = { pages: [] as string[], on: {} as Record<string, () => void>, opened: [] as string[], closes: 0, closed: Promise.resolve({ type: "user" }), app: true, waits: [] as string[] };
+const panel = { pages: [] as string[], on: {} as Record<string, () => void>, opened: [] as string[], closes: 0, closed: Promise.resolve({ type: "user" }), app: true, waits: [] as string[], landed: undefined as string | undefined };
 /** X's session in the panel's cookie jar: `jar()` is read on each look, null outside the app. */
 const x = {
   jar: (): Cookie[] | null => [],
@@ -20,6 +20,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   openBrowser: vi.fn(async (url: string) => {
     if (!panel.app) throw new Error("open_action_panel needs the moss app");
     panel.opened.push(url);
+    if (panel.landed && url.includes("/i/user/")) (panel.on["browser-url-changed"] as unknown as (p: { url: string }) => void)?.({ url: panel.landed });
     return { closed: panel.closed };
   }),
   closeBrowser: vi.fn(async () => { panel.closes++; }),
@@ -48,6 +49,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   writePluginFile: vi.fn(async (path: string, content: string) => { x.files[path] = content; }),
 }));
 
+import { readFileSync } from "node:fs";
 import XcomPlugin, { copy_account, find_copy, login, publish_copy, type CopyJob } from "../main";
 
 const LOGIN = "https://x.com/i/flow/login";
@@ -76,7 +78,7 @@ const thread = [{ text: "One.", links: [] }, { text: "Two.", links: [] }, { text
 const composer = (text: string) => `https://x.com/intent/post?text=${encodeURIComponent(text)}`;
 
 beforeEach(() => {
-  Object.assign(panel, { pages: [], on: {}, opened: [], closes: 0, closed: Promise.resolve({ type: "user" }), app: true, waits: [] });
+  Object.assign(panel, { pages: [], on: {}, opened: [], closes: 0, closed: Promise.resolve({ type: "user" }), app: true, waits: [], landed: undefined });
   Object.assign(x, { jar: () => [], settings: { status: 200, body: { screen_name: "alex" } }, answer: undefined, asked: [], files: {}, tasks: [], fill: undefined });
 });
 
@@ -177,6 +179,26 @@ describe("an article", () => {
   });
 });
 
+describe("the Articles switch", () => {
+  it("is gone from the manifest: no visible setting, no gate on the long form", () => {
+    const manifest = JSON.parse(readFileSync(new URL("../../assets/manifest.json", import.meta.url), "utf8"));
+    const channel = manifest.contributes.channel;
+    expect(channel.setup?.settings ?? []).toEqual([]);
+    expect(channel.syndication.long_setting).toBeUndefined();
+    expect(channel.syndication.forms).toContain("long");
+  });
+
+  it("fills X's article editor, with no setting, where the account has Articles", async () => {
+    const filled: { title?: string }[] = [];
+    x.fill = async (f: { title?: string; editor: { body: string } }) => { filled.push(f); return { result: "filled", placed: 1, missing: [], url: "https://x.com/compose/articles/edit/9" }; };
+    const article = { title: "On rivers", html: "<p>Long.</p>" };
+    const r = await publish_copy(job({ form: "long", parts: [], article, config: {} }));
+    expect(filled[0].title).toBe("On rivers");
+    expect(r.copy?.handoff?.open_url).toBe("https://x.com/compose/articles/edit/9");
+    expect(panel.opened).toEqual(["https://x.com/compose/articles?action=create"]);
+  });
+});
+
 describe("login", () => {
   /** Runs `login` with the poll's clock advanced by hand, the panel open until `closed`. */
   async function signIn(steps: (tick: () => Promise<void>) => Promise<void>, closed = new Promise<{ type: string }>(() => {})) {
@@ -207,6 +229,46 @@ describe("login", () => {
     }]);
     expect(panel.closes).toBe(1);
     expect(x.tasks).toEqual(["Sign in to X", "succeeded: Signed in to X as @alex"]);
+  });
+
+  it("reads the @handle from X's page when the settings call gives no name", async () => {
+    x.jar = () => signedIn();
+    x.settings = { status: 403, body: {} };
+    panel.landed = "https://x.com/alex_w";
+    // The fixture page: a signed-in tab bar whose profile link is /alex_w.
+    x.fill = async (f) => ({ result: f.editor.body === '[data-testid="AppTabBar_Profile_Link"][href="/alex_w" i]' ? "filled" : "no-editor", placed: 0, missing: [], url: "https://x.com/alex_w" });
+    vi.useFakeTimers();
+    const done = login({});
+    await vi.runAllTimersAsync();
+    expect(await done).toEqual({ success: true, message: "Signed in to X as @alex_w" });
+    expect(panel.opened).toEqual(["https://x.com/i/user/42"]);
+    expect(config()).toEqual({ boundUserName: "alex_w", boundUserId: "42" });
+    expect((await copy_account({ channel: "xcom", config: config() })).copy).toEqual({ account: "42", name: "@alex_w" });
+  });
+
+  it("opens no window for a background sign-in, and records no name", async () => {
+    x.jar = () => signedIn();
+    x.settings = { status: 403, body: {} };
+    panel.landed = "https://x.com/alex_w";
+    x.fill = async () => ({ result: "filled", placed: 0, missing: [], url: "" });
+    vi.useFakeTimers();
+    const done = login({ trigger: "background" });
+    await vi.runAllTimersAsync();
+    expect((await done).success).toBe(true);
+    expect(panel.opened).toEqual([]);
+    expect(config()).toEqual({ boundUserId: "42" });
+  });
+
+  it("records no name, never the id, when the page shows no profile link for the address it landed on", async () => {
+    x.jar = () => signedIn();
+    x.settings = { status: 403, body: {} };
+    panel.landed = "https://x.com/home";
+    x.fill = async () => ({ result: "no-editor", placed: 0, missing: [], url: "" });
+    vi.useFakeTimers();
+    const done = login({});
+    await vi.runAllTimersAsync();
+    expect((await done).success).toBe(true);
+    expect(config()).toEqual({ boundUserId: "42" });
   });
 
   it("records an account already signed in without opening the panel", async () => {
