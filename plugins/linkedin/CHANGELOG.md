@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- moss finds LinkedIn's article editor by its "Title" and "Write here" boxes, so the article is filled in rather than shown to copy. If the editor still can't be found, moss notes which boxes the page had, without any of your text, so the next version can find it.
+
 ## 0.3.0
 
 - With Articles off, a page too long for a post is posted with an article card: its title, its own description and its link; a description that does not fit whole is left out, and moss never quotes the page in its place. Needs moss 0.15.29 or later.

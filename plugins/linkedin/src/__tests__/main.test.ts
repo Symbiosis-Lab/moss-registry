@@ -10,10 +10,11 @@ const site = {
   asked: [] as { url: string; headers: Record<string, string> }[],
   files: {} as Record<string, string>,
   tasks: [] as string[],
+  /** moss's fill; undefined is an app without it. */
+  fill: undefined as undefined | ((job: { editor: { body: string } }) => Promise<{ result: string; placed: number; missing: string[]; url: string }>),
 };
 vi.mock("@symbiosis-lab/moss-api", () => ({
-  // An app without moss's fill: the copy page.
-  fillEditor: undefined,
+  get fillEditor() { return site.fill; },
   fetchUrl: undefined,
   getSecret: vi.fn(async (k: string) => secrets[k] ?? null),
   openBrowser: vi.fn(async (url: string) => { panel.opened.push(url); return { closed: panel.closed }; }),
@@ -130,7 +131,7 @@ beforeEach(() => {
   vi.unstubAllGlobals();
   secrets.access_token = "token";
   Object.assign(panel, { pages: [], on: {}, opened: [], closes: 0, closed: Promise.resolve(), waits: [] });
-  Object.assign(site, { jar: () => [], me: { status: 200, body: { plainId: 123456, miniProfile: { publicIdentifier: "ada-lovelace", entityUrn: "urn:li:fs_miniProfile:ACoAAA" } } }, asked: [], files: {}, tasks: [] });
+  Object.assign(site, { jar: () => [], me: { status: 200, body: { plainId: 123456, miniProfile: { publicIdentifier: "ada-lovelace", entityUrn: "urn:li:fs_miniProfile:ACoAAA" } } }, asked: [], files: {}, tasks: [], fill: undefined });
 });
 
 afterEach(() => {
@@ -275,6 +276,20 @@ describe("an article", () => {
     expect(panel.opened).toEqual([editor]);
     expect(li.calls).toEqual([]);
   });
+
+  it("writes which of its probes the page held when the editor is not found, with no content, then shows the copy page", async () => {
+    fakeLinkedin();
+    site.fill = async (f) => ({ result: ['[contenteditable="true"]', "main"].includes(f.editor.body) ? "filled" : "no-editor", placed: 0, missing: [], url: "https://www.linkedin.com/article/new/?trk=x" });
+    const sent = publish_copy(job({ form: "long", parts: [], article: { title: "On rivers", html: "<p>Long.</p>" } }));
+    for (let i = 0; i < 400 && !panel.pages.length; i++) await new Promise((r) => setTimeout(r, 10));
+    const probe = JSON.parse(site.files["editor-probe.json"]);
+    expect(probe.found).toEqual(['[contenteditable="true"]', "main"]);
+    expect(probe.url).toBe("https://www.linkedin.com/article/new/");
+    expect(JSON.stringify(probe)).not.toContain("On rivers");
+    expect(panel.pages[0]).toContain("Copy and open LinkedIn");
+    panel.on["article-handoff:copied"]();
+    await sent;
+  }, 20000);
 
   it("is refused when the job carries none, and no empty post is made in its place", async () => {
     const li = fakeLinkedin();
