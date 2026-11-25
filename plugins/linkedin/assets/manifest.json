@@ -1,6 +1,6 @@
 {
   "name": "linkedin",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "display_name": "LinkedIn",
   "description": "Post a copy of each new post to your LinkedIn profile, linked back to your site",
   "author": "Symbiosis Lab",

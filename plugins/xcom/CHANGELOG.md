@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.6
+
+- Closing the panel no longer says "Publish on X complete", which claimed X had published the article. Once X's page has opened it says "Opened in X"; closed before then, it ends as stopped.
+
 ## 0.4.5
 
 - The manifest lists the hosts the plugin contacts (`network`), and your site's own address, where an article's pictures are fetched to paste into the editor. moss refuses a request to any other host.

@@ -22,7 +22,7 @@ function panel(answers: (FillAnswer | Error)[]) {
     openBrowserWithHtml: async () => { log.push("copy page"); },
     openBrowser: async (url) => { log.push(`open ${url}`); return { closed: new Promise<void>((r) => (close = r)) }; },
     onEvent: async (name, handler) => { on[name] = handler as (p?: unknown) => void; return () => {}; },
-    startTask: async () => ({ awaiting: async () => {}, succeeded: async () => { log.push("done"); }, cancelled: async () => { log.push("left"); } }),
+    startTask: async () => ({ awaiting: async () => {}, succeeded: async (receipt: string) => { log.push(`done: ${receipt}`); }, cancelled: async () => { log.push("left"); } }),
     fillEditor: async (f) => { fills.push(f); const a = answers.shift() ?? filled(); if (a instanceof Error) throw a; return a; },
     fetchUrl: async (url) => ({ ok: !url.includes("gone"), contentType: "image/png", body: new Uint8Array([1, 2, 3]) }),
   };
@@ -48,7 +48,7 @@ describe("fillParts", () => {
 });
 
 describe("writeArticle into the editor", () => {
-  it("fills the editor and records the draft's address the editor moved to; no copy page", async () => {
+  it("fills the editor and records the draft's address the editor moved to; no copy page, and a closed panel ends as opened, not published", async () => {
     const p = panel([filled("https://net.example/edit/9")]);
     const run = writeArticle(p.api, article, editor);
     await until(() => p.fills.length === 1);
@@ -56,7 +56,7 @@ describe("writeArticle into the editor", () => {
     expect(p.fills[0].parts).toHaveLength(3);
     p.closePanel();
     expect(await run).toEqual({ success: true, copy: { handoff: { text: "", open_url: "https://net.example/edit/9", id: "9" } } });
-    expect(p.log).toEqual(["open https://net.example/new", "done"]);
+    expect(p.log).toEqual(["open https://net.example/new", "done: Opened in Net"]);
   });
 
   it("reopens the draft the editor moved to on the next send, with no second draft", async () => {
@@ -100,7 +100,7 @@ describe("writeArticle into the editor", () => {
     p.closePanel();
     await run;
     expect(signIn).toHaveBeenCalledTimes(1);
-    expect(p.log).toEqual(["open https://net.example/new", "open https://net.example/new", "done"]);
+    expect(p.log).toEqual(["open https://net.example/new", "open https://net.example/new", "done: Opened in Net"]);
   });
 
   it("asks for sign-in once a send: a draft refused as signed out, then a dismissed sign-in, goes to the copy page", async () => {

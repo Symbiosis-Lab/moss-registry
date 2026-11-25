@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+- Closing the panel no longer says "Publish on LinkedIn complete", which claimed LinkedIn had published the article. Once LinkedIn's page has opened it says "Opened in LinkedIn"; closed before then, it ends as stopped.
+
 ## 0.3.1
 
 - moss finds LinkedIn's article editor by its "Title" and "Write here" boxes, so the article is filled in rather than shown to copy. If the editor still can't be found, moss notes which boxes the page had, without any of your text, so the next version can find it.

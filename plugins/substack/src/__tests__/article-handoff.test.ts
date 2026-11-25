@@ -45,7 +45,7 @@ describe("handOffArticle", () => {
       openBrowserWithHtml: async () => { log.push("page"); },
       openBrowser: async (url) => { log.push(`open ${url}`); return { closed: new Promise<void>((resolve) => (close = resolve)) }; },
       onEvent: async (name, handler) => { on[name] = handler as () => void; return () => { log.push(`stop ${name}`); }; },
-      startTask: async () => ({ awaiting: async (directive, venue) => { log.push(`awaiting ${directive} in ${venue}`); }, succeeded: async () => { log.push("waited"); }, cancelled: async () => { log.push("left"); } }),
+      startTask: async () => ({ awaiting: async (directive, venue) => { log.push(`awaiting ${directive} in ${venue}`); }, succeeded: async (receipt: string) => { log.push(`waited: ${receipt}`); }, cancelled: async () => { log.push("left"); } }),
     };
     return { api, log, on, close: () => close() };
   }
@@ -64,7 +64,7 @@ describe("handOffArticle", () => {
     expect(done).toBe(false);
     f.close();
     await run;
-    expect(f.log[3]).toBe("waited");
+    expect(f.log[3]).toBe("waited: Opened in Substack");
     expect(f.log.slice(4).sort()).toEqual([`stop ${COPIED}`, "stop browser-closed"]);
   });
 
@@ -117,14 +117,14 @@ describe("openAndWait", () => {
     let close!: () => void;
     const api = {
       openBrowser: async (url: string) => { log.push(`open ${url}`); return { closed: new Promise<void>((resolve) => (close = resolve)) }; },
-      startTask: async () => ({ awaiting: async (directive: string, venue: string) => { log.push(`awaiting ${directive} in ${venue}`); }, succeeded: async () => { log.push("waited"); }, cancelled: async () => { log.push("left"); } }),
+      startTask: async () => ({ awaiting: async (directive: string, venue: string) => { log.push(`awaiting ${directive} in ${venue}`); }, succeeded: async (receipt: string) => { log.push(`waited: ${receipt}`); }, cancelled: async () => { log.push("left"); } }),
     };
     const run = openAndWait(api, "post", "X", "https://x.test/");
     await new Promise((r) => setTimeout(r, 5));
     expect(log).toEqual(["open https://x.test/", "awaiting post in X"]);
     close();
     await run;
-    expect(log[2]).toBe("waited");
+    expect(log[2]).toBe("waited: Opened in X");
 
     log.length = 0;
     await expect(openAndWait({ ...api, openBrowser: async () => { throw new Error("no app"); } }, "post", "X", "https://x.test/")).rejects.toThrow("no app");

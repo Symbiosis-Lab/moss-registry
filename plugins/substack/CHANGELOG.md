@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Closing the panel no longer says "Publish on Substack complete", which claimed Substack had published the article. Once Substack's page has opened it says "Opened in Substack"; closed before then, it ends as stopped.
+
 ## 0.2.0
 
 - Signing out also forgets the publication, so the next account you sign in with posts to its own.

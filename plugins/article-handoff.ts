@@ -103,22 +103,24 @@ export interface PanelApi {
   startTask(
     label: string,
     options: { hook: "syndicate"; trigger: "manual_one"; hasProgress: false; cancellable: false },
-  ): Promise<{ awaiting(directive: string, venue: string): Promise<void>; succeeded(): Promise<void>; cancelled(): Promise<void> }>;
+  ): Promise<{ awaiting(directive: string, venue: string): Promise<void>; succeeded(receipt: string): Promise<void>; cancelled(): Promise<void> }>;
 }
 
 /**
  * Waits while the author works in the panel. moss stops a hook that has said
  * nothing for a minute, unless it has said it is waiting for a person.
  * `work` answers whether the author got as far as the network's own page.
+ * moss never learns whether the network then took the copy, so the task is
+ * named, and ends, for what moss did: it opened the network's page.
  */
 async function whileAuthor(api: Pick<PanelApi, "startTask">, does: string, network: string, work: () => Promise<boolean>): Promise<void> {
-  const task = await api.startTask(`Publish on ${network}`, { hook: "syndicate", trigger: "manual_one", hasProgress: false, cancellable: false });
+  const task = await api.startTask(`Open in ${network}`, { hook: "syndicate", trigger: "manual_one", hasProgress: false, cancellable: false });
   let reached = false;
   try {
     await task.awaiting(does, network);
     reached = await work();
   } finally {
-    await (reached ? task.succeeded() : task.cancelled());
+    await (reached ? task.succeeded(`Opened in ${network}`) : task.cancelled());
   }
 }
 
