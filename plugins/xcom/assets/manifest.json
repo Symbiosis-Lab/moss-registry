@@ -1,6 +1,6 @@
 {
   "name": "xcom",
-  "version": "0.4.6",
+  "version": "0.5.0",
   "display_name": "X",
   "description": "Post a copy of each new post to your X account, linked back to your site",
   "author": "Symbiosis Lab",
@@ -9,7 +9,8 @@
   "entry": "main.bundle.js",
   "network": {
     "hosts": [
-      "api.x.com"
+      "api.x.com",
+      "upload.x.com"
     ],
     "site": true
   },

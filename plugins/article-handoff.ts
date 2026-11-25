@@ -76,14 +76,16 @@ export interface EditorShape {
   absent?: string;
   /** Selectors looked for on the page when the fill finds no editor, so the miss says what the page holds. */
   probe?: string[];
+  /** The picture types the editor takes; others are named to the author before the panel opens and left out. */
+  takes?: string[];
 }
 
 /** What a channel adds to an article's hand-off. */
 export interface Ways {
   /** The draft an earlier send left on the network: reopened, never filled twice. */
   previous?: { id: string; url: string } | null;
-  /** Makes the draft before the panel opens, for a network whose API can; null when signed out. */
-  draft?: () => Promise<{ id: string; url: string } | null>;
+  /** Makes the draft before the panel opens, for a network whose API can; null when signed out. `complete`: it already holds the whole article, so the panel only opens it. */
+  draft?: () => Promise<{ id: string; url: string; complete?: boolean } | null>;
   /** Runs the channel's sign-in; answers whether a session is there afterwards. */
   signIn?: () => Promise<boolean>;
   /** What the channel sends in the panel instead, where the network shows `absent` for the editor. */
@@ -100,6 +102,7 @@ export interface PanelApi {
   fillEditor?(fill: Fill): Promise<FillAnswer>;
   /** moss-api's `fetchUrl`, for the pictures an editor takes as files. */
   fetchUrl?(url: string): Promise<{ ok: boolean; contentType: string | null; body: Uint8Array }>;
+  showToast?(toast: { message: string; variant?: "warning"; persistent?: boolean }): Promise<void>;
   startTask(
     label: string,
     options: { hook: "syndicate"; trigger: "manual_one"; hasProgress: false; cancellable: false },
@@ -239,36 +242,84 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const TYPES: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", avif: "image/avif", svg: "image/svg+xml" };
 
-function base64(bytes: Uint8Array): string {
+export function base64(bytes: Uint8Array): string {
   let s = "";
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
 }
 
+const pictureName = (url: string) => decodeURIComponent(new URL(url).pathname.split("/").pop() || "picture");
+
+/** The type a picture's name says; the editor's `takes` is judged on this, so both paths leave out the same pictures. */
+const nameType = (name: string): string | undefined => TYPES[name.split(".").pop()!.toLowerCase()];
+
+const taken = (takes: string[] | undefined, name: string) => !takes || takes.includes(nameType(name) ?? "image/jpeg");
+
+export type Picture = { url: string; name: string; type: string; bytes?: Uint8Array };
+
+/** One picture of the article, read from the site; no `bytes` when it cannot be read. */
+export async function readPicture(api: Pick<PanelApi, "fetchUrl">, url: string): Promise<Picture> {
+  const name = pictureName(url);
+  let type = nameType(name) ?? "image/jpeg";
+  try {
+    const r = await api.fetchUrl!(url);
+    if (!r.ok) return { url, name, type };
+    if (r.contentType?.startsWith("image/")) type = r.contentType.split(";")[0];
+    return { url, name, type, bytes: r.body };
+  } catch {
+    return { url, name, type };
+  }
+}
+
+/** `work` over `items`, at most `width` at a time, answers in the items' order. The first failure stops the rest from starting. */
+export async function pool<T, R>(items: T[], width: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  let failed = false;
+  const lane = async () => {
+    while (next < items.length && !failed) {
+      const i = next++;
+      try {
+        out[i] = await work(items[i]);
+      } catch (e) {
+        failed = true;
+        throw e;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(width, items.length) }, lane));
+  return out;
+}
+
+/** The article's pictures, each once, in order of first use, split by whether the editor takes them. */
+export function pictures(article: Article, takes?: string[]): { taken: string[]; refused: string[] } {
+  const urls = [...new Set((article.blocks ?? []).flatMap((b) => ("picture" in b ? [b.picture.url] : [])))];
+  const split = { taken: [] as string[], refused: [] as string[] };
+  for (const u of urls) (taken(takes, pictureName(u)) ? split.taken : split.refused).push(u);
+  return split;
+}
+
+/** Names the pictures the editor does not take, before anything opens. */
+async function nameRefused(api: PanelApi, article: Article, editor: Editor): Promise<void> {
+  const names = pictures(article, editor.fill?.takes).refused.map(pictureName);
+  if (!names.length) return;
+  const kinds = [...new Set(names.map((n) => n.split(".").pop()!.toUpperCase()))].join(" or ");
+  await api.showToast?.({ message: `${editor.name} takes no ${kinds} pictures: ${names.join(", ")}`, variant: "warning", persistent: true }).catch(() => {});
+}
+
 /**
  * The article in the parts the editor takes. A picture that cannot be fetched
- * goes with no bytes, so moss names it among the missing and places the rest.
+ * goes with no bytes, so moss names it among the missing and places the rest;
+ * one the editor does not take is left out, already named.
  */
-export async function fillParts(api: Pick<PanelApi, "fetchUrl">, article: Article, pictures: EditorShape["pictures"]): Promise<FillPart[]> {
+export async function fillParts(api: Pick<PanelApi, "fetchUrl">, article: Article, shape: Pick<EditorShape, "pictures" | "takes">): Promise<FillPart[]> {
   const parts: FillPart[] = [];
   for (const block of article.blocks ?? [{ html: article.html }]) {
     if ("html" in block) parts.push({ html: block.html });
-    else if (pictures === "inline") parts.push({ html: figure(block.picture) });
-    else {
-      const { url } = block.picture;
-      const name = decodeURIComponent(new URL(url).pathname.split("/").pop() || "picture");
-      let type = TYPES[name.split(".").pop()!.toLowerCase()] ?? "image/jpeg";
-      let bytes = "";
-      try {
-        const r = await api.fetchUrl!(url);
-        if (r.ok) {
-          bytes = base64(r.body);
-          if (r.contentType?.startsWith("image/")) type = r.contentType.split(";")[0];
-        }
-      } catch {
-        // Named as missing below, by moss.
-      }
-      parts.push({ picture: { url, name, type, base64: bytes } });
+    else if (shape.pictures === "inline") parts.push({ html: figure(block.picture) });
+    else if (taken(shape.takes, pictureName(block.picture.url))) {
+      const p = await readPicture(api, block.picture.url);
+      parts.push({ picture: { url: p.url, name: p.name, type: p.type, base64: p.bytes ? base64(p.bytes) : "" } });
     }
   }
   return parts;
@@ -291,7 +342,7 @@ async function fillIn(api: PanelApi, at: string, shape: EditorShape, article: Ar
       return api.fillEditor!(job);
     }
   };
-  const parts = await fillParts(api, article, shape.pictures);
+  const parts = await fillParts(api, article, shape);
   if (!shape.draftAddress) return { answer: await fill({ title: article.title, parts }), closed };
   const titled = await fill({ title: article.title, parts: [] });
   if (titled.result !== "filled") return { answer: titled, closed };
@@ -326,16 +377,21 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
     await ifPanel(editor.name, handOffArticle(api, article, editor));
     return handoffResult(editor.url);
   }
+  await nameRefused(api, article, editor);
   // Asked at most once a send: a dismissed sign-in is an answer.
   let asked: Promise<boolean> | null = null;
   const signIn = ways.signIn && (() => (asked ??= ways.signIn!()));
-  let draft: { id: string; url: string } | null = null;
+  let draft: { id: string; url: string; complete?: boolean } | null = null;
   try {
     draft = (await ways.draft?.()) ?? null;
     if (ways.draft && !draft && (await signIn?.())) draft = await ways.draft();
   } catch (e) {
     // The editor's own new page makes the draft instead.
     console.warn(`${editor.name}: no draft made: ${e instanceof Error ? e.message : e}`);
+  }
+  if (draft?.complete) {
+    await ifPanel(editor.name, openAndWait(api, "check and publish the article", editor.name, draft.url));
+    return handoffResult(draft.url, draft.id);
   }
   const seen = { url: draft?.url ?? editor.url };
   let open = { url: seen.url, id: draft?.id };

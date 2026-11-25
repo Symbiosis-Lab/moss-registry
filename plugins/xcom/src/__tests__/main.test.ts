@@ -17,6 +17,8 @@ const x = {
 vi.mock("@symbiosis-lab/moss-api", () => ({
   get fillEditor() { return x.fill; },
   fetchUrl: undefined,
+  showToast: vi.fn(async () => {}),
+  httpPostMultipart: vi.fn(async () => { throw new Error("no upload in these tests"); }),
   openBrowser: vi.fn(async (url: string) => {
     if (!panel.app) throw new Error("open_action_panel needs the moss app");
     panel.opened.push(url);
@@ -80,10 +82,13 @@ const composer = (text: string) => `https://x.com/intent/post?text=${encodeURICo
 beforeEach(() => {
   Object.assign(panel, { pages: [], on: {}, opened: [], closes: 0, closed: Promise.resolve({ type: "user" }), app: true, waits: [], landed: undefined });
   Object.assign(x, { jar: () => [], settings: { status: 200, body: { screen_name: "alex" } }, answer: undefined, asked: [], files: {}, tasks: [], fill: undefined });
+  // X refusing its web calls, as for an account without Articles: the draft is left to the editor (web-draft.test.ts covers the calls).
+  vi.stubGlobal("fetch", async () => new Response('{"errors":[{"message":"Forbidden"}]}', { status: 403 }));
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("publish_copy", () => {
@@ -152,6 +157,7 @@ describe("an article", () => {
 
   it("goes as its title, description and address in X's composer where X shows its missing page for the editor", async () => {
     // The editor's wait ends at X's missing page; the look that follows finds it there.
+    x.jar = () => signedIn();
     x.fill = async (f) => ({ result: f.editor.body === '[data-testid="error-detail"]' ? "filled" : "no-editor", placed: 0, missing: [], url: editor });
     const described = { ...article, description: "Where they go." };
     const text = "On rivers\n\nWhere they go.\n\nhttps://notes.example.org/notes/a/";
@@ -191,6 +197,7 @@ describe("the Articles switch", () => {
   it("fills X's article editor, with no setting, where the account has Articles", async () => {
     const filled: { title?: string }[] = [];
     x.fill = async (f: { title?: string; editor: { body: string } }) => { filled.push(f); return { result: "filled", placed: 1, missing: [], url: "https://x.com/compose/articles/edit/9" }; };
+    x.jar = () => signedIn();
     const article = { title: "On rivers", html: "<p>Long.</p>" };
     const r = await publish_copy(job({ form: "long", parts: [], article, config: {} }));
     expect(filled[0].title).toBe("On rivers");

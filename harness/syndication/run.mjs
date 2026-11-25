@@ -37,7 +37,8 @@ if (Number(process.versions.node.split(".")[0]) < 24) {
   process.exit(2);
 }
 
-const available = fs.readdirSync(path.join(here, "providers")).map((f) => f.replace(/\.mjs$/, ""));
+// X's article route needs the app's panel; its stand-in serves plugins/xcom's own tests.
+const available = fs.readdirSync(path.join(here, "providers")).map((f) => f.replace(/\.mjs$/, "")).filter((id) => id !== "xcom");
 const only = flag("--only")?.split(",") ?? available;
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "moss-syndication-"));

@@ -4,8 +4,9 @@
  * page in the same panel. moss decides what is due and shapes the text.
  */
 
-import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
+import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, showToast, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { handoffResult, ifPanel, openAndWait, refusedContent, updateArticle, writeArticle, type Article, type HandoffResult } from "../../article-handoff";
+import { makeDraft, TAKES, webHeaders } from "./web-draft";
 import { panelAccount, panelSignIn, panelSignOut, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface Part {
@@ -49,9 +50,10 @@ function handoff(job: CopyJob): CopyResult {
 }
 
 /**
- * X's article editor (Premium). Its paste keeps two heading levels and no
- * code block or table, and drops pictures from pasted HTML, so each picture
- * goes as its own file. Selectors as JimLiu/baoyu-skills' x-article.ts uses them.
+ * X's article editor (Premium), filled where X refuses web-draft.ts's calls.
+ * Its paste keeps two heading levels and no code block or table, and drops
+ * pictures from pasted HTML, so each picture goes as its own file. Selectors
+ * as JimLiu/baoyu-skills' x-article.ts uses them.
  */
 const ARTICLES = {
   name: "X",
@@ -60,6 +62,7 @@ const ARTICLES = {
     editor: { title: 'textarea[placeholder="Add a title"], textarea[name="Article Title"]', body: '.DraftEditor-editorContainer [contenteditable="true"]' },
     rules: { headings: "two-levels" as const, tables: "rows" as const, code: "paragraphs" as const },
     pictures: "files" as const,
+    takes: TAKES,
     // What X shows for the editor's address to an account without Articles.
     absent: '[data-testid="error-detail"]',
   },
@@ -94,7 +97,7 @@ async function linkPost(job: CopyJob): Promise<HandoffResult> {
 }
 
 export async function publish_copy(job: CopyJob): Promise<CopyResult> {
-  if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, ARTICLES, { previous: job.previous, signIn, without: () => linkPost(job) });
+  if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, showToast }, job.article, ARTICLES, { previous: job.previous, draft: async () => makeDraft(webSession(await getPluginCookie()), job.article!), signIn, without: () => linkPost(job) });
   if (!job.parts?.length) return refusedContent("the copy has no text");
   const result = handoff(job);
   await ifPanel("X", openAndWait({ openBrowser, startTask }, "post", "X", result.copy!.handoff!.open_url!));
@@ -124,8 +127,6 @@ export async function update_copy(job: CopyJob): Promise<CopyResult> {
 
 const LOGIN = "https://x.com/i/flow/login";
 const SETTINGS = "https://api.x.com/1.1/account/settings.json";
-/** The x.com web app's own bearer token, public in its script: with the session's cookies, X answers as the signed-in person. */
-const WEB_BEARER = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
 interface Session {
   /** The auth_token, which tells one sign-in from the next. */
   key: string;
@@ -144,6 +145,12 @@ function session(cookies: Cookie[]): Session | null {
   return { key: authToken, authToken, csrf: get("ct0"), id };
 }
 
+/** The session X's write calls need: its CSRF token too. */
+function webSession(cookies: Cookie[] | null) {
+  const s = cookies && session(cookies);
+  return s?.csrf ? { authToken: s.authToken, csrf: s.csrf } : null;
+}
+
 class NameRefused extends Error {
   constructor(readonly status: number) {
     super(`X answered ${status}`);
@@ -156,14 +163,7 @@ const NAME_READS = 3;
 
 /** The account's screen name, from the same call x.com makes for its own settings page. */
 async function screenName(s: Session): Promise<string> {
-  const headers: Record<string, string> = {
-    authorization: `Bearer ${WEB_BEARER}`,
-    cookie: `auth_token=${s.authToken}${s.csrf ? `; ct0=${s.csrf}` : ""}`,
-    "x-twitter-auth-type": "OAuth2Session",
-    "x-twitter-active-user": "yes",
-  };
-  if (s.csrf) headers["x-csrf-token"] = s.csrf;
-  const r = await httpGet(SETTINGS, { headers });
+  const r = await httpGet(SETTINGS, { headers: webHeaders(s) });
   // 401: X has ended the session. A 403 can also be a refused token on a live one.
   if (r.status === 401) throw new SessionEnded("X answered 401");
   if (!r.ok) throw new NameRefused(r.status);

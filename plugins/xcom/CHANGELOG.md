@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- An X article opens with every picture already in place. moss uploads the pictures and saves the draft with your signed-in X session first, then opens the finished draft. If X refuses, moss fills the editor as before.
+- Pictures X does not take (AVIF, SVG) are named before the panel opens.
+
 ## 0.4.6
 
 - Closing the panel no longer says "Publish on X complete", which claimed X had published the article. Once X's page has opened it says "Opened in X"; closed before then, it ends as stopped.

@@ -33,17 +33,17 @@ function panel(answers: (FillAnswer | Error)[]) {
 describe("fillParts", () => {
   it("sends pictures as their bytes in their places, or in the HTML for an editor that takes them there", async () => {
     const api = { fetchUrl: async () => ({ ok: true, contentType: "image/webp; q=1", body: new Uint8Array([104, 105]) }) };
-    expect(await fillParts(api, article, "files")).toEqual([{ html: "<p>a</p>" }, { picture: { url: "https://site.example/p/cat.png", name: "cat.png", type: "image/webp", base64: "aGk=" } }, { html: "<p>b</p>" }]);
-    expect((await fillParts(api, article, "inline"))[1]).toEqual({ html: '<figure><img src="https://site.example/p/cat.png" alt="cat"></figure>' });
+    expect(await fillParts(api, article, { pictures: "files" })).toEqual([{ html: "<p>a</p>" }, { picture: { url: "https://site.example/p/cat.png", name: "cat.png", type: "image/webp", base64: "aGk=" } }, { html: "<p>b</p>" }]);
+    expect((await fillParts(api, article, { pictures: "inline" }))[1]).toEqual({ html: '<figure><img src="https://site.example/p/cat.png" alt="cat"></figure>' });
   });
 
   it("sends a picture that cannot be fetched with no bytes, for moss to name, and the rest as they are", async () => {
     const api = { fetchUrl: async () => { throw new Error("offline"); } };
-    expect((await fillParts(api, article, "files"))[1]).toEqual({ picture: { url: "https://site.example/p/cat.png", name: "cat.png", type: "image/png", base64: "" } });
+    expect((await fillParts(api, article, { pictures: "files" }))[1]).toEqual({ picture: { url: "https://site.example/p/cat.png", name: "cat.png", type: "image/png", base64: "" } });
   });
 
   it("takes the whole html as one run from a moss that sends no blocks", async () => {
-    expect(await fillParts({}, { title: "T", html: "<p>x</p>" }, "files")).toEqual([{ html: "<p>x</p>" }]);
+    expect(await fillParts({}, { title: "T", html: "<p>x</p>" }, { pictures: "files" })).toEqual([{ html: "<p>x</p>" }]);
   });
 });
 
