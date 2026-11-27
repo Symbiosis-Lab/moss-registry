@@ -1,35 +1,34 @@
 {
   "name": "sendgrid",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "display_name": "SendGrid",
   "description": "Copy your site's subscribers to your own SendGrid list, and send their mail from your SendGrid account",
   "author": "Symbiosis Lab",
   "min_moss_version": "0.15.30",
   "preview": true,
   "contributes": {
-    "provider": {
-      "part": "newsletter",
-      "addresses": [],
-      "credentials": [
-        {
-          "kind": "key",
-          "env": "SENDGRID_API_KEY",
-          "url": "https://app.sendgrid.com/settings/api_keys",
-          "prefix": "SG.",
-          "length": 69,
-          "permission": "Full Access"
+    "account": {
+      "kind": "key",
+      "env": "SENDGRID_API_KEY",
+      "url": "https://app.sendgrid.com/settings/api_keys",
+      "prefix": "SG.",
+      "length": 69
+    },
+    "provider": [
+      {
+        "part": "newsletter",
+        "needs": "Full Access",
+        "newsletter": {
+          "steps": [
+            "Open API Keys in SendGrid",
+            "Create API Key, name it {name}, keep {permission}, then Create & View",
+            "Copy the key and paste it here"
+          ],
+          "webhooks_url": "https://app.sendgrid.com/settings/mail_settings/webhook_settings",
+          "senders_url": "https://app.sendgrid.com/settings/sender_auth"
         }
-      ],
-      "newsletter": {
-        "steps": [
-          "Open API Keys in SendGrid",
-          "Create API Key, name it {name}, keep {permission}, then Create & View",
-          "Copy the key and paste it here"
-        ],
-        "webhooks_url": "https://app.sendgrid.com/settings/mail_settings/webhook_settings",
-        "senders_url": "https://app.sendgrid.com/settings/sender_auth"
       }
-    }
+    ]
   },
   "translations": {
     "de": {
