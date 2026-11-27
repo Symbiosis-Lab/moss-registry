@@ -17,7 +17,7 @@
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/", "provenance": false },
   "repository": { "type": "git", "url": "https://github.com/Symbiosis-Lab/moss-registry.git", "directory": "plugins/xcom" },
   "devDependencies": {
-    "@symbiosis-lab/moss-api": "^0.15.0",
+    "@symbiosis-lab/moss-api": "^0.22.0",
     "@tauri-apps/api": "^2.9.1",
     "@types/node": "^20.0.0",
     "esbuild": "^0.27.0",
