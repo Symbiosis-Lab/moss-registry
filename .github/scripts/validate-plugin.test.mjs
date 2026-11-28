@@ -391,11 +391,16 @@ test("a declared plugin has nothing that builds, and no derivations", () => {
 });
 
 test("a newsletter provider follows moss's own rules for it", () => {
-  const sendgrid = JSON.parse(readFileSync(join(here, "..", "..", "plugins", "sendgrid", "assets", "manifest.json"), "utf8"));
+  const sendgrid = {
+    account: { kind: "key", env: "SENDGRID_API_KEY", url: "https://app.sendgrid.com/settings/api_keys", prefix: "SG.", length: 69 },
+    provider: [{ part: "newsletter", addresses: [], needs: "Full Access",
+      newsletter: { steps: ["Open API Keys", "Create API Key, name it {name}, keep {permission}", "Paste it here"],
+        senders_url: "https://app.sendgrid.com/settings/sender_auth" } }],
+  };
   const provider = (edit) => ({ manifest }) => {
-    manifest.contributes = { provider: structuredClone(sendgrid.contributes.provider) };
-    const p = manifest.contributes.provider;
-    edit(p, p.credentials[0], p.newsletter);
+    manifest.contributes = structuredClone(sendgrid);
+    const c = manifest.contributes;
+    edit(c.provider[0], c.account, c.provider[0].newsletter, c);
   };
   const p = declaredPlugin(provider(() => {}));
   try {
@@ -404,20 +409,44 @@ test("a newsletter provider follows moss's own rules for it", () => {
   } finally {
     p.cleanup();
   }
-  expectDeclaredFail(provider((p) => (p.part = "comments")), /part is "newsletter"/);
+  // The shape moss read before the account was its own entry.
+  expectDeclaredFail(({ manifest }) => {
+    manifest.contributes = { provider: { part: "newsletter",
+      credentials: [{ kind: "key", env: "SENDGRID_API_KEY", url: "https://app.sendgrid.com/settings/api_keys", permission: "Full Access" }],
+      newsletter: sendgrid.provider[0].newsletter } };
+  }, /provider is a list/);
+  expectDeclaredFail(provider((_, __, ___, c) => delete c.account), /declares its `account`/);
+  expectDeclaredFail(provider((p) => (p.part = "comments")), /part is one of newsletter, address, analytics/);
+  expectDeclaredFail(provider((p) => (p.part = "host")), /a host is `deploy_target`/);
+  expectDeclaredFail(provider((p, _, __, c) => c.provider.push(structuredClone(p))), /listed twice/);
+  expectDeclaredFail(provider((p) => (p.credentials = [])), /`credentials`, which moss does not read/);
+  expectDeclaredFail(provider((p) => (p.analytics = { script: "https://a.example/s.js" })), /carries the analytics body/);
   expectDeclaredFail(provider((p) => (p.addresses = ["http://api.example.com"])), /addresses .* is not an https address/);
-  expectDeclaredFail(provider((p) => (p.credentials = [])), /exactly one credential/);
-  expectDeclaredFail(provider((p) => delete p.newsletter), /has a `newsletter` body/);
-  expectDeclaredFail(provider((_, k) => (k.url = "http://app.example.com/keys")), /credentials\.url .* is not an https address/);
+  expectDeclaredFail(provider((p) => (p.costs = [{ action: "send", amount: "0.1.0", unit: "USD", price_url: "https://x.example/p" }])), /amount is a decimal/);
+  expectDeclaredFail(provider((p) => (p.costs = [{ action: "send", amount: "0.10", unit: "usd", price_url: "https://x.example/p" }])), /unit is a currency code/);
+  expectDeclaredFail(provider((p) => delete p.newsletter), /has `needs` and a `newsletter` body/);
+  expectDeclaredFail(provider((p) => delete p.needs), /has `needs` and a `newsletter` body/);
+  expectDeclaredFail(provider((p) => (p.part = "analytics", p.analytics = p.newsletter, delete p.newsletter)), /analytics provider has code/);
+  expectDeclaredFail(provider((_, k) => (k.kind = "session")), /kind is "key" or "none"/);
+  expectDeclaredFail(provider((_, k) => (k.url = "http://app.example.com/keys")), /account\.url .* is not an https address/);
   expectDeclaredFail(provider((_, __, n) => (n.senders_url = "not a url")), /senders_url .* is not an https address/);
-  expectDeclaredFail(provider((_, k) => (k.prefix = "")), /prefix is 1 to 10/);
-  expectDeclaredFail(provider((_, k) => (k.prefix = "SG ")), /prefix is 1 to 10/);
+  expectDeclaredFail(provider((_, k) => (k.prefix = "SG ")), /prefix is at most 10/);
   expectDeclaredFail(provider((_, k) => (k.length = 3)), /length is longer than the prefix/);
+  expectDeclaredFail(provider((_, k) => (k.length = [64, 40])), /range runs from the fewest/);
   expectDeclaredFail(provider((_, k) => (k.length = 513)), /length is longer than the prefix/);
   expectDeclaredFail(provider((_, k) => (k.env = "sendgrid key")), /env is an environment variable name/);
   expectDeclaredFail(provider((_, k) => (k.name = "newsletter")), /name is not read/);
+  expectDeclaredFail(provider((_, k) => (k.permission = "Full Access")), /permission is not read/);
   expectDeclaredFail(provider((_, __, n) => (n.steps = [])), /steps holds 1 to 5 steps/);
   expectDeclaredFail(provider((_, __, n) => (n.steps = ["a", "b", "c", "d", "e", "f"])), /steps holds 1 to 5 steps/);
+  for (const ok of [(_, k) => (k.prefix = ""), (_, k) => (k.length = [40, 64])]) {
+    const q = declaredPlugin(provider(ok));
+    try {
+      assert.equal(validate(q.dir).ok, true);
+    } finally {
+      q.cleanup();
+    }
+  }
 });
 
 test("an entry that is present but empty is a JavaScript plugin missing its entry", () => {
