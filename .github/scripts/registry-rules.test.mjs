@@ -67,9 +67,10 @@ test("a loopback entry without a port is refused, since it reaches every local s
   }
 });
 
-test("a portless loopback entry stays beside the same host with a port, for moss that compares whole entries", () => {
-  assert.deepEqual(hostsProblems(["127.0.0.1", "127.0.0.1:5001", "*.localhost", "*.localhost:8080"]), []);
-  assert.match(hostsProblems(["127.0.0.1", "localhost:5001"]).join(), /loopback/);
+test("a portless loopback entry is refused beside the same host with a port too", () => {
+  for (const pair of [["127.0.0.1", "127.0.0.1:5001"], ["*.localhost", "*.localhost:8080"], ["127.0.0.1", "localhost:5001"]]) {
+    assert.match(hostsProblems(pair).join(), /loopback/, pair.join(" "));
+  }
 });
 
 test("a portless public host is still any port", () => {

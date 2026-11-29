@@ -290,14 +290,13 @@ export function networkProblems(manifest, readmeSection) {
   if (net.site !== undefined && typeof net.site !== "boolean") problems.push('"network.site" must be true or false');
   const text = readmeSection.toLowerCase();
   const entries = (Array.isArray(hosts) ? hosts : []).map((raw) => ({ raw, entry: hostEntry(raw) }));
-  const ported = new Set(entries.filter(({ entry }) => entry?.port).map(({ entry }) => entry.host));
   for (const { raw, entry } of entries) {
     if (!entry) {
       problems.push(`"network.hosts" entry ${JSON.stringify(raw)} is not a host name: write "api.example.com", "*.example.com" or "127.0.0.1:5001", with no scheme or path`);
       continue;
     }
-    if (!entry.port && isLoopback(entry.host) && !ported.has(entry.host)) {
-      problems.push(`"network.hosts" entry "${raw}" is a loopback address with no port, which would reach every service on the person's computer: list it with the port the plugin uses, e.g. "${raw}:5001" (the bare entry may stay beside it, for older moss)`);
+    if (!entry.port && isLoopback(entry.host)) {
+      problems.push(`"network.hosts" entry "${raw}" is a loopback address with no port, which would reach every service on the person's computer: list it with the port the plugin uses, e.g. "${raw}:5001"`);
     }
     if (!text.includes(entry.host.replace(/^\*\./, ""))) {
       problems.push(`README's "Network access" section does not mention ${entry.host}, which the manifest declares; say what the plugin does there`);
