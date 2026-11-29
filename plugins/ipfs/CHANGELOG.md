@@ -1,5 +1,11 @@
 # Changelog — moss-plugin-ipfs
 
+## 0.1.4
+
+### Changed
+
+- The bare `127.0.0.1` and `localhost` are gone from the hosts the plugin may reach, so it reaches only the local node's RPC (`:5001`) and gateway (`:8080`). Needs moss 0.15.30, the first that matches ports; older moss keeps 0.1.3.
+
 ## 0.1.3
 
 ### Changed
