@@ -36,7 +36,7 @@ jobs:
           set -euo pipefail
           dirs=$(git diff --name-only "$BASE_SHA"..."$HEAD_SHA" \
             | awk -F/ '$1 == "plugins" && NF >= 2 { print $1 "/" $2 }' | sort -u \
-            | while IFS= read -r dir; do [ -d "$dir" ] && printf '%s\n' "$dir"; done || true)
+            | while IFS= read -r dir; do if [ -d "$dir" ]; then printf '%s\n' "$dir"; fi; done)
           if [ -z "$dirs" ]; then echo "No plugin directories touched."; exit 0; fi
           # shellcheck disable=SC2086
           node .github/scripts/release-floor.mjs $dirs
