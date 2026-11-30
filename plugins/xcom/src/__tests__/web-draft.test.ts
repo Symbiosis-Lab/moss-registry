@@ -5,12 +5,12 @@ import { pool } from "../../../article-handoff";
 type StandIn = Awaited<ReturnType<typeof start>>;
 let x: StandIn;
 const realFetch = globalThis.fetch;
-const seen = { opened: [] as string[], fills: [] as { parts: unknown[] }[], toasts: [] as string[], order: [] as string[], files: {} as Record<string, string> };
+const seen = { opened: [] as string[], fills: [] as { parts: unknown[] }[], toasts: [] as string[], order: [] as string[], files: {} as Record<string, string>, ct0: "" };
 
 vi.mock("@symbiosis-lab/moss-api", () => ({
   getPluginCookie: async () => [
     { name: "auth_token", value: SESSION.auth_token },
-    { name: "ct0", value: SESSION.ct0 },
+    { name: "ct0", value: seen.ct0 || SESSION.ct0 },
     { name: "twid", value: SESSION.twid },
   ],
   fetchUrl: async (url: string) => {
@@ -52,7 +52,10 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
 const { publish_copy } = await import("../main");
 const { contentState, htmlBlocks, draftAddress } = await import("../web-draft");
 
-const PICTURES = Object.fromEntries(["a.png", "b.jpg", "c.webp", "d.avif", "e.svg"].map((n, i) => [`/p/${n}`, Buffer.alloc(1000 + i * 100, i + 1)]));
+const PICTURES = {
+  ...Object.fromEntries(["a.png", "b.jpg", "c.webp", "d.avif", "e.svg"].map((n, i) => [`/p/${n}`, Buffer.alloc(1000 + i * 100, i + 1)])),
+  "/p/big.png": Buffer.alloc(4 * 1024 * 1024 + 1000, 7),
+};
 
 function job(names: string[]) {
   const blocks = [{ html: '<h2>Autumn</h2><p>A <strong>walk</strong> by <a href="https://example.org/river">the river</a>.</p>' }, ...names.flatMap((n) => [{ picture: { url: `https://site.example/p/${n}`, alt: n } }, { html: `<p>After ${n}.</p>` }])];
@@ -76,7 +79,7 @@ const pictureTypes = (draft: { content_state: ReturnType<typeof contentState> })
 afterEach(async () => {
   vi.unstubAllGlobals();
   await x?.stop();
-  Object.assign(seen, { opened: [], fills: [], toasts: [], order: [], files: {} });
+  Object.assign(seen, { opened: [], fills: [], toasts: [], order: [], files: {}, ct0: "" });
 });
 
 describe("an X article made through X's web calls", () => {
@@ -119,6 +122,22 @@ describe("an X article made through X's web calls", () => {
     expect(seen.fills.length).toBeGreaterThan(0);
     expect(result.copy?.handoff).toMatchObject({ open_url: draftAddress(id), id });
     expect(JSON.parse(seen.files["web-draft-probe.json"])).toMatchObject({ op: "articleComposerUpdateContentMutation", draft: id });
+  });
+
+  it("hands a session whose ct0 X no longer accepts to the editor fill, making no draft", async () => {
+    seen.ct0 = "stale-ct0";
+    await run(["a.png"]);
+    expect(x.state.drafts.size).toBe(0);
+    expect(seen.opened[0]).toBe("https://x.com/compose/articles?action=create");
+    expect(seen.fills.length).toBeGreaterThan(0);
+    expect(JSON.parse(seen.files["web-draft-probe.json"])).toMatchObject({ status: 403, draft: null });
+  });
+
+  it("sends a picture larger than one upload segment in two, so X's total adds up", async () => {
+    await run(["big.png"]);
+    expect(x.state.appends.map((a: { segment_index: string }) => a.segment_index)).toEqual(["0", "1"]);
+    const [[, draft]] = [...x.state.drafts];
+    expect(pictureTypes(draft)).toEqual(["image/png"]);
   });
 
   it("uploads a picture the article shows twice once, in both places", async () => {

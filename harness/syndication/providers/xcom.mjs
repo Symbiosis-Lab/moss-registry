@@ -60,8 +60,9 @@ export async function start({ ids = IDS, answers = {}, hold = 0, holdMs = 1500, 
     // Everything below is the signed-in session's.
     const h = req.headers;
     const cookie = h.cookie ?? "";
-    const signed = cookie.includes(`auth_token=${SESSION.auth_token}`) && cookie.includes(`ct0=${SESSION.ct0}`) && h["x-csrf-token"] === SESSION.ct0 && h.authorization === `Bearer ${WEB_BEARER}`;
-    if (!signed) return refuse(401, { errors: [{ code: 32, message: "Could not authenticate you." }] });
+    if (!cookie.includes(`auth_token=${SESSION.auth_token}`) || h.authorization !== `Bearer ${WEB_BEARER}`) return refuse(401, { errors: [{ code: 32, message: "Could not authenticate you." }] });
+    // X refuses a stale or missing ct0 on a live session with 403, not 401.
+    if (!cookie.includes(`ct0=${SESSION.ct0}`) || h["x-csrf-token"] !== SESSION.ct0) return refuse(403, { errors: [{ code: 353, message: "This request requires a matching csrf cookie and header." }] });
 
     if (host === "upload.x.com" && url.pathname === "/i/media/upload.json") {
       const q = Object.fromEntries(url.searchParams);
