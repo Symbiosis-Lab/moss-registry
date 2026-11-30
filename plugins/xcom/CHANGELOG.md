@@ -3,7 +3,6 @@
 ## 0.5.1
 
 - When X's editor can't open, the send says so and why, instead of "Draft saved in X". A draft already on X still counts as saved.
-- The editor appears once the article is in it, not blank first. Needs the moss version that adds this; older versions show the editor as before.
 - Pictures X didn't take are listed with the send, not only in the log.
 
 ## 0.5.0

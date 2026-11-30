@@ -3,7 +3,6 @@
 ## 0.2.2
 
 - When Substack's editor can't open, the send says so and why, instead of "Draft saved in Substack". A draft already on Substack still counts as saved.
-- The editor appears once the article is in it, not blank first.
 
 ## 0.2.1
 
