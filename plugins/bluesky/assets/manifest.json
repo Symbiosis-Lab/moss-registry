@@ -1,18 +1,17 @@
 {
   "name": "bluesky",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "display_name": "Bluesky",
   "description": "Post a copy of each new post to your Bluesky account, linked back to your site",
   "author": "Symbiosis Lab",
-  "min_moss_version": "0.15.27",
+  "min_moss_version": "0.15.29",
   "preview": true,
   "entry": "main.bundle.js",
   "network": {
     "hosts": [
-      "bsky.social"
-    ],
-    "setting_hosts": [
-      "service"
+      "bsky.social",
+      "*.bsky.network",
+      "plc.directory"
     ]
   },
   "global_name": "BlueskyPlugin",
@@ -21,15 +20,14 @@
   "contributes": {
     "channel": {
       "display_name": "Bluesky",
+      "login": true,
       "setup": {
         "settings": [
-          { "key": "handle", "type": "string", "required": true, "label": "Handle", "description": "Your Bluesky handle, such as alex.bsky.social or your own domain." },
-          { "key": "app_password", "type": "secret", "label": "App password", "description": "Made in Bluesky under Settings, Privacy and security, App passwords. It can post but not change your account." },
-          { "key": "service", "type": "string", "label": "Server", "description": "The server your account lives on. Leave it as it is unless you run your own.", "default": "https://bsky.social" }
+          { "key": "session", "type": "secret", "label": "Session", "hidden": true }
         ]
       },
       "syndication": {
-        "forms": ["short", "thread", "teaser"],
+        "forms": ["short", "thread"],
         "max_chars": 300,
         "counting": "graphemes",
         "idempotent": true

@@ -5,7 +5,10 @@
  * Mastodon, GoToSocial and other servers share.
  */
 
-import { getSecret } from "@symbiosis-lab/moss-api";
+import { accountOf, login, logout, session, type Session } from "./sign-in";
+
+// moss calls each hook by name on the bundle's global, never through `default`.
+export { login, logout };
 
 export interface Part {
   text: string;
@@ -19,7 +22,6 @@ export interface CopyJob {
   post: { url: string; source_path: string; title: string; lang?: string | null; date?: string | null };
   form?: "short" | "thread" | "teaser";
   parts?: Part[];
-  teaser?: { title: string; description: string; url: string; cover?: string | null } | null;
   previous?: { id: string; url: string; parts?: { id: string; url: string }[] } | null;
   config: Record<string, unknown>;
 }
@@ -35,6 +37,10 @@ export interface CopyResult {
     parts?: { id: string; url: string }[];
     /** `copy_account`: the signed-in account, as its server and id. */
     account?: string;
+    /** `copy_account`: the account as the person knows it, `@name@server`. */
+    name?: string;
+    /** `copy_account`: the server refused the token; someone signs in again. */
+    signed_out?: boolean;
     refused?: { cause: Cause; message?: string };
   } | null;
 }
@@ -57,19 +63,13 @@ export class ApiError extends Error {
   }
 }
 
-interface Account {
-  server: string;
-  token: string;
+async function account(config: Record<string, unknown>): Promise<Session> {
+  const s = await session(config);
+  if (!s) throw new ApiError(401, "Sign in to Mastodon first");
+  return s;
 }
 
-async function account(job: { config: Record<string, unknown> }): Promise<Account> {
-  const server = String(job.config.server ?? "").replace(/\/+$/, "");
-  const token = await getSecret("access_token");
-  if (!server || !token) throw new ApiError(401, "connect Mastodon first: your server's address and an access token");
-  return { server, token };
-}
-
-async function call(a: Account, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<any> {
+async function call(a: Session, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<any> {
   const r = await fetch(`${a.server}${path}`, {
     method,
     headers: { authorization: `Bearer ${a.token}`, ...(body ? { "content-type": "application/json" } : {}), ...headers },
@@ -122,9 +122,9 @@ export function plainText(html: string): string {
 const same = (a: string, b: string) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 
 export async function publish_copy(job: CopyJob): Promise<CopyResult> {
-  let a: Account;
+  let a: Session;
   try {
-    a = await account(job);
+    a = await account(job.config);
   } catch (e) {
     return refused(e);
   }
@@ -158,7 +158,7 @@ const PAGES = 10;
 const later = (a: string, b: string) => (a.length !== b.length ? a.length > b.length : a > b);
 
 /** The author's own statuses after `id`, or null when they fill every page read. */
-async function statusesAfter(a: Account, me: string, id: string): Promise<Status[] | null> {
+async function statusesAfter(a: Session, me: string, id: string): Promise<Status[] | null> {
   const all: Status[] = [];
   let after = id;
   for (let page = 0; page < PAGES; page++) {
@@ -188,7 +188,7 @@ const unsure = (why: string): CopyResult => ({
  */
 export async function find_copy(job: CopyJob): Promise<CopyResult> {
   try {
-    const a = await account(job);
+    const a = await account(job.config);
     const me = await call(a, "GET", "/api/v1/accounts/verify_credentials");
     const statuses: Status[] = await call(a, "GET", `/api/v1/accounts/${me.id}/statuses?limit=40&exclude_replies=true`);
     const parts = job.parts ?? [];
@@ -224,7 +224,7 @@ export async function update_copy(job: CopyJob): Promise<CopyResult> {
     return { success: false, message, copy: { refused: { cause: "content", message } } };
   }
   try {
-    const a = await account(job);
+    const a = await account(job.config);
     for (let i = 0; i < ids.length; i++) {
       // GoToSocial refuses an edit that changes nothing, and Mastodon would record it as one.
       const current: Status = await call(a, "GET", `/api/v1/statuses/${ids[i]}`);
@@ -241,7 +241,7 @@ export async function update_copy(job: CopyJob): Promise<CopyResult> {
 
 export async function delete_copy(job: CopyJob): Promise<CopyResult> {
   try {
-    const a = await account(job);
+    const a = await account(job.config);
     const previous = job.previous;
     if (!previous) return { success: true };
     for (const id of [...(previous.parts ?? []).map((p) => p.id).reverse(), previous.id]) {
@@ -261,14 +261,17 @@ export async function delete_copy(job: CopyJob): Promise<CopyResult> {
 /** The account moss keeps each copy with: an account id is unique only on its own server. */
 export async function copy_account(query: { channel: string; config: Record<string, unknown> }): Promise<CopyResult> {
   try {
-    const a = await account(query);
+    const a = await account(query.config);
     const me = await call(a, "GET", "/api/v1/accounts/verify_credentials");
-    return { success: true, copy: { account: `${new URL(a.server).host}/${me.id}` } };
+    const { id, name } = accountOf(a.server, me);
+    return { success: true, copy: { account: id, name } };
   } catch (e) {
+    // A token the server refuses, or none at all, is a definite answer: signed out.
+    if (e instanceof ApiError && e.status === 401) return { success: true, copy: { signed_out: true } };
     return refused(e);
   }
 }
 
-const MastodonPlugin = { publish_copy, find_copy, update_copy, delete_copy, copy_account };
+const MastodonPlugin = { login, logout, publish_copy, find_copy, update_copy, delete_copy, copy_account };
 (globalThis as unknown as { MastodonPlugin: typeof MastodonPlugin }).MastodonPlugin = MastodonPlugin;
 export default MastodonPlugin;

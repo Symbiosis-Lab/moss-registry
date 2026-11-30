@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+- A page too long for one post and its thread is refused; moss no longer sends an opening with a link card.
+- Signs in through Bluesky's own sign-in page, in your browser: press "Sign in to Bluesky" and approve moss there. No handle or app password to fill in. An account connected with an app password signs in once more.
+- Bluesky's sign-in page names moss, and keeps you signed in for as long as Bluesky keeps its own apps signed in.
+- Signing out revokes the sign-in at Bluesky.
+- Signs in accounts Bluesky hosts. An account on a server you run yourself, which an app password could reach before, cannot sign in yet.
+- Names the account it is signed in to as its handle, and says when Bluesky has signed moss out, so moss asks you to sign in again rather than failing at publish.
+- Closing the sign-in, or declining on Bluesky's page, cancels it rather than showing an error.
+- Needs moss 0.15.29 or later.
+
 ## 0.2.1
 
 ### Added
