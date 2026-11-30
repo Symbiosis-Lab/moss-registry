@@ -95,6 +95,8 @@ describeFeature(feature, ({ Scenario, BeforeEachScenario, AfterEachScenario }) =
       moss_dir: `${projectPath}/.moss`,
       output_dir: `${projectPath}/.moss/build/site`,
       site_files: scenarioSiteFiles,
+      site_dir: "/tmp/moss-deploy/gen-1",
+      index_file: "/tmp/moss-deploy/gen-1.index",
       project_info: {
         total_files: 10,
         homepage_file: "index.md",
@@ -271,7 +273,7 @@ describeFeature(feature, ({ Scenario, BeforeEachScenario, AfterEachScenario }) =
 
     And("the GitHub Actions workflow already exists", () => {
       // deployViaGitPush returns DeployResult
-      vi.mocked(deployViaGitPush).mockResolvedValue({ commitSha: "new-commit-sha", orphanSha: "orphan-sha", treeChanged: true });
+      vi.mocked(deployViaGitPush).mockResolvedValue({ orphanSha: "orphan-sha", treeChanged: true });
 
       // Pages status check
       vi.mocked(checkPagesStatus).mockResolvedValue({ status: "built" });
@@ -317,7 +319,7 @@ describeFeature(feature, ({ Scenario, BeforeEachScenario, AfterEachScenario }) =
 
     And("the GitHub Actions workflow does not exist", () => {
       // deployViaGitPush returns DeployResult
-      vi.mocked(deployViaGitPush).mockResolvedValue({ commitSha: "first-commit-sha", orphanSha: "orphan-sha", treeChanged: true });
+      vi.mocked(deployViaGitPush).mockResolvedValue({ orphanSha: "orphan-sha", treeChanged: true });
 
       // Pages status check
       vi.mocked(checkPagesStatus).mockResolvedValue({ status: "built" });

@@ -1,8 +1,8 @@
 /**
  * GitHub Deployer Plugin
  *
- * Deploys sites to GitHub Pages via git push to the gh-pages branch.
- * On first-time deploy, also pushes source files to the main branch.
+ * Deploys the built site to GitHub Pages via git push to the gh-pages branch.
+ * The folder's own files are never pushed.
  *
  * Authentication:
  * - Uses OAuth Device Flow for browser-based GitHub login
@@ -177,9 +177,8 @@ async function checkSiteReachable(
  * This capability:
  * 0. Validates requirements (git repo, GitHub remote, built site)
  * 1. Ensures authentication (prompts login if needed)
- * 2. Pushes source files to main branch (first-time only, non-fatal)
- * 3. Force-pushes built site to gh-pages via git CLI
- * 4. Verifies deployment is live
+ * 2. Force-pushes the built site to gh-pages via git CLI
+ * 3. Verifies deployment is live
  */
 async function deploy(context: DeployContext): Promise<HookResult> {
   setCurrentHookName("deploy");
@@ -189,7 +188,7 @@ async function deploy(context: DeployContext): Promise<HookResult> {
   // Pre-flight: find git; if this machine has none, offer its download and wait.
   await reportProgress("configuring", 1, 10, "Checking git...");
   const gitPath = (await resolveGitPath()) ?? (await waitForGit());
-  // Publishing runs readlink, rm and sh, which Windows lacks; a moss-resolved
+  // Publishing runs rm and sh, which Windows lacks; a moss-resolved
   // git at a drive-letter path is how a plugin can tell it is on Windows.
   if (gitPath && /^[A-Za-z]:[\\/]/.test(gitPath)) {
     const msg = "Publishing to GitHub Pages from Windows arrives in the next moss update.";
@@ -212,6 +211,12 @@ async function deploy(context: DeployContext): Promise<HookResult> {
       return { success: false, message: msg };
     }
     console.log(`   Site files: ${context.site_files.length} files ready`);
+    const { site_dir: siteDir, index_file: indexFile } = context;
+    if (!siteDir || !indexFile) {
+      const msg = "Update moss to publish with this plugin.";
+      await reportError(msg, "validation", true);
+      return { success: false, message: msg };
+    }
 
     // Phase 0: the account, before anything that needs it. Signing in is the
     // setup gate's job — `check_setup` ran on the Publish click and offered
@@ -268,10 +273,10 @@ async function deploy(context: DeployContext): Promise<HookResult> {
     // Phase 2: Verify repository exists (fail fast with clear error)
     await verifyRepoExists(owner, repoName, token);
 
-    // The deploy's slow tail (source backup to main, the Pages-API liveness
-    // check) is reported as it happens. moss counts a host call in flight as
+    // The deploy's slow tail (the Pages-API liveness check) is reported as it
+    // happens. moss counts a host call in flight as
     // activity (ADR-072), so nothing has to be said to stay alive.
-    let deployResult: DeployResult = { commitSha: "", orphanSha: "", treeChanged: false };
+    let deployResult: DeployResult = { orphanSha: "", treeChanged: false };
 
     // Use context.domain from DeployContext (populated by Rust from .moss/config.toml).
     // Fall back to GitHub Pages API safety net if local config is missing
@@ -289,8 +294,6 @@ async function deploy(context: DeployContext): Promise<HookResult> {
       }
     }
 
-    // Single deploy: commits source + .moss/build/site/, pushes to main,
-    // then extracts .moss/build/site/ tree as orphan commit → gh-pages
     deployResult = await deployViaGitPush({
       owner,
       repo: repoName,
@@ -298,11 +301,11 @@ async function deploy(context: DeployContext): Promise<HookResult> {
       gitPath,
       domain,
       siteFiles: context.site_files,
+      siteDir,
+      indexFile,
       onProgress: (percent, message) => {
-        // The plugin emits percent=100 once when gh-pages push lands
-        // ("Deployed!"), then again with a different message for the
-        // post-deploy source backup. From the user's side the publish is done
-        // at that boundary, so the tail reports "verifying", not "deploying".
+        // percent=100 is the gh-pages push landing ("Deployed!"); what follows
+        // is the liveness check, so it reports "verifying", not "deploying".
         if (percent >= 100) {
           reportProgress("verifying", 10, 10, message);
         } else {
@@ -325,10 +328,7 @@ async function deploy(context: DeployContext): Promise<HookResult> {
     // Generate pages URL (github.io) for API operations and display URL for user-facing messages
     const pagesUrl = buildPagesUrl(owner, repoName);
     const displayUrl = domain ? `https://${domain}` : pagesUrl;
-    const { commitSha, orphanSha, treeChanged } = deployResult;
-
-    // Use treeChanged (gh-pages content) for primary UI, not commitSha (source backup).
-    // The gh-pages push always runs; commitSha only reflects source backup to main.
+    const { orphanSha, treeChanged } = deployResult;
     const deployed = treeChanged;
 
     // Log the deployment result with URL immediately
@@ -343,7 +343,6 @@ async function deploy(context: DeployContext): Promise<HookResult> {
     // Phase 9: Two-stage deployment verification
     // Stage 1: GitHub API build status (uses github.io URL)
     // Stage 2: HTTP reachability check against displayUrl (verifies actual access)
-    // Always verify when tree changed — don't gate on commitSha (source backup).
     let isLive = false;
     let liveError: string | undefined;
     if (deployed) {
@@ -452,7 +451,6 @@ async function deploy(context: DeployContext): Promise<HookResult> {
           repo_url: `https://github.com/${owner}/${repoName}`,
           branch: "gh-pages",
           was_first_setup: String(wasFirstSetup),
-          commit_sha: commitSha,
           is_live: String(isLive),
         },
         dns_target: dnsTarget,

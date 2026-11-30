@@ -2,8 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+
+- (`1.6.5`) The manifest lists the hosts the plugin contacts: `github.com`, `api.github.com`, `*.github.io` and the site's own address. moss refuses a plugin's request to any host it does not list.
+
 ### Fixed
 
+- (`1.6.5`) Publishing sends only your built site. It no longer pushes your folder's own files to the repository's `main` branch after the site is live. Files an earlier version pushed there stay until you delete them from the repository. `DeployResult.commitSha` and the deployment's `commit_sha` metadata are removed, and the manifest no longer requests `sh` or `find`.
+- (`1.6.4`) Publishing no longer fails for people whose git signs every commit with a key held in their SSH agent. The deploy commits moss makes are left unsigned, since moss no longer hands a plugin's programs your SSH agent.
+- (`1.6.4`) Publishing reads the copy of your site that moss sets aside for the publish, so a build or cleanup that runs meanwhile can no longer change what goes to GitHub Pages; if that copy loses a file, nothing is pushed and the publish says so. Publishing also stops touching your folder's own git staging area. Needs moss 0.15.20 or newer.
 - (`1.6.3`) Publishing works again. Since moss 0.15.1 keeps the built site in `.moss/build.nosync/`, the plugin looked for it in the old place and every publish stopped with "Cannot locate current generation". It now reads the new place, still reads the old one on earlier moss, and stops with git's own reason if the build cannot be staged instead of going on to publish nothing. The build is taken back out of git's index once its tree is written, so the copy of your source pushed to `main` never carries it.
 - (`1.6.3`) Pages marked `draft: true` are no longer published to GitHub Pages. moss builds drafts for the preview and leaves them off the list of files it hands a deploy plugin; the plugin staged the whole build instead of that list.
 - (`1.6.3`) The copy of your site's source that publishing pushes to the repository's `main` branch leaves out pages marked `draft: true`, so a public repository never shows a draft. A draft already on `main` is removed from it at the next publish; its earlier commits remain in the repository's history.

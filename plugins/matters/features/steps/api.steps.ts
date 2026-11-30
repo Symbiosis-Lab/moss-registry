@@ -4,11 +4,9 @@ import {
   apiConfig,
   graphqlQueryPublic,
   USER_ARTICLES_QUERY,
-  USER_COLLECTIONS_QUERY,
 } from "../../src/api";
 import type {
   UserArticlesQuery,
-  UserCollectionsQuery,
   UserProfileQuery,
 } from "../../src/__generated__/types";
 
@@ -18,7 +16,6 @@ describeFeature(feature, ({ Scenario }) => {
   // Test state
   let articlesResult: UserArticlesQuery | null = null;
   let profileResult: UserProfileQuery | null = null;
-  let collectionsResult: UserCollectionsQuery | null = null;
   let allArticles: NonNullable<NonNullable<UserArticlesQuery["user"]>["articles"]["edges"]> = [];
   let queryError: Error | null = null;
 
@@ -129,28 +126,6 @@ describeFeature(feature, ({ Scenario }) => {
       expect(profileResult?.user).not.toBeNull();
       expect(profileResult?.user?.userName).toBeDefined();
       expect(profileResult?.user?.displayName).toBeDefined();
-    });
-  });
-
-  Scenario("Fetch user collections", ({ Given, When, Then }) => {
-    Given("the matters.icu test environment", () => {
-      apiConfig.endpoint = "https://server.matters.icu/graphql";
-      apiConfig.queryMode = "user";
-    });
-
-    When("I query collections for user {string}", async (_ctx, userName: string) => {
-      collectionsResult = await graphqlQueryPublic<UserCollectionsQuery>(
-        USER_COLLECTIONS_QUERY,
-        { userName }
-      );
-    });
-
-    Then("I should receive a list of collections or empty list", () => {
-      // User might have no collections, which is valid
-      expect(collectionsResult?.user).not.toBeNull();
-      expect(collectionsResult?.user?.collections).toBeDefined();
-      // edges can be empty array or array with items - both are valid
-      expect(Array.isArray(collectionsResult?.user?.collections.edges)).toBe(true);
     });
   });
 

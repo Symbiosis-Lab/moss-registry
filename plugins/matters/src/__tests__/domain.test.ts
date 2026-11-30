@@ -10,10 +10,7 @@ import {
   loginUrl,
   articleUrl,
   isMattersUrl,
-  isInternalMattersLink,
   extractShortHash,
-  collectionUrl,
-  extractCollectionId,
   resetDomain,
 } from "../domain";
 
@@ -206,46 +203,6 @@ describe("Domain Module", () => {
     });
   });
 
-  describe("isInternalMattersLink", () => {
-    it("matches user's own content on default domain", async () => {
-      await initializeDomain();
-      expect(
-        isInternalMattersLink(
-          "https://matters.town/@alice/my-post-abc",
-          "alice"
-        )
-      ).toBe(true);
-      expect(
-        isInternalMattersLink(
-          "https://matters.town/@bob/other-post-abc",
-          "alice"
-        )
-      ).toBe(false);
-    });
-
-    it("matches user's own content on configured domain", async () => {
-      ctx.filesystem.setFile(
-        `${ctx.projectPath}/.moss/plugins/${PLUGIN_NAME}/config.json`,
-        JSON.stringify({ domain: "matters.icu" })
-      );
-      await initializeDomain();
-
-      expect(
-        isInternalMattersLink(
-          "https://matters.icu/@alice/my-post-abc",
-          "alice"
-        )
-      ).toBe(true);
-      // Should NOT match matters.town when configured to matters.icu
-      expect(
-        isInternalMattersLink(
-          "https://matters.town/@alice/my-post-abc",
-          "alice"
-        )
-      ).toBe(false);
-    });
-  });
-
   describe("getDomain", () => {
     it("returns default before initialization", () => {
       expect(getDomain()).toBe("matters.town");
@@ -383,34 +340,3 @@ describe("extractShortHash", () => {
 // ============================================================================
 // Collection URLs — pure URL construction/parsing (no Tauri context needed)
 // ============================================================================
-
-describe("collectionUrl / extractCollectionId", () => {
-  it("builds the canonical Matters collection URL", () => {
-    expect(collectionUrl("guo", "Q29sbGVjdGlvbjo0ODQx")).toBe(
-      "https://matters.town/@guo/collections/Q29sbGVjdGlvbjo0ODQx"
-    );
-  });
-
-  it("round-trips: extractCollectionId(collectionUrl(...)) returns the id", () => {
-    const id = "Q29sbGVjdGlvbjo0ODQx";
-    expect(extractCollectionId(collectionUrl("guo", id))).toBe(id);
-  });
-
-  it("extracts the id from a collection URL with query/fragment", () => {
-    expect(
-      extractCollectionId("https://matters.town/@guo/collections/Q29sbGVjdGlvbjoxMzI?utm=x#top")
-    ).toBe("Q29sbGVjdGlvbjoxMzI");
-  });
-
-  it("returns null for article URLs", () => {
-    expect(
-      extractCollectionId("https://matters.town/@guo/下一代开放互联网-vt5utvta7h49")
-    ).toBe(null);
-  });
-
-  it("returns null for short-link and invalid URLs", () => {
-    expect(extractCollectionId("https://matters.town/a/aj5szksg7ppa")).toBe(null);
-    expect(extractCollectionId("not a url")).toBe(null);
-    expect(extractCollectionId("https://matters.town/@guo/collections/")).toBe(null);
-  });
-});

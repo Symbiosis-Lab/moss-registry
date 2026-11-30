@@ -144,16 +144,6 @@ export function articleUrl(
   return `https://${currentDomain}/@${userName}/${slug}-${shortHash}`;
 }
 
-/**
- * Get the published collection URL.
- *
- * Collection ids are Matters global ids (base64, e.g. "Q29sbGVjdGlvbjo0ODQx");
- * encode defensively so an id with reserved characters still forms a valid URL.
- */
-export function collectionUrl(userName: string, collectionId: string): string {
-  return `https://${currentDomain}/@${userName}/collections/${encodeURIComponent(collectionId)}`;
-}
-
 // ============================================================================
 // URL Matchers
 // ============================================================================
@@ -200,44 +190,4 @@ export function extractShortHash(url: string): string | null {
   const last = segments[segments.length - 1];
   const hyphen = last.lastIndexOf("-");
   return hyphen === -1 ? null : last.substring(hyphen + 1) || null;
-}
-
-/**
- * Extract the Matters collection id from a collection URL.
- *
- * Matches the canonical form /@user/collections/<id> (absolute or
- * root-relative). Returns null for anything else, including article URLs.
- */
-export function extractCollectionId(url: string): string | null {
-  let path: string;
-  try {
-    path = new URL(url, "https://matters.town").pathname;
-  } catch {
-    return null;
-  }
-
-  const segments = path.split("/").filter(Boolean);
-  if (segments.length < 3) return null;
-  if (!segments[0].startsWith("@") || segments[1] !== "collections") return null;
-
-  try {
-    return decodeURIComponent(segments[2]) || null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Check if a URL points to the current user's content on the configured domain
- */
-export function isInternalMattersLink(
-  url: string,
-  userName: string
-): boolean {
-  // Escape backslashes in domain before escaping dots for regex
-  const escapedDomain = currentDomain.replace(/\\/g, "\\\\").replace(/\./g, "\\.");
-  const pattern = new RegExp(
-    `^https?://${escapedDomain}/@${userName}/`
-  );
-  return pattern.test(url);
 }

@@ -63,15 +63,9 @@ vi.mock("../config", () => ({
   saveConfig: (...args: unknown[]) => mockSaveConfig(...args),
 }));
 
-vi.mock("../sync", () => ({
+vi.mock("../pages", () => ({
   detectBoundUser: (...args: unknown[]) => mockDetectBoundUser(...args),
-  syncToLocalFiles: vi.fn().mockResolvedValue({
-    result: { created: 0, updated: 0, skipped: 0, errors: [] },
-    articlePathMap: new Map(),
-    syncedCollectionIds: [],
-  }),
   scanLocalArticles: vi.fn().mockResolvedValue([]),
-  nextKnownCollectionIds: vi.fn().mockReturnValue([]),
 }));
 
 vi.mock("../credential", () => ({
@@ -86,7 +80,6 @@ vi.mock("../credential", () => ({
 }));
 
 vi.mock("../api", () => ({
-  fetchAllArticlesSince: vi.fn().mockResolvedValue({ articles: [], userName: "testuser" }),
   fetchAllDraftsSince: vi.fn().mockResolvedValue([]),
   fetchAllCollections: vi.fn().mockResolvedValue([]),
   fetchUserProfile: (...args: unknown[]) => mockFetchUserProfile(...args),
@@ -121,18 +114,9 @@ vi.mock("../utils", () => ({
   formatArticleSyncSummary: vi.fn(() => "articles synced"),
 }));
 
-vi.mock("../progress", () => ({
-  overallProgress: vi.fn().mockReturnValue(0),
-}));
-
 vi.mock("../converter", () => ({
   parseFrontmatter: vi.fn(),
   regenerateFrontmatter: vi.fn(),
-}));
-
-vi.mock("../downloader", () => ({
-  downloadMediaAndUpdate: vi.fn().mockResolvedValue({ imagesDownloaded: 0, imagesSkipped: 0, errors: [] }),
-  rewriteAllInternalLinks: vi.fn().mockResolvedValue({ linksRewritten: 0 }),
 }));
 
 vi.mock("../social", () => ({
@@ -149,16 +133,10 @@ import { process } from "../main";
 // ============================================================================
 
 describe("process hook binding guard", () => {
-  // sync_on_build must be true here: since the auto-import-off fix, process()
-  // returns before the binding guard even runs when it's false (no task, no
-  // receipt — see auth-routing.test.ts's sync_on_build:false tests for that
-  // path). These tests exercise the binding guard itself, so the setting has
-  // to be on; the mocks above (../sync, ../downloader, ../social, ../utils)
-  // exist so the full import pipeline that follows binding completes cleanly.
   const baseContext = {
     project_path: "/test-project",
     moss_dir: "/test-project/.moss",
-    config: { sync_on_build: true },
+    config: {},
     project_info: { homepage_file: null, lang: "en" },
   };
 
@@ -206,6 +184,28 @@ describe("process hook binding guard", () => {
     );
     // Should NOT have opened the login browser
     expect(mockOpenBrowser).not.toHaveBeenCalled();
+  });
+
+  it("leaves a folder the person signed out unbound in a background build, even with Matters articles in it", async () => {
+    mockGetConfig.mockResolvedValue({ signedOut: true, userName: "bob" });
+    mockDetectBoundUser.mockResolvedValue("bob");
+
+    const result = await process(baseContext);
+
+    expect(result.success).toBe(true);
+    expect(mockDetectBoundUser).not.toHaveBeenCalled();
+    expect(mockSaveConfig).not.toHaveBeenCalled();
+    expect(mockOpenBrowser).not.toHaveBeenCalled();
+  });
+
+  it("asks a person who starts a run in a signed-out folder to sign in, rather than binding it from its articles", async () => {
+    mockGetConfig.mockResolvedValue({ signedOut: true, userName: "bob" });
+    mockDetectBoundUser.mockResolvedValue("bob");
+
+    await process({ ...baseContext, trigger: "settings_manual" });
+
+    expect(mockDetectBoundUser).not.toHaveBeenCalled();
+    expect(mockOpenBrowser).toHaveBeenCalled();
   });
 
   it("skips sync gracefully when user closes login window on unbound project", async () => {

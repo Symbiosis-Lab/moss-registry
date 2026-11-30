@@ -2,26 +2,18 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   GRAPHQL_ENDPOINT,
   ARTICLES_QUERY,
-  DRAFTS_QUERY,
-  COLLECTIONS_QUERY,
   PROFILE_QUERY,
   ARTICLE_COMMENTS_QUERY,
-  ARTICLE_DONATIONS_QUERY,
-  ARTICLE_APPRECIATIONS_QUERY,
   PUT_DRAFT_MUTATION,
-  PUT_COLLECTION_MUTATION,
   USER_ARTICLES_QUERY,
-  USER_COLLECTIONS_QUERY,
   USER_PROFILE_QUERY,
   apiConfig,
-  fetchAllDraftsSince,
   fetchArticleComments,
   fetchAllArticleCommentCounts,
   VIEWER_ARTICLE_COMMENT_COUNTS_QUERY,
   USER_ARTICLE_COMMENT_COUNTS_QUERY,
 } from "../api";
 import { clearTokenCache } from "../credential";
-import type { MattersDraft } from "../types";
 
 // Mock the SDK's getPluginCookie, httpPost, and plugin storage
 import * as keystore from "./helpers/secret-store-mock";
@@ -57,18 +49,6 @@ describe("API Constants", () => {
     expect(ARTICLES_QUERY).toContain("pageInfo");
   });
 
-  it("DRAFTS_QUERY includes required fields", () => {
-    expect(DRAFTS_QUERY).toContain("MeDrafts");
-    expect(DRAFTS_QUERY).toContain("drafts");
-    expect(DRAFTS_QUERY).toContain("title");
-    expect(DRAFTS_QUERY).toContain("content");
-  });
-
-  it("COLLECTIONS_QUERY includes required fields", () => {
-    expect(COLLECTIONS_QUERY).toContain("MeCollections");
-    expect(COLLECTIONS_QUERY).toContain("collections");
-    expect(COLLECTIONS_QUERY).toContain("articles");
-  });
 });
 
 describe("clearTokenCache", () => {
@@ -84,18 +64,6 @@ describe("clearTokenCache", () => {
 describe("GraphQL Query Structure", () => {
   it("ARTICLES_QUERY requests pagination with 50 items", () => {
     expect(ARTICLES_QUERY).toContain("first: 50");
-  });
-
-  it("DRAFTS_QUERY requests pagination with 50 items", () => {
-    expect(DRAFTS_QUERY).toContain("first: 50");
-  });
-
-  it("COLLECTIONS_QUERY requests pagination with 50 items", () => {
-    expect(COLLECTIONS_QUERY).toContain("first: 50");
-  });
-
-  it("COLLECTIONS_QUERY requests up to 100 articles per collection", () => {
-    expect(COLLECTIONS_QUERY).toContain("first: 100");
   });
 
   it("ARTICLES_QUERY filters by active state", () => {
@@ -114,27 +82,6 @@ describe("Social Data Queries", () => {
     expect(ARTICLE_COMMENTS_QUERY).toContain("replyTo");
   });
 
-  it("ARTICLE_DONATIONS_QUERY includes required fields", () => {
-    expect(ARTICLE_DONATIONS_QUERY).toContain("ArticleDonations");
-    expect(ARTICLE_DONATIONS_QUERY).toContain("donations");
-    expect(ARTICLE_DONATIONS_QUERY).toContain("shortHash");
-    expect(ARTICLE_DONATIONS_QUERY).toContain("sender");
-    expect(ARTICLE_DONATIONS_QUERY).toContain("userName");
-  });
-
-  it("ARTICLE_APPRECIATIONS_QUERY includes required fields", () => {
-    expect(ARTICLE_APPRECIATIONS_QUERY).toContain("ArticleAppreciations");
-    expect(ARTICLE_APPRECIATIONS_QUERY).toContain("appreciationsReceived");
-    expect(ARTICLE_APPRECIATIONS_QUERY).toContain("shortHash");
-    expect(ARTICLE_APPRECIATIONS_QUERY).toContain("amount");
-    expect(ARTICLE_APPRECIATIONS_QUERY).toContain("sender");
-  });
-
-  it("Social queries use pagination with 50 items", () => {
-    expect(ARTICLE_COMMENTS_QUERY).toContain("first: 50");
-    expect(ARTICLE_DONATIONS_QUERY).toContain("first: 50");
-    expect(ARTICLE_APPRECIATIONS_QUERY).toContain("first: 50");
-  });
 });
 
 describe("Syndication Mutations", () => {
@@ -148,13 +95,6 @@ describe("Syndication Mutations", () => {
     expect(PUT_DRAFT_MUTATION).toContain("article");
   });
 
-  it("PUT_COLLECTION_MUTATION includes required fields", () => {
-    expect(PUT_COLLECTION_MUTATION).toContain("PutCollection");
-    expect(PUT_COLLECTION_MUTATION).toContain("putCollection");
-    expect(PUT_COLLECTION_MUTATION).toContain("PutCollectionInput");
-    expect(PUT_COLLECTION_MUTATION).toContain("id");
-    expect(PUT_COLLECTION_MUTATION).toContain("title");
-  });
 });
 
 describe("User Queries (Public)", () => {
@@ -165,13 +105,6 @@ describe("User Queries (Public)", () => {
     expect(USER_ARTICLES_QUERY).toContain("shortHash");
     expect(USER_ARTICLES_QUERY).toContain("createdAt");
     expect(USER_ARTICLES_QUERY).toContain("revisedAt");
-  });
-
-  it("USER_COLLECTIONS_QUERY includes required fields", () => {
-    expect(USER_COLLECTIONS_QUERY).toContain("UserCollections");
-    expect(USER_COLLECTIONS_QUERY).toContain("$userName: String!");
-    expect(USER_COLLECTIONS_QUERY).toContain("collections");
-    expect(USER_COLLECTIONS_QUERY).toContain("articles");
   });
 
   it("USER_PROFILE_QUERY includes required fields", () => {
@@ -229,116 +162,6 @@ describe("API Configuration", () => {
     apiConfig.queryMode = "user";
     expect(apiConfig.queryMode).toBe("user");
     apiConfig.queryMode = originalMode; // Reset
-  });
-});
-
-describe("fetchAllDraftsSince", () => {
-  const mockPluginFileExists = vi.mocked(pluginFileExists);
-  const mockReadPluginFile = vi.mocked(readPluginFile);
-  const mockHttpPost = vi.mocked(httpPost);
-
-  // Sample drafts with different creation dates
-  const sampleDrafts: MattersDraft[] = [
-    {
-      id: "draft-1",
-      title: "Old Draft",
-      content: "<p>Old content</p>",
-      createdAt: "2024-01-01T00:00:00Z",
-    },
-    {
-      id: "draft-2",
-      title: "Mid Draft",
-      content: "<p>Mid content</p>",
-      summary: "A mid-period draft",
-      createdAt: "2024-06-15T12:00:00Z",
-      tags: ["test"],
-    },
-    {
-      id: "draft-3",
-      title: "Recent Draft",
-      content: "<p>Recent content</p>",
-      createdAt: "2025-01-10T08:30:00Z",
-      cover: "https://example.com/cover.jpg",
-    },
-  ];
-
-  /**
-   * Helper: build a mock httpPost response that returns a single page of drafts.
-   * Mimics the GraphQL response shape for ViewerDraftsResponse.
-   */
-  function mockDraftsResponse(drafts: MattersDraft[]) {
-    const responseBody = JSON.stringify({
-      data: {
-        viewer: {
-          id: "viewer-1",
-          drafts: {
-            pageInfo: { hasNextPage: false, endCursor: null },
-            edges: drafts.map((d) => ({ node: d })),
-          },
-        },
-      },
-    });
-    return {
-      status: 200,
-      ok: true,
-      contentType: "application/json",
-      body: new Uint8Array(),
-      text: () => responseBody,
-    };
-  }
-
-  beforeEach(() => {
-    clearTokenCache();
-    mockPluginFileExists.mockReset();
-    mockReadPluginFile.mockReset();
-    mockHttpPost.mockReset();
-
-    // Default: authenticated via stored token
-    mockPluginFileExists.mockResolvedValue(true);
-    mockReadPluginFile.mockResolvedValue(JSON.stringify({ accessToken: "test-token" }));
-
-    // Default: return all sample drafts
-    mockHttpPost.mockResolvedValue(mockDraftsResponse(sampleDrafts));
-  });
-
-  it("returns all drafts when no since parameter is provided", async () => {
-    const result = await fetchAllDraftsSince();
-
-    expect(result).toHaveLength(3);
-    expect(result.map((d) => d.id)).toEqual(["draft-1", "draft-2", "draft-3"]);
-  });
-
-  it("filters drafts by createdAt > since when since is provided", async () => {
-    // since is between draft-1 (2024-01-01) and draft-2 (2024-06-15)
-    const result = await fetchAllDraftsSince("2024-03-01T00:00:00Z");
-
-    // draft-2 and draft-3 are after the since date
-    expect(result).toHaveLength(2);
-    const ids = result.map((d) => d.id);
-    expect(ids).toContain("draft-2");
-    expect(ids).toContain("draft-3");
-    expect(ids).not.toContain("draft-1");
-  });
-
-  it("returns empty array when all drafts are before since", async () => {
-    // since is in the future, so no drafts should match
-    const result = await fetchAllDraftsSince("2026-01-01T00:00:00Z");
-
-    expect(result).toHaveLength(0);
-    expect(result).toEqual([]);
-  });
-
-  it("excludes draft with exact createdAt === since (strict >)", async () => {
-    // Use the exact createdAt of draft-2 as the since timestamp
-    const result = await fetchAllDraftsSince("2024-06-15T12:00:00Z");
-
-    // draft-2 has createdAt exactly equal to since, so it must be excluded
-    const ids = result.map((d) => d.id);
-    expect(ids).not.toContain("draft-2");
-
-    // Only draft-3 is strictly after
-    expect(result).toHaveLength(1);
-    expect(ids).toContain("draft-3");
   });
 });
 
@@ -586,6 +409,8 @@ describe("fetchAllArticleCommentCounts", () => {
   beforeEach(() => {
     clearTokenCache();
     mockHttpPost.mockReset();
+    vi.mocked(pluginFileExists).mockResolvedValue(true);
+    vi.mocked(readPluginFile).mockResolvedValue(JSON.stringify({ accessToken: "test-token" }));
   });
 
   it("returns a map of shortHash → commentCount in viewer mode", async () => {

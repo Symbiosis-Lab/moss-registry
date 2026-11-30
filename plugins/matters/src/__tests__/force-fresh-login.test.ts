@@ -27,7 +27,6 @@ const mockOpenBrowser = vi.fn();
 const mockCloseBrowser = vi.fn().mockResolvedValue(undefined);
 const mockGetSessionState = vi.fn();
 const mockShouldNudge = vi.fn();
-const mockFetchAllArticlesSince = vi.fn().mockResolvedValue({ articles: [], userName: "testuser" });
 const mockShowToast = vi.fn().mockResolvedValue(undefined);
 const mockDismissToast = vi.fn().mockResolvedValue(undefined);
 const mockTaskFailed = vi.fn().mockResolvedValue(undefined);
@@ -90,19 +89,12 @@ vi.mock("../config", () => ({
   saveConfig: (...args: unknown[]) => mockSaveConfig(...args),
 }));
 
-vi.mock("../sync", () => ({
+vi.mock("../pages", () => ({
   detectBoundUser: (...args: unknown[]) => mockDetectBoundUser(...args),
-  syncToLocalFiles: vi.fn().mockResolvedValue({
-    result: { created: 0, updated: 0, skipped: 0, errors: [] },
-    articlePathMap: new Map(),
-    syncedCollectionIds: [],
-  }),
   scanLocalArticles: vi.fn().mockResolvedValue([]),
-  nextKnownCollectionIds: vi.fn().mockReturnValue([]),
 }));
 
 vi.mock("../api", () => ({
-  fetchAllArticlesSince: (...args: unknown[]) => mockFetchAllArticlesSince(...args),
   fetchAllDraftsSince: vi.fn().mockResolvedValue([]),
   fetchAllCollections: vi.fn().mockResolvedValue([]),
   fetchUserProfile: (...args: unknown[]) => mockFetchUserProfile(...args),
@@ -135,18 +127,9 @@ vi.mock("../utils", () => ({
   formatArticleSyncSummary: vi.fn(() => "articles synced"),
 }));
 
-vi.mock("../progress", () => ({
-  overallProgress: vi.fn().mockReturnValue(0),
-}));
-
 vi.mock("../converter", () => ({
   parseFrontmatter: vi.fn(),
   regenerateFrontmatter: vi.fn(),
-}));
-
-vi.mock("../downloader", () => ({
-  downloadMediaAndUpdate: vi.fn().mockResolvedValue({ imagesDownloaded: 0, imagesSkipped: 0, errors: [] }),
-  rewriteAllInternalLinks: vi.fn().mockResolvedValue({ linksRewritten: 0 }),
 }));
 
 vi.mock("../social", () => ({
@@ -178,15 +161,25 @@ beforeEach(() => {
 // ============================================================================
 
 describe("force-fresh login", () => {
-  it("standalone successful login closes the browser exactly once", async () => {
+  it("standalone successful login leaves its page for moss to close", async () => {
     mockGetConfig.mockResolvedValue({ userName: "alice" });
     mockGetAccessToken.mockResolvedValueOnce(null).mockResolvedValue("fresh-token");
     mockFetchUserProfile.mockResolvedValue({ userName: "alice", displayName: "Alice" });
 
     expect(await login({ trigger: "settings_manual" } as never)).toMatchObject({ success: true, message: "Connected to Matters" });
     expect(mockOpenBrowserHoisted).toHaveBeenCalledExactlyOnceWith("https://matters.town/login");
-    expect(mockCloseBrowser).toHaveBeenCalledTimes(1);
-    expect(mockCloseBrowser.mock.invocationCallOrder[0]).toBeGreaterThan(mockOpenBrowserHoisted.mock.invocationCallOrder[0]);
+    expect(mockCloseBrowser).not.toHaveBeenCalled();
+  });
+
+  it("signing in again to the same account lifts a sign out", async () => {
+    mockGetConfig.mockResolvedValue({ userName: "alice", signedOut: true });
+    mockGetAccessToken.mockResolvedValueOnce(null).mockResolvedValue("fresh-token");
+    mockFetchUserProfile.mockResolvedValue({ userName: "alice", displayName: "Alice" });
+
+    await login({ trigger: "settings_manual" } as never);
+    const saved = mockSaveConfig.mock.calls.at(-1)![0] as Record<string, unknown>;
+    expect(saved).toMatchObject({ boundUserName: "alice" });
+    expect(saved.signedOut).toBeUndefined();
   });
 
   it("calls beginFreshLogin BEFORE opening the login browser", async () => {
@@ -201,7 +194,7 @@ describe("force-fresh login", () => {
 
     await processHook({
       trigger: "onboarding_flow",
-      config: { sync_on_build: true },
+      config: {},
       project_info: { folder_name: "test", homepage_file: null, lang: "en" },
     } as never);
 
@@ -230,7 +223,7 @@ describe("force-fresh login", () => {
 
     await processHook({
       trigger: "settings_manual",
-      config: { sync_on_build: true },
+      config: {},
       project_info: { folder_name: "test", homepage_file: null, lang: "en" },
     } as never);
 

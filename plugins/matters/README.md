@@ -8,13 +8,10 @@ A moss publishing plugin for matters.town. See [moss.pub](https://mosspub.com) a
 
 ## Network access
 
-- **`matters.town`** — the GraphQL API: signing in, publishing articles, and
-  reading back your own posts and collections when importing.
-- **`server.matters.town`** — the API host some deployments resolve to.
-- **`matters.icu`** — the staging environment, used only when a project is
-  pointed at it for testing.
-- **`assets.matters.news`** — downloads the images belonging to posts you
-  import, so they land in your project as local files.
+- **`server.matters.town`** — the GraphQL API: publishing posts, uploading their pictures, and reading the comments on the copies it published.
+- **`server.matters.icu`** — the same API on the staging environment, used only when a project is pointed at `matters.icu` for testing.
+
+You sign in on `matters.town` in a moss window; the plugin itself contacts only the hosts above, which its manifest declares.
 
 External image URLs in outgoing posts are also submitted to Matters for asset upload. The plugin sends only the posts whose `syndicate:` names Matters, a short post as a moment and an article published directly after every picture has uploaded; it does not send analytics.
 

@@ -27,12 +27,6 @@ Feature: Fetch Articles from Matters API
     Then I should receive profile with userName and displayName
 
   @e2e @real-api
-  Scenario: Fetch user collections
-    Given the matters.icu test environment
-    When I query collections for user "yhh354"
-    Then I should receive a list of collections or empty list
-
-  @e2e @real-api
   Scenario: Handle non-existent user gracefully
     Given the matters.icu test environment
     When I query articles for user "nonexistent_user_xyz_12345"
