@@ -119,7 +119,11 @@ export interface HookResult {
   message?: string;
 }
 
-export async function login(): Promise<HookResult> {
+export type LoginResult = { status: "completed"; account: { id: string; name: string } } | { status: "cancelled" } | { status: "failed"; message: string };
+
+const cancelled = (e: unknown) => e instanceof Error && e.name === "SignInCancelled";
+
+export async function login(): Promise<LoginResult> {
   try {
     const signIn = await startBrowserSignIn();
     const as = await serverMetadata(ISSUER);
@@ -133,8 +137,9 @@ export async function login(): Promise<HookResult> {
       "Bluesky",
     );
     const reply = await signIn.open(`${as.authorize}?client_id=${encodeURIComponent(CLIENT_ID)}&request_uri=${encodeURIComponent(par.request_uri)}`);
-    if (reply.get("error")) return { success: false, message: reply.get("error_description") ?? "Bluesky did not sign you in" };
-    if (reply.get("state") !== state || reply.get("iss") !== ISSUER || !reply.get("code")) return { success: false, message: "Bluesky answered a different sign-in" };
+    if (reply.get("error") === "access_denied") return { status: "cancelled" };
+    if (reply.get("error")) return { status: "failed", message: reply.get("error_description") ?? "Bluesky did not sign you in" };
+    if (reply.get("state") !== state || reply.get("iss") !== ISSUER || !reply.get("code")) return { status: "failed", message: "Bluesky answered a different sign-in" };
     const token = await json(
       await dpop.fetch(as.token, form({ grant_type: "authorization_code", code: reply.get("code")!, redirect_uri: signIn.redirectUri, client_id: CLIENT_ID, code_verifier: verifier })),
       "Bluesky",
@@ -143,9 +148,10 @@ export async function login(): Promise<HookResult> {
     const { pds, handle } = await accountOf(token.sub, ISSUER);
     const key = b64url(new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey)));
     await save({ issuer: ISSUER, clientId: CLIENT_ID, pds, did: token.sub, handle, access: token.access_token, refresh: token.refresh_token, key, jwk: dpop.jwk });
-    return { success: true };
+    return { status: "completed", account: { id: token.sub, name: `@${handle}` } };
   } catch (e) {
-    return { success: false, message: e instanceof Error ? e.message : String(e) };
+    if (cancelled(e)) return { status: "cancelled" };
+    return { status: "failed", message: e instanceof Error ? e.message : String(e) };
   }
 }
 

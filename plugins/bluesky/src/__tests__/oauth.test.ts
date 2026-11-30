@@ -186,7 +186,7 @@ beforeEach(() => {
 describe("login", () => {
   it("signs in through bsky.social's page with PAR, PKCE and DPoP, and keeps the account and its key", async () => {
     fakeNetwork();
-    expect(await login()).toEqual({ success: true });
+    expect(await login()).toEqual({ status: "completed", account: { id: "did:plc:alex", name: "@alex.example.org" } });
     const saved = JSON.parse(secrets.get("session")!);
     expect(saved).toMatchObject({ issuer: ISSUER, clientId: CLIENT_ID, pds: "https://morel.us-east.host.bsky.network", did: "did:plc:alex", handle: "alex.example.org", access: "at-1", refresh: "rt-1" });
     expect(saved.jwk.d).toBeUndefined();
@@ -201,17 +201,30 @@ describe("login", () => {
       r.set("state", "forged");
       return r;
     };
-    expect(await login()).toEqual({ success: false, message: "Bluesky answered a different sign-in" });
+    expect(await login()).toEqual({ status: "failed", message: "Bluesky answered a different sign-in" });
 
     fakeNetwork({ otherIssuer: true });
     expect((await login()).message).toContain("does not sign in through bsky.social");
     expect(secrets.has("session")).toBe(false);
   });
 
-  it("says what Bluesky said when the person declines", async () => {
+  it("is cancelled, keeping no session, when the person declines on Bluesky's page", async () => {
     fakeNetwork();
     browser.open = async () => new URLSearchParams({ error: "access_denied", error_description: "The user denied access" });
-    expect(await login()).toEqual({ success: false, message: "The user denied access" });
+    expect(await login()).toEqual({ status: "cancelled" });
+    expect(secrets.has("session")).toBe(false);
+  });
+
+  it("is cancelled when the person closes the sign-in", async () => {
+    fakeNetwork();
+    browser.open = async () => Promise.reject(Object.assign(new Error("sign-in cancelled"), { name: "SignInCancelled" }));
+    expect(await login()).toEqual({ status: "cancelled" });
+  });
+
+  it("says what Bluesky said when it refuses the sign-in for another reason", async () => {
+    fakeNetwork();
+    browser.open = async () => new URLSearchParams({ error: "server_error", error_description: "Try again later" });
+    expect(await login()).toEqual({ status: "failed", message: "Try again later" });
   });
 });
 
