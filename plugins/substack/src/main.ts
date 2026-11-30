@@ -1,0 +1,194 @@
+/**
+ * Substack channel. Substack has no API for posting, so an article goes
+ * through its own editor: moss makes a draft with the article's title, fills
+ * its body in the panel, and the author checks and publishes. The copy is found afterwards among the publication's latest
+ * posts, by its link back to the original. The author signs in once, on
+ * Substack's own sign-in page in the same panel.
+ */
+
+import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, httpPost, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
+import { handoffResult, writeArticle, type Article } from "../../article-handoff";
+import { panelAccount, panelSignIn, panelSignOut, SessionEnded, SignInRefused, type AccountAnswer, type Cookie } from "../../panel-sign-in";
+
+export interface CopyJob {
+  op: "publish" | "update" | "delete" | "find";
+  channel: string;
+  post: { url: string; title: string };
+  form?: "long";
+  article?: Article | null;
+  /** The draft an earlier send left. */
+  previous?: { id: string; url: string } | null;
+  config: Record<string, unknown>;
+}
+
+export interface CopyResult {
+  success: boolean;
+  message?: string;
+  copy?: {
+    id?: string;
+    url?: string;
+    refused?: { cause: "auth" | "content" | "rate" | "network" | "unknown"; message?: string };
+    handoff?: { text: string; open_url?: string };
+  } | null;
+}
+
+const unset = (message: string): CopyResult => ({ success: false, message, copy: { refused: { cause: "auth", message } } });
+
+/** The publication's editor, or why there is none to open. */
+function editor(job: CopyJob): string | CopyResult {
+  const address = String(job.config.publication ?? "").trim();
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return unset("sign in to Substack first");
+  }
+  return url.protocol === "https:" ? `${url.origin}/publish/post` : unset(`your Substack's address must start with https://, not ${address}`);
+}
+
+/** Substack's editor: its body takes pasted pictures and copies them to Substack's own storage. */
+const FILL = { editor: { title: "[data-testid=post-title]", body: "[data-testid=editor]" }, rules: { tables: "rows" as const }, pictures: "inline" as const };
+
+/**
+ * A draft holding only the title, made with the panel's session; null when
+ * signed out. Substack refuses a draft without its byline.
+ */
+export async function makeDraft(job: CopyJob, url: string): Promise<{ id: string; url: string } | null> {
+  const cookies = await getPluginCookie();
+  const sid = cookies && sessionOf(cookies);
+  if (!sid) return null;
+  const home = substackHome(job.config, url);
+  const cookie = `substack.sid=${sid}`;
+  let user = job.config.boundUserId;
+  if (typeof user !== "string" || !user) {
+    const p = await httpGet(PROFILE, { headers: { cookie, accept: "application/json" } });
+    if (p.status === 401 || p.status === 403) return null;
+    user = String(JSON.parse(p.text()).id);
+  }
+  const body = { draft_title: job.article!.title, draft_bylines: [{ id: Number(user), is_guest: false }], type: "newsletter", audience: "everyone" };
+  const r = await httpPost(`${home}/api/v1/drafts`, body, { headers: { cookie, "content-type": "application/json", accept: "application/json" } });
+  if (r.status === 401 || r.status === 403) return null;
+  if (!r.ok) throw new Error(`Substack answered ${r.status}`);
+  const id = String(JSON.parse(r.text()).id);
+  return { id, url: `${home}/publish/post/${id}` };
+}
+
+async function signIn(): Promise<boolean> {
+  await login({ trigger: "manual_one" });
+  const cookies = await getPluginCookie();
+  return !!(cookies && sessionOf(cookies));
+}
+
+export async function publish_copy(job: CopyJob): Promise<CopyResult> {
+  const url = editor(job);
+  if (typeof url !== "string") return url;
+  return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, { name: "Substack", url, fill: FILL }, { previous: job.previous, draft: () => makeDraft(job, url), signIn });
+}
+
+const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&");
+
+/** How many of the latest posts are read: the copy is looked for soon after it is published. */
+const LATEST = 20;
+
+/**
+ * The published post whose body links back to the page. Posts that do not
+ * include it say only that it is not among the latest, so the copy keeps
+ * waiting; posts that cannot be read say nothing, and that is thrown.
+ */
+export async function find_copy(job: CopyJob): Promise<CopyResult> {
+  const url = editor(job);
+  if (typeof url !== "string") return url;
+  // The posts API answers on the substack.com address; its /feed redirects to a custom domain moss will not fetch.
+  const latest = `${substackHome(job.config, url)}/api/v1/posts?limit=${LATEST}`;
+  const r = await fetch(latest);
+  if (!r.ok) throw new Error(`${latest} answered ${r.status}`);
+  const posts: { canonical_url?: unknown; body_html?: unknown }[] | undefined = (await r.json().catch(() => null))?.posts;
+  if (!Array.isArray(posts)) throw new Error(`${latest} lists no posts`);
+  const page = job.post.url.replace(/\/+$/, "");
+  // Newest first: the copy is the oldest post that links back, and a later one only mentions it.
+  let found: CopyResult = handoffResult(url);
+  for (const { canonical_url: link, body_html: body } of posts) {
+    if (typeof link !== "string" || typeof body !== "string") continue;
+    if ([...body.matchAll(/href="([^"]+)"/g)].some(([, href]) => decode(href).replace(/\/+$/, "") === page)) found = { success: true, copy: { id: link, url: link } };
+  }
+  return found;
+}
+
+const SIGN_IN = "https://substack.com/sign-in";
+/** The signed-in reader's own profile, as python-substack's get_user_profile reads it. */
+const PROFILE = "https://substack.com/api/v1/user/profile/self";
+const sessionOf = (cookies: Cookie[]) => cookies.find((c) => c.name === "substack.sid")?.value || null;
+
+interface Publication {
+  subdomain?: string;
+  custom_domain?: string | null;
+}
+
+/**
+ * The account's primary publication, found as python-substack's
+ * get_user_primary_publication finds it: `primaryPublication`, else the
+ * `publicationUsers` entry marked `is_primary`, else the first.
+ */
+function primary(p: { primaryPublication?: Publication | null; publicationUsers?: { is_primary?: boolean; publication?: Publication }[] | null }): Publication | null {
+  if (p.primaryPublication) return p.primaryPublication;
+  const users = p.publicationUsers ?? [];
+  return (users.find((u) => u.is_primary) ?? users[0])?.publication ?? null;
+}
+
+const custom = (pub: Publication) => (typeof pub.custom_domain === "string" && pub.custom_domain ? `https://${pub.custom_domain}` : null);
+const onSubstack = (pub: Publication) => (typeof pub.subdomain === "string" && /^[a-z0-9-]+$/i.test(pub.subdomain) ? `https://${pub.subdomain}.substack.com` : null);
+
+/** Where the publication's posts are read: moss lets the plugin fetch only substack.com and its subdomains. */
+function substackHome(config: Record<string, unknown>, editor: string): string {
+  const address = config.substack_address;
+  return typeof address === "string" && /^https:\/\/[a-z0-9-]+\.substack\.com$/i.test(address) ? address : new URL(editor).origin;
+}
+
+/**
+ * The account's id and handle, and its publication's address, from one read
+ * of Substack's profile with the panel's session. An address already set is
+ * kept; the substack.com address is recorded only for that same publication.
+ */
+async function profile(sid: string, config: Record<string, unknown>): Promise<Record<string, string>> {
+  const r = await httpGet(PROFILE, { headers: { cookie: `substack.sid=${sid}`, accept: "application/json" } });
+  if (r.status === 401 || r.status === 403) throw new SessionEnded(`Substack answered ${r.status}`);
+  if (!r.ok) throw new Error(`Substack answered ${r.status}`);
+  const p = JSON.parse(r.text());
+  if (p?.id == null) throw new Error("Substack's profile names no account");
+  const id = String(p.id);
+  const fields: Record<string, string> = { ...(typeof p.handle === "string" && p.handle && { boundUserName: p.handle }), boundUserId: id };
+  const pub = primary(p);
+  const learned = pub && (custom(pub) ?? onSubstack(pub));
+  const set = typeof config.publication === "string" && config.publication.trim() ? config.publication.trim().replace(/\/+$/, "") : null;
+  if (!set && !learned) throw new SignInRefused("This Substack account has no publication yet.");
+  if (!set) fields.publication = learned!;
+  const address = pub && onSubstack(pub);
+  if (address && [learned, address].includes(set ?? learned)) fields.substack_address = address;
+  return fields;
+}
+
+const SITE = {
+  name: "Substack",
+  url: SIGN_IN,
+  session: (cookies: Cookie[]) => {
+    const key = sessionOf(cookies);
+    return key ? { key } : null;
+  },
+  // Substack sets substack.sid before anyone signs in, and signing in keeps it.
+  sessionBeforeSignIn: true,
+};
+const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
+
+export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
+  // The session cookie names no account, so without this read there is nothing to show or tie copies to.
+  return panelSignIn(api, { ...SITE, account: (s, config) => profile(s.key, config) }, context.trigger);
+}
+
+export const copy_account = (query: { channel: string; config: Record<string, unknown> }): Promise<AccountAnswer> => panelAccount(api, SITE, query.config);
+
+/** The publication is the signed-in account's; the next account's sign-in finds its own. */
+export const logout = () => panelSignOut(api, ["publication", "substack_address"]);
+
+const SubstackPlugin = { publish_copy, find_copy, copy_account, login, logout };
+(globalThis as unknown as { SubstackPlugin: typeof SubstackPlugin }).SubstackPlugin = SubstackPlugin;
+export default SubstackPlugin;

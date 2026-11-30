@@ -46,7 +46,7 @@ function standIn(o: Options = {}) {
       posts.delete(path.slice(1)); return response(200, { success: true });
     }
     if (path === "/me/threads") return response(200, { data: [...posts.values()] });
-    if (path === "/me") return response(200, { id: "7001" });
+    if (path === "/me") return response(200, { id: "7001", username: "ada" });
     if (containers.has(path.slice(1))) {
       const statuses = o.readiness ?? ["FINISHED"];
       return response(200, { status: statuses[Math.min(polls++, statuses.length - 1)] });
@@ -62,16 +62,30 @@ it("declares only implemented forms and conservative counting", () => {
   expect(manifest.contributes.channel.syndication).toEqual({ forms: ["short", "thread", "teaser"], max_chars: 500, counting: "utf16" });
   expect(plugin).not.toHaveProperty("update_copy");
 });
-it.each(["short", "thread", "teaser"] as const)("publishes %s without losing shaped text", async (form) => {
+it.each(["short", "thread"] as const)("publishes %s without losing shaped text", async (form) => {
   const net = standIn();
   const shaped = form === "thread" ? parts : [parts[2]];
-  const result = await publish_copy(job({ form, parts: shaped, teaser: { title: "Title", description: "Opening", url: page } }));
+  const result = await publish_copy(job({ form, parts: shaped }));
   expect(result.success).toBe(true);
   expect([...net.posts.values()].map((p) => p.text)).toEqual(shaped.map((p) => p.text));
   const creates = net.calls.filter((c) => c.path === "/me/threads");
   expect(creates.map((c) => c.body.reply_to_id)).toEqual(form === "thread" ? [undefined, "101", "103"] : [undefined]);
-  expect(creates[0].body).toEqual({ media_type: "TEXT", text: shaped[0].text, ...(form === "teaser" ? { link_attachment: page } : {}) });
+  expect(creates[0].body).toEqual({ media_type: "TEXT", text: shaped[0].text });
   expect(result.copy?.parts?.length).toBe(shaped.length - 1);
+});
+it("posts a link post with the original as its link attachment", async () => {
+  const net = standIn();
+  const text = `On autumn\n\nAbout the season.\n\n${page}`;
+  expect((await publish_copy(job({ form: "teaser", parts: [{ text, links: [page] }] }))).success).toBe(true);
+  const [create] = net.calls.filter((c) => c.path === "/me/threads");
+  expect(create.body).toEqual({ media_type: "TEXT", text, link_attachment: page });
+});
+it("refuses a long copy, which moss never sends Threads, and posts nothing", async () => {
+  const net = standIn();
+  const article = { title: "On autumn", html: "<p>It ends.</p>" };
+  const result = await publish_copy(job({ form: "long" as never, parts: undefined, article } as never));
+  expect(result.copy?.refused?.cause).toBe("content");
+  expect(net.calls.filter((c) => c.method === "POST")).toEqual([]);
 });
 it("waits for a FINISHED container before publishing", async () => {
   vi.useFakeTimers(); const net = standIn({ readiness: ["IN_PROGRESS", "FINISHED"] });
@@ -99,7 +113,7 @@ it("refuses transport loss before any publication", async () => {
 it.each(["https://graph.threads.net.evil.test", "http://graph.threads.net", "https://user:private-token@graph.threads.net", "https://graph.threads.net@evil.test", "ftp://graph.threads.net", "https://graph.threads.net/path", "https://graph.threads.net?token=private-token", "http://127.0.0.1.evil.test", "http://127.0.0.1:9@evil.test", "http://localhost:9", "http://[::1]:9"])("guards origin before reading secrets: %s", async (api) => {
   const net = standIn();
   const result = await publish_copy(job({ config: { api } }));
-  expect(result.copy?.refused?.cause).toBe("auth");
+  expect(result.copy?.refused?.cause).toBe("unknown");
   expect(getSecret).not.toHaveBeenCalled();
   expect(net.calls).toEqual([]);
   expect(JSON.stringify(result)).not.toContain("private-token");
@@ -182,12 +196,14 @@ it("removes earlier parts if a later container explicitly refuses", async () => 
 it("does not expose a secret-store error", async () => {
   standIn(); vi.mocked(getSecret).mockRejectedValueOnce(new Error("private-token"));
   const result = await publish_copy(job());
-  expect(result.copy?.refused?.cause).toBe("auth"); expect(JSON.stringify(result)).not.toContain("private-token");
+  expect(result.copy?.refused?.cause).toBe("unknown"); expect(JSON.stringify(result)).not.toContain("private-token");
 });
 
-it("names the signed-in account by its Threads user id, and fails without a token", async () => {
+it("binds the signed-in account by its user id, shows its @username, and is signed out without a token", async () => {
   standIn();
-  expect(await copy_account({ channel: "threads", config: job().config })).toEqual({ success: true, copy: { account: "7001" } });
+  expect(await copy_account({ channel: "threads", config: job().config })).toEqual({ success: true, copy: { account: "7001", name: "@ada" } });
   vi.mocked(getSecret).mockResolvedValue(null);
-  expect((await copy_account({ channel: "threads", config: job().config })).success).toBe(false);
+  expect(await copy_account({ channel: "threads", config: job().config })).toEqual({ success: true, copy: { signed_out: true } });
+  vi.mocked(getSecret).mockRejectedValue(new Error("keychain locked"));
+  expect(await copy_account({ channel: "threads", config: job().config })).toMatchObject({ success: false, copy: { refused: { cause: "unknown" } } });
 });

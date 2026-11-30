@@ -1,0 +1,25 @@
+# Changelog
+
+## 0.2.2
+
+- When Substack's editor can't open, the send says so and why, instead of "Draft saved in Substack". A draft already on Substack still counts as saved.
+
+## 0.2.1
+
+- Closing the panel no longer says "Publish on Substack complete", which claimed Substack had published the article. Once Substack's page has opened it says "Opened in Substack"; closed before then, it ends as stopped.
+
+## 0.2.0
+
+- Signing out also forgets the publication, so the next account you sign in with posts to its own.
+- An article goes straight into a new Substack draft: moss makes the draft with its title and puts the whole article into Substack's editor, pictures in their places, for you to check and publish. Publishing again makes no second draft. Where the editor cannot be filled, the article is shown to copy as before. Needs moss 0.15.28 or later.
+- Sign in to Substack with Substack's own sign-in page, opened in moss's panel from the channel's settings. moss remembers the sign-in, shows which account it is, and does not ask again; if you are already signed in to Substack in the panel, it only records the account.
+- The Publication field is gone: signing in records your publication's address, its own domain if it has one. An address set before is kept. An account with no publication cannot sign in.
+- The published post is found among the publication's latest posts, read from its `substack.com` address even when it has its own domain.
+- Articles wait while you are signed out of Substack in the panel. After you sign in to another Substack account in the panel, sign in again from the settings: only then does moss leave alone the articles sent from the first.
+- Needs moss 0.15.26.
+
+## 0.1.0
+
+- A preview (`"preview": true`): moss offers and installs it only for users who have turned on Preview features in its Settings.
+- Hands each article to Substack's own editor: moss shows the article with a button that copies it and opens your publication's editor in the panel; you paste and publish.
+- Finds the published post in your publication's feed by its link back to the page, and records its address.

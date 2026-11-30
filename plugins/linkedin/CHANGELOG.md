@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.4.0
+
+- Pictures arrive in a LinkedIn article. They go in as part of the article, which LinkedIn copies from your site, so there are no more 15-second waits per picture.
+- The page's cover goes in as the article's cover. Needs the moss version that adds the cover step; with an older one the cover is listed as not placed.
+- When the editor can't open, the send says so and why, instead of "Draft saved in LinkedIn".
+
+## 0.3.2
+
+- Closing the panel no longer says "Publish on LinkedIn complete", which claimed LinkedIn had published the article. Once LinkedIn's page has opened it says "Opened in LinkedIn"; closed before then, it ends as stopped.
+
+## 0.3.1
+
+- moss finds LinkedIn's article editor by its "Title" and "Write here" boxes, so the article is filled in rather than shown to copy. If the editor still can't be found, moss notes which boxes the page had, without any of your text, so the next version can find it.
+
+## 0.3.0
+
+- With Articles off, a page too long for a post is posted with an article card: its title, its own description and its link; a description that does not fit whole is left out, and moss never quotes the page in its place. Needs moss 0.15.29 or later.
+- An article goes straight into LinkedIn's article editor, pictures in their places, for you to check and publish. Publishing again makes no second draft. Where the editor cannot be filled, the article is shown to copy as before. Needs moss 0.15.28 or later.
+- Sign in to LinkedIn with LinkedIn's own sign-in page, opened in moss's panel from the channel's settings. moss remembers the sign-in, shows which profile it is, and does not ask again; if you are already signed in to LinkedIn in the panel, it only records the profile.
+- Without an access token, each post goes to LinkedIn's composer in the panel, filled in: press Post, then list its address under `syndicated:`.
+- The access token field is gone from the settings. A token already in moss's secret store still posts as before, and copies keep going out with it while the panel is signed out.
+- Without a token, copies wait while you are signed out of LinkedIn in the panel. After you sign in to another LinkedIn profile in the panel, sign in again from the settings: only then does moss leave alone the copies sent from the first.
+- The settings show your public profile name, or your name when you have none.
+- Needs moss 0.15.26.
+
+## 0.2.0
+
+- Long pages can go to LinkedIn as articles. Turn on Articles in the channel's settings. LinkedIn's API cannot make articles, so moss shows the article with a button that copies it and opens LinkedIn's article editor in the panel; paste, check and publish there, then list the article's address under `syndicated:`. Posts that fit are still posted by moss, and with Articles off a long page is still posted as its opening with a link.
+- A copy listed by its address under `syndicated:` is edited and removed on LinkedIn itself: moss says so.
+- Needs moss 0.15.25.
+
 ## 0.1.2
 
 ### Added

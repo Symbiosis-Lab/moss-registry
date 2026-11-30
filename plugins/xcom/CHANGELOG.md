@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.5.1
+
+- When X's editor can't open, the send says so and why, instead of "Draft saved in X". A draft already on X still counts as saved.
+- Pictures X didn't take are listed with the send, not only in the log.
+
+## 0.5.0
+
+- An X article opens with every picture already in place. moss uploads the pictures and saves the draft with your signed-in X session first, then opens the finished draft. If X refuses, moss fills the editor as before.
+- Pictures X does not take (AVIF, SVG) are named before the panel opens.
+
+## 0.4.6
+
+- Closing the panel no longer says "Publish on X complete", which claimed X had published the article. Once X's page has opened it says "Opened in X"; closed before then, it ends as stopped.
+
+## 0.4.5
+
+- The manifest lists the hosts the plugin contacts (`network`), and your site's own address, where an article's pictures are fetched to paste into the editor. moss refuses a request to any other host.
+
+## 0.4.4
+
+- When X's settings will not give the account's name, moss reads the @handle from your X page, so Settings shows it after you sign in. Where it cannot, no name is shown, never a number.
+- The Articles setting is gone. A long page goes into X's article editor, and where your account has no Articles it goes as its title, description and link.
+
+## 0.4.3
+
+- Publishing an X article again fills the draft it already made with the new text instead of starting a second draft. If X will not open the draft, moss says so and leaves it as it was. Needs moss 0.15.30 or later.
+
+## 0.4.2
+
+- With Articles on and an account X gives no Articles, X answers its article editor with "this page doesn't exist". moss now sees that page and opens X's composer with the article's title, its description and its link, instead of a copy sheet that led back to the same page.
+
+## 0.4.1
+
+- After you sign in, Settings shows your @handle rather than your account number. If you see a number, sign out and sign in again.
+
+## 0.4.0
+
+- With Articles off, a page too long for a post and its thread is posted as its title, its own description and its link; a description that does not fit whole is left out, and moss never quotes the page in its place. Needs moss 0.15.29 or later.
+- An article goes straight into X's article editor, pictures in their places, for you to check and publish. Publishing again makes no second draft. Where the editor cannot be filled (an account without articles, for one), the article is shown to copy as before. Needs moss 0.15.28 or later.
+- Sign in to X with X's own sign-in page, opened in moss's panel from the channel's settings. moss remembers the sign-in, shows which account it is, and does not ask again; if you are already signed in to X in the panel, it only records the account.
+- The API key and token fields are gone. Every copy goes to X's composer, where you press Post; moss no longer posts through X's paid API, so it no longer looks interrupted sends up among your posts or removes copies itself.
+- Copies wait while you are signed out of X in the panel. Once another X account is signed in in the panel, moss leaves alone the copies sent from the first; connect again so the settings show it.
+- Needs moss 0.15.26.
+
+## 0.3.0
+
+- Long pages can go to X as Articles. Turn on Articles in the channel's settings (X has them for paid accounts): moss shows the article with a button that copies it and opens X's article editor in the panel; paste, check and publish there, then list the article's address under `syndicated:`. With Articles off, a long page is still sent as its opening with a link.
+- A copy listed by its address under `syndicated:` is removed on X itself: moss says so, where it used to report it removed.
+- X's composer stays open until you close it, and the next channel's page waits for it.
+- Needs moss 0.15.25.
+
 ## 0.2.2
 
 ### Added

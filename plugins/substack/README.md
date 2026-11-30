@@ -1,0 +1,28 @@
+# Substack
+
+Hands each article on your moss site to your Substack publication, linked back to the original. Substack has no way for a program to post, so you publish in Substack's own editor, inside moss.
+
+Sign in from the channel's settings: Substack's own sign-in page opens in moss's panel. moss remembers the sign-in, shows which account it is, and does not ask again; if you are already signed in to Substack in the panel, it only records the account. After you sign in to another account in the panel, sign in again from the settings so they show it. Signing in also records your publication's address, its own domain if it has one. Name the channel for a folder of articles in its folder note:
+
+```markdown
+---
+title: Writing
+cascade:
+  syndicate: [substack]
+---
+```
+
+After the site is published, moss's panel shows the article with one button, Copy and open Substack. Press it: the article is copied with its headings, links and pictures, and your publication's editor opens in the panel. Type the title, paste into the body, check it, and publish with Substack's own choices (web only, or by email as well). Close the panel.
+
+On a later publish moss reads your publication's latest posts, finds the post that links back to the page, and writes its address into the page's `syndicated:` list. With `link_back` off there is no link to find it by: add the address to `syndicated:` yourself.
+
+Check tables, footnotes and pictures after pasting.
+
+## Network access
+
+- `https://substack.com`, in moss's panel: Substack's sign-in page.
+- `https://substack.com/api/v1/user/profile/self`, once per sign-in, sent with the panel's Substack session, to read the account's id and handle for the settings and its publication's address. Which account is signed in is otherwise read from the panel's own cookies and the account recorded at sign-in, with nothing sent to Substack.
+- Your publication's `example.substack.com` address, sent with the panel's Substack session: `POST /api/v1/drafts`, a draft holding only the article's title, which the editor then opens to be filled.
+- Your publication's `example.substack.com` address, even when it has its own domain: `GET /api/v1/posts?limit=20`, its 20 latest public posts, to find the published post.
+- Your site's own address: an article's pictures, fetched to paste them into the editor.
+- Nothing else. The editor opens in moss's panel, and the plugin reads no other page.

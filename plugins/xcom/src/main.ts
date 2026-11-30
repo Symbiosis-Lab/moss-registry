@@ -1,12 +1,13 @@
 /**
- * X channel: posts one copy per call, as moss's syndication contract asks.
- * moss decides what is due and shapes the text. With no API keys, X's own
- * composer opens prefilled and the author presses Post; with them, this posts
- * through X's v2 API, signed with OAuth 1.0a.
+ * X channel: hands each copy to X's own composer or article editor in moss's
+ * panel, where the author presses Post, signed in through X's own sign-in
+ * page in the same panel. moss decides what is due and shapes the text.
  */
 
-import { getSecret, openBrowser } from "@symbiosis-lab/moss-api";
-import { authorization, type Credentials } from "./oauth1";
+import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, showToast, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
+import { handoffResult, notShown, openAndWait, refusedContent, updateArticle, writeArticle, type Article, type HandoffResult } from "../../article-handoff";
+import { makeDraft, TAKES, webHeaders } from "./web-draft";
+import { panelAccount, panelSignIn, panelSignOut, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface Part {
   text: string;
@@ -14,245 +15,239 @@ export interface Part {
 }
 
 export interface CopyJob {
-  op: "publish" | "update" | "delete" | "find";
+  op: "publish" | "update" | "find";
   channel: string;
   idempotency_key: string;
   post: { url: string; source_path: string; title: string; lang?: string | null; date?: string | null };
-  form?: "short" | "thread" | "teaser";
+  form?: "short" | "thread" | "teaser" | "long";
   parts?: Part[];
-  teaser?: { title: string; description: string; url: string; cover?: string | null } | null;
-  previous?: { id: string; url: string; parts?: { id: string; url: string }[] } | null;
+  article?: Article | null;
+  /** The draft an earlier send left. */
+  previous?: { id: string; url: string } | null;
   config: Record<string, unknown>;
 }
-
-type Cause = "auth" | "content" | "rate" | "network" | "unknown";
 
 export interface CopyResult {
   success: boolean;
   message?: string;
   copy?: {
-    id?: string;
-    url?: string;
-    parts?: { id: string; url: string }[];
-    refused?: { cause: Cause; message?: string };
+    refused?: { cause: "content"; message?: string };
     handoff?: { text: string; open_url?: string };
-    /** `copy_account`: the signed-in account's id. */
-    account?: string;
   } | null;
-}
-
-/** An answer the API gave, with its HTTP status and problem type. */
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly type = "",
-  ) {
-    super(message);
-  }
-}
-
-interface Account {
-  api: string;
-  credentials: Credentials;
-}
-
-const API = "https://api.x.com";
-
-/** The `api` setting is there so tests can use a local stand-in; it never sends credentials anywhere else. */
-const allowed = (api: string) => api === API || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(api);
-
-const KEYS = ["api_key", "api_key_secret", "access_token", "access_token_secret"];
-
-async function account(job: { config: Record<string, unknown> }): Promise<Account> {
-  const api = String(job.config.api ?? "").replace(/\/+$/, "");
-  if (!allowed(api)) throw new ApiError(401, `the api setting may name only ${API} or a local test server, not ${api}`);
-  const [consumerKey, consumerSecret, token, tokenSecret] = await Promise.all(KEYS.map(getSecret));
-  if (!consumerKey || !consumerSecret || !token || !tokenSecret) throw new ApiError(401, "connect X first: your app's API key and secret, and the access token and secret for your account");
-  return { api, credentials: { consumerKey, consumerSecret, token, tokenSecret } };
-}
-
-async function call(a: Account, method: string, path: string, body?: unknown): Promise<any> {
-  const url = `${a.api}${path}`;
-  const nonce = crypto.randomUUID().replace(/-/g, "");
-  const r = await fetch(url, {
-    method,
-    headers: { authorization: await authorization(method, url, a.credentials, nonce, Math.floor(Date.now() / 1000)), ...(body ? { "content-type": "application/json" } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await r.text();
-  let data: any = null;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    data = null;
-  }
-  if (!r.ok) throw new ApiError(r.status, data?.detail ?? data?.title ?? data?.message ?? `${method} ${path} answered ${r.status}`, data?.type ?? "");
-  return data;
-}
-
-/** X answers a post's own address under any account name. */
-const address = (id: string) => `https://x.com/i/status/${id}`;
-
-/**
- * A refusal the API stated: nothing was posted, so moss may send again. Any
- * other failure leaves it unknown whether a post exists, so it is thrown and
- * moss looks the copy up before sending again.
- */
-const stated = (e: unknown): e is ApiError => e instanceof ApiError && [400, 401, 402, 403, 429].includes(e.status);
-
-function cause(e: ApiError): Cause {
-  if (e.status === 401) return "auth";
-  // 402 is spent credits on pay-per-use; 429 also covers a usage cap.
-  if (e.status === 402 || e.status === 429) return "rate";
-  // A 403 is the app's standing (wrong project, no write access) or the post itself (a duplicate).
-  if (e.status === 403 && /client-forbidden|unsupported-authentication/.test(e.type)) return "auth";
-  return "content";
-}
-
-function refused(e: unknown): CopyResult {
-  if (stated(e)) return { success: false, message: e.message, copy: { refused: { cause: cause(e), message: e.message } } };
-  throw e;
 }
 
 const COMPOSER = "https://x.com/intent/post";
 
 /**
- * X's composer, filled with the first post, in moss's panel. The composer takes
- * one post, so a thread's later parts come back as text to add as replies.
- * The copy waits until its address is listed under syndicated:.
+ * X's composer takes one post, so a thread's later parts come back as text
+ * to add as replies. The copy waits until its address is listed under
+ * syndicated:.
  */
-async function compose(job: CopyJob): Promise<CopyResult> {
+function handoff(job: CopyJob): CopyResult {
   const [first, ...rest] = job.parts ?? [];
-  if (!first) return { success: false, message: "the copy has no text", copy: { refused: { cause: "content", message: "the copy has no text" } } };
-  const open_url = `${COMPOSER}?text=${encodeURIComponent(first.text)}`;
-  try {
-    // One composer at a time: the next copy waits for this panel to close.
-    await (await openBrowser(open_url)).closed;
-  } catch {
-    // Without the app there is no panel; the address alone opens the composer.
+  if (!first) return { success: false, message: "the copy's text is no longer known, so it cannot be looked up" };
+  return { success: true, copy: { handoff: { text: rest.map((p) => p.text).join("\n\n"), open_url: `${COMPOSER}?text=${encodeURIComponent(first.text)}` } } };
+}
+
+/**
+ * X's article editor (Premium), filled where X refuses web-draft.ts's calls.
+ * Its paste keeps two heading levels and no code block or table, and drops
+ * pictures from pasted HTML, so each picture goes as its own file. Selectors
+ * as JimLiu/baoyu-skills' x-article.ts uses them.
+ */
+const ARTICLES = {
+  name: "X",
+  url: "https://x.com/compose/articles?action=create",
+  fill: {
+    editor: { title: 'textarea[placeholder="Add a title"], textarea[name="Article Title"]', body: '.DraftEditor-editorContainer [contenteditable="true"]' },
+    rules: { headings: "two-levels" as const, tables: "rows" as const, code: "paragraphs" as const },
+    pictures: "files" as const,
+    takes: TAKES,
+    // What X shows for the editor's address to an account without Articles.
+    absent: '[data-testid="error-detail"]',
+  },
+};
+
+/** X's weighted length: every link counts 23, and characters outside its light ranges (CJK, emoji) count two. */
+export function weightedLength(text: string): number {
+  let n = 0;
+  for (const piece of text.split(/(https?:\/\/\S+)/)) {
+    if (/^https?:\/\//.test(piece)) { n += 23; continue; }
+    for (const ch of piece) {
+      const c = ch.codePointAt(0)!;
+      n += c <= 4351 || (c >= 8192 && c <= 8205) || (c >= 8208 && c <= 8223) || (c >= 8242 && c <= 8247) ? 1 : 2;
+    }
   }
-  return { success: true, copy: { handoff: { text: rest.map((p) => p.text).join("\n\n"), open_url } } };
+  return n;
+}
+
+/**
+ * Without Articles the article goes as a post in X's composer: its title, its
+ * own description and its address. A description that does not fit whole is
+ * left out, never cut, as moss shapes a link post.
+ */
+async function linkPost(job: CopyJob): Promise<HandoffResult> {
+  const title = (job.article?.title || job.post.title).trim();
+  const compose = (desc: string) => [title, desc, job.post.url].filter(Boolean).join("\n\n");
+  const described = compose(job.article?.description?.trim() ?? "");
+  const text = weightedLength(described) <= 280 ? described : compose("");
+  const open_url = `${COMPOSER}?text=${encodeURIComponent(text)}`;
+  await (await openBrowser(open_url)).closed;
+  return handoffResult(open_url);
 }
 
 export async function publish_copy(job: CopyJob): Promise<CopyResult> {
-  if ((await Promise.all(KEYS.map(getSecret))).every((k) => !k)) return compose(job);
-  let a: Account;
-  try {
-    a = await account(job);
-  } catch (e) {
-    return refused(e);
-  }
-  const parts = job.parts ?? [];
-  const posted: string[] = [];
-  try {
-    for (let i = 0; i < parts.length; i++) {
-      const body: Record<string, unknown> = { text: parts[i].text };
-      if (i > 0) body.reply = { in_reply_to_tweet_id: posted[i - 1] };
-      posted.push((await call(a, "POST", "/2/tweets", body)).data.id);
-    }
-  } catch (e) {
-    // A thread refused part way is taken down again, so the next run can
-    // send it whole; if that fails too, moss is told nothing is certain.
-    if (posted.length && stated(e)) {
-      for (const id of [...posted].reverse()) await call(a, "DELETE", `/2/tweets/${id}`);
-    }
-    return refused(e);
-  }
-  const [first, ...rest] = posted;
-  return { success: true, copy: { id: first, url: address(first), parts: rest.map((id) => ({ id, url: address(id) })) } };
+  if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, showToast }, job.article, ARTICLES, { previous: job.previous, draft: async () => makeDraft(webSession(await getPluginCookie()), job.article!), signIn, without: () => linkPost(job) });
+  if (!job.parts?.length) return refusedContent("the copy has no text");
+  const result = handoff(job);
+  // notShown's failure is dropped on purpose: the composer address and the record carry the text, so the hand-off stands without the panel.
+  await notShown("X", openAndWait({ openBrowser, startTask }, "post", "X", result.copy!.handoff!.open_url!));
+  return result;
 }
 
-interface Post {
-  id: string;
-  text: string;
-  referenced_tweets?: { type: string; id: string }[];
-  entities?: { urls?: { url: string; expanded_url?: string }[] };
-}
-
-/** A post's text as it was sent: X escapes `& < >` and shows each link as a short one of its own, whose address it lists. */
-function sentText(p: Post): string {
-  let text = p.text;
-  for (const u of p.entities?.urls ?? []) if (u.expanded_url) text = text.split(u.url).join(u.expanded_url);
-  return text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-}
-
-const same = (a: string, b: string) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
-
-/**
- * The answer when the copy cannot be recognised among the latest posts: it
- * may be older than they are, or its text edited since the send, and moss
- * posts again on "none", so it is told nothing is certain instead.
- */
-const unsure = (why: string): CopyResult => ({
-  success: false,
-  message: `${why}. Listing the copy under syndicated: tracks only its first post, so removing it later leaves a thread's replies; with --retry-copies, any of it that is there is posted twice`,
-});
-
-/**
- * The copy among the account's latest posts: each part's text, each a reply
- * to the part before. Each look-up is two billed reads.
- */
+/** A handed-off copy keeps waiting in the composer until the author lists its address. */
 export async function find_copy(job: CopyJob): Promise<CopyResult> {
-  try {
-    const a = await account(job);
-    const me = (await call(a, "GET", "/2/users/me")).data;
-    const latest: Post[] = (await call(a, "GET", `/2/users/${me.id}/tweets?max_results=20&tweet.fields=referenced_tweets,entities`)).data ?? [];
-    const repliesTo = (p: Post) => p.referenced_tweets?.find((r) => r.type === "replied_to")?.id;
-    const parts = job.parts ?? [];
-    const chain: string[] = [];
-    for (const part of parts) {
-      const matches = latest.filter((p) => same(sentText(p), part.text) && repliesTo(p) === chain[chain.length - 1]);
-      if (matches.length > 1) return unsure(`${matches.length} posts match part ${chain.length + 1} of the copy`);
-      if (!matches.length) return unsure(chain.length ? `only ${chain.length} of the thread's ${parts.length} parts are among the latest posts` : "none of the latest posts is the copy");
-      chain.push(matches[0].id);
-    }
-    // The post may have lost parts since the send, or the author replied to the copy: either way it is not certain which posts are the copy.
-    if (latest.some((p) => repliesTo(p) === chain[chain.length - 1])) return unsure("the copy goes on past the post's last part among the latest posts");
-    const [first, ...rest] = chain;
-    return { success: true, copy: { id: first, url: address(first), parts: rest.map((id) => ({ id, url: address(id) })) } };
-  } catch (e) {
-    return refused(e);
-  }
+  if (job.form === "long") return job.previous ? handoffResult(job.previous.url, job.previous.id) : handoffResult(ARTICLES.url);
+  return handoff(job);
 }
 
-export async function delete_copy(job: CopyJob): Promise<CopyResult> {
-  try {
-    const previous = job.previous;
-    if (!previous) return { success: true };
-    const a = await account(job);
-    for (const id of [...(previous.parts ?? []).map((p) => p.id).reverse(), previous.id]) {
-      try {
-        await call(a, "DELETE", `/2/tweets/${id}`);
-      } catch (e) {
-        // Already gone is what was asked for.
-        if (!(e instanceof ApiError && e.status === 404)) throw e;
-      }
-    }
-    return { success: true };
-  } catch (e) {
-    return refused(e);
-  }
-}
-
-// X edits a post only within 30 minutes of posting it, and each edit makes a
-// new post, so there is no update_copy: moss reports such a copy as one that
-// cannot be edited.
 /**
- * The account moss keeps each copy with: its id, one billed read per run with
- * copies to work on. Without API keys there is no account to name; the author
- * posts in the composer as whoever is signed in there.
+ * An article's draft in X's editor is filled again in place. X shows its
+ * missing-page marker for an account without Articles and for any error, so
+ * it is no evidence that a draft was deleted: a draft that cannot be filled
+ * is a failure, never absent.
+ *
+ * X edits a post only within 30 minutes of posting it, and each edit makes a
+ * new post, so a post has no update_copy: moss reports it as one that cannot
+ * be edited.
  */
-export async function copy_account(query: { channel: string; config: Record<string, unknown> }): Promise<CopyResult> {
-  if ((await Promise.all(KEYS.map(getSecret))).every((k) => !k)) return { success: true };
-  try {
-    const a = await account(query);
-    return { success: true, copy: { account: (await call(a, "GET", "/2/users/me")).data.id } };
-  } catch (e) {
-    return refused(e);
+export async function update_copy(job: CopyJob): Promise<CopyResult> {
+  if (job.form !== "long") return { success: false, message: "X edits only an article's draft" };
+  return updateArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, ARTICLES, job.previous);
+}
+
+const LOGIN = "https://x.com/i/flow/login";
+const SETTINGS = "https://api.x.com/1.1/account/settings.json";
+interface Session {
+  /** The auth_token, which tells one sign-in from the next. */
+  key: string;
+  authToken: string;
+  csrf?: string;
+  /** The numeric account id. */
+  id?: string;
+}
+
+function session(cookies: Cookie[]): Session | null {
+  const get = (name: string) => cookies.find((c) => c.name === name)?.value;
+  const authToken = get("auth_token");
+  if (!authToken) return null;
+  // `twid` is `u=<id>`, percent-encoded and sometimes quoted.
+  const id = /u=(\d+)/.exec(decodeURIComponent(get("twid") ?? "").replace(/"/g, ""))?.[1];
+  return { key: authToken, authToken, csrf: get("ct0"), id };
+}
+
+/** The session X's write calls need: its CSRF token too. */
+function webSession(cookies: Cookie[] | null) {
+  const s = cookies && session(cookies);
+  return s?.csrf ? { authToken: s.authToken, csrf: s.csrf } : null;
+}
+
+class NameRefused extends Error {
+  constructor(readonly status: number) {
+    super(`X answered ${status}`);
   }
 }
 
-const XcomPlugin = { publish_copy, find_copy, delete_copy, copy_account };
+/** Between reads of the name: x.com's own script replaces `ct0` just after sign-in, and X answers a stale one with 403. */
+const NAME_RETRY_MS = 1500;
+const NAME_READS = 3;
+
+/** The account's screen name, from the same call x.com makes for its own settings page. */
+async function screenName(s: Session): Promise<string> {
+  const r = await httpGet(SETTINGS, { headers: webHeaders(s) });
+  // 401: X has ended the session. A 403 can also be a refused token on a live one.
+  if (r.status === 401) throw new SessionEnded("X answered 401");
+  if (!r.ok) throw new NameRefused(r.status);
+  const name = JSON.parse(r.text())?.screen_name;
+  if (typeof name !== "string" || !name) throw new Error("X's settings carry no screen name");
+  return name;
+}
+
+const HANDLE_PATH = /^\/([A-Za-z0-9_]{1,15})\/?$/;
+const HANDLE_WAIT_MS = 15000;
+
+/**
+ * The handle, from the page X sends the signed-in person to: x.com/i/user/<id>
+ * lands on /<handle>. The address is only a candidate; it counts once the page's
+ * own profile link, in the tab bar only a signed-in page has, points at it.
+ */
+async function handleFromPage(id: string): Promise<string | undefined> {
+  if (!fillEditor) return undefined;
+  let at = "";
+  const stop = await onEvent<{ url: string }>("browser-url-changed", (p) => (at = p.url));
+  try {
+    await openBrowser(`https://x.com/i/user/${id}`);
+    for (let waited = 0; waited < HANDLE_WAIT_MS; waited += 500) {
+      await new Promise((r) => setTimeout(r, 500));
+      const handle = HANDLE_PATH.exec(new URL(at || "about:blank", "https://x.com").pathname)?.[1];
+      if (!handle) continue;
+      const link = `[data-testid="AppTabBar_Profile_Link"][href="/${handle}" i]`;
+      const seen = await fillEditor({ editor: { body: link }, parts: [], timeout_ms: 1 }).catch(() => null);
+      if (seen?.result === "filled") return handle;
+    }
+  } catch {
+    // No name rather than a wrong one.
+  } finally {
+    stop();
+    await closeBrowser().catch(() => {});
+  }
+  return undefined;
+}
+
+/** The name the settings row shows, or undefined when no handle can be read; copy_account asks again later. A refused session the panel already held is thrown. */
+async function nameOf(s: Session, kept: boolean, pressed: boolean): Promise<string | undefined> {
+  for (let read = 1; ; read++) {
+    try {
+      return await screenName(s);
+    } catch (e) {
+      if (kept && e instanceof SessionEnded) throw e;
+      if (e instanceof NameRefused && e.status === 403 && read < NAME_READS) {
+        await new Promise((r) => setTimeout(r, NAME_RETRY_MS));
+        const now = session((await getPluginCookie()) ?? []);
+        if (now?.key === s.key) s = now;
+        continue;
+      }
+      console.warn(`X: the settings call gave no screen name (${e instanceof Error ? e.message : e}); reading it from the page`);
+      // A window opens only for a sign-in a person pressed.
+      return s.id && pressed ? handleFromPage(s.id) : undefined;
+    }
+  }
+}
+
+/** Signed in once X has named the account (`twid`) and set the CSRF token its API requires (`ct0`). */
+const SITE = { name: "X", url: LOGIN, session, ready: (s: Session) => !!s.id && !!s.csrf, readName: (s: Session) => screenName(s).catch(() => null) };
+const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
+
+/** Signs in in the panel; answers whether X's session is there afterwards. */
+async function signIn(): Promise<boolean> {
+  await login({ trigger: "manual_one" });
+  const cookies = await getPluginCookie();
+  const s = cookies && session(cookies);
+  return !!(s && SITE.ready(s));
+}
+
+export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
+  return panelSignIn(api, { ...SITE, account: async (s, _config, kept) => {
+        const name = await nameOf(s, kept, context.trigger !== "background");
+        return { boundUserId: s.id!, ...(name ? { boundUserName: name } : {}) };
+      } }, context.trigger);
+}
+
+export const copy_account = (query: { channel: string; config: Record<string, unknown> }): Promise<AccountAnswer> => panelAccount(api, SITE, query.config);
+
+/** Nothing of its own to forget: moss clears the session, the secrets and the binding. */
+export const logout = () => panelSignOut(api, []);
+
+const XcomPlugin = { publish_copy, update_copy, find_copy, copy_account, login, logout };
 (globalThis as unknown as { XcomPlugin: typeof XcomPlugin }).XcomPlugin = XcomPlugin;
 export default XcomPlugin;
