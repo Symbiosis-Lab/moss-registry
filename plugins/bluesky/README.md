@@ -12,9 +12,13 @@ cascade:
 ---
 ```
 
-Then sign in once, in the moss app: press "Sign in to Bluesky" in the channel's settings, and approve moss on Bluesky's own page in your browser. There is nothing to type into moss. moss keeps the session in its secret store on this computer, outside the site folder, and a `moss` command run here afterwards posts with it too.
+Then connect your account once. In the moss app, enter your handle and an app password in the channel's settings. Headless, put the handle in the plugin's settings and the app password in moss's secret store, which is outside the site folder:
 
-A post that fits in 300 characters is posted whole. A post written in parts, with a line holding only `---` between blank lines, is posted as a thread. Anything longer is refused: Bluesky has no long post, and moss sends no opening and link card in its place.
+```sh
+printf '%s' 'xxxx-xxxx-xxxx-xxxx' | moss plugin secret set bluesky app_password ~/my-site
+```
+
+A post that fits in 300 characters is posted whole. A post written in parts, with a line holding only `---` between blank lines, is posted as a thread. Anything longer, and every titled article, is posted as its opening and a link card to the original.
 
 A copy cannot be edited once posted, because Bluesky has no edit; moss says so when a post changes after its copy went out. Each copy has a record key derived from the post's note id and the channel, nothing an author edits, so a send that is interrupted and tried again lands on the same record rather than making a second post.
 
@@ -27,7 +31,5 @@ did = "did:plc:…"
 
 ## Network access
 
-- `https://bsky.social`: atproto OAuth (its server metadata, pushed authorization, the token endpoint), signing in and refreshing the session.
-- `https://plc.directory` (or the account's own domain for a `did:web` account): the account's DID document, which names its server.
-- The account's server: its protected-resource metadata, to check that it signs in through bsky.social, then `com.atproto.repo.createRecord`, `getRecord` and `deleteRecord` on your own repository.
+- Your Bluesky server (`https://bsky.social` unless the `service` setting names another): `com.atproto.server.createSession` with your handle and app password, then `com.atproto.repo.createRecord`, `getRecord` and `deleteRecord` on your own repository.
 - Nothing else. The plugin reads no page and calls no other service.

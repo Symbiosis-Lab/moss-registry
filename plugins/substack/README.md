@@ -22,5 +22,7 @@ Check tables, footnotes and pictures after pasting.
 
 - `https://substack.com`, in moss's panel: Substack's sign-in page.
 - `https://substack.com/api/v1/user/profile/self`, once per sign-in, sent with the panel's Substack session, to read the account's id and handle for the settings and its publication's address. Which account is signed in is otherwise read from the panel's own cookies and the account recorded at sign-in, with nothing sent to Substack.
+- Your publication's `example.substack.com` address, sent with the panel's Substack session: `POST /api/v1/drafts`, a draft holding only the article's title, which the editor then opens to be filled.
 - Your publication's `example.substack.com` address, even when it has its own domain: `GET /api/v1/posts?limit=20`, its 20 latest public posts, to find the published post.
-- Nothing else. The editor opens in moss's panel, and the plugin reads no page.
+- Your site's own address: an article's pictures, fetched to paste them into the editor.
+- Nothing else. The editor opens in moss's panel, and the plugin reads no other page.

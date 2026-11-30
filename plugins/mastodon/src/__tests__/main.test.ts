@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const secrets = vi.hoisted(() => new Map<string, string>());
-vi.mock("@symbiosis-lab/moss-api", () => ({ getSecret: vi.fn(async (k: string) => secrets.get(k) ?? null) }));
+vi.mock("@symbiosis-lab/moss-api", () => ({ getSecret: vi.fn(async () => "token") }));
 
 import { copy_account, delete_copy, find_copy, plainText, publish_copy, update_copy, type CopyJob } from "../main";
 
@@ -48,7 +47,7 @@ function fakeServer(opts: { token?: string; maxText?: number; failAt?: number; s
       const s = statuses.get(id);
       return s ? reply(200, s) : reply(404, { error: "Record not found" });
     }
-    if (u.pathname === "/api/v1/accounts/verify_credentials") return reply(200, { id: "7", username: "alex", acct: "alex" });
+    if (u.pathname === "/api/v1/accounts/verify_credentials") return reply(200, { id: "7" });
     if (u.pathname === "/api/v1/accounts/7/statuses") {
       // Newest first; with min_id, the oldest `limit` statuses after it.
       let mine = [...statuses.values()];
@@ -86,11 +85,7 @@ function job(over: Partial<CopyJob> = {}): CopyJob {
 
 const thread = [{ text: "One.", links: [] }, { text: "Two.", links: [] }, { text: "Three.", links: [] }];
 
-beforeEach(() => {
-  vi.unstubAllGlobals();
-  secrets.clear();
-  secrets.set("session", JSON.stringify({ server: "https://example.social", token: "token" }));
-});
+beforeEach(() => vi.unstubAllGlobals());
 
 describe("publish_copy", () => {
   it("posts the text publicly, in the post's language, with the job's key, and returns the copy's address", async () => {
@@ -131,27 +126,11 @@ describe("publish_copy", () => {
 });
 
 describe("copy_account", () => {
-  it("names the account by its server and id, and says signed out when the server refuses the token", async () => {
+  it("names the account by its server and id, and fails when the token does", async () => {
     fakeServer();
-    const host = new URL(String(job().config.server)).host;
-    expect(await copy_account({ channel: "mastodon", config: job().config })).toEqual({ success: true, copy: { account: `${host}/7`, name: `@alex@${host}` } });
+    expect(await copy_account({ channel: "mastodon", config: job().config })).toEqual({ success: true, copy: { account: `${new URL(String(job().config.server)).host}/7` } });
     fakeServer({ token: "other" });
-    expect(await copy_account({ channel: "mastodon", config: job().config })).toEqual({ success: true, copy: { signed_out: true } });
-  });
-
-  it("reads a folder updated from a pasted token as signed out, and posts nothing until someone signs in", async () => {
-    const server = fakeServer();
-    secrets.clear();
-    secrets.set("access_token", "token");
-    expect(await copy_account({ channel: "mastodon", config: { server: "https://example.social/" } })).toEqual({ success: true, copy: { signed_out: true } });
-    await publish_copy(job()).catch(() => undefined);
-    expect(server.calls).toEqual([]);
-  });
-
-  it("does not take a failing server for signed out", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 503, text: async () => "" })));
-    // Thrown, which moss reads as unknown: a server that is down says nothing about the sign-in.
-    await expect(copy_account({ channel: "mastodon", config: job().config })).rejects.toThrow();
+    expect((await copy_account({ channel: "mastodon", config: job().config })).success).toBe(false);
   });
 });
 
@@ -295,12 +274,5 @@ describe("plainText", () => {
   it("reads a status's HTML back as the text that was posted", () => {
     expect(plainText('<p>A &amp; B</p><p>see <a href="https://x.org/a/long/path" rel="nofollow">x.org/a/long/…</a><br>end</p>')).toBe("A & B\n\nsee https://x.org/a/long/path\nend");
     expect(plainText('<p><a href="https://s.example/tags/autumn" class="hashtag">#<span>autumn</span></a></p>')).toBe("#autumn");
-  });
-});
-
-describe("the bundle global", () => {
-  it("names every hook moss calls", async () => {
-    const plugin: Record<string, unknown> = await import("../main");
-    for (const hook of ["login", "publish_copy", "find_copy", "update_copy", "delete_copy", "copy_account"]) expect(typeof plugin[hook], hook).toBe("function");
   });
 });

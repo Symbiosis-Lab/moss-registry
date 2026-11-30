@@ -26,5 +26,6 @@ A copy cannot be edited once posted: X allows edits only in the first 30 minutes
 
 - `https://x.com`, in moss's panel: X's sign-in page, composer and article editor.
 - `https://api.x.com/1.1/account/settings.json`, once per sign-in, sent with the panel's X session, to read the account's name for the settings. It is the call x.com makes for its own settings page, with the bearer token x.com's web app uses. Which account is signed in is otherwise read from the panel's own cookies and the account recorded at sign-in, with nothing sent to X.
+- `https://api.x.com/graphql` and `https://upload.x.com/i/media/upload.json`, for an article, sent with the panel's X session: the calls x.com's own article editor makes to upload each picture and to create, title and fill the draft before the panel opens it.
 - Your site's own address: an article's pictures, fetched to paste them into the editor as files.
 - Nothing else. The plugin reads no other page and calls no other service.

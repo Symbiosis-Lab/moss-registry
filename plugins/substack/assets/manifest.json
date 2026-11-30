@@ -13,6 +13,13 @@
   "domains": [
     "substack.com"
   ],
+  "network": {
+    "hosts": [
+      "substack.com",
+      "*.substack.com"
+    ],
+    "site": true
+  },
   "contributes": {
     "channel": {
       "display_name": "Substack",
