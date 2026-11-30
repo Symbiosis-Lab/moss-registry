@@ -12,18 +12,6 @@ Feature: Fetch Social Data
     Then I should receive an array of comments
     And each comment should have id, content, createdAt, and author
 
-  Scenario: Fetch donations for an article
-    Given I have a test article shortHash
-    When I fetch donations for the article
-    Then I should receive an array of donations
-    And each donation should have id and sender details
-
-  Scenario: Fetch appreciations for an article
-    Given I have a test article shortHash
-    When I fetch appreciations for the article
-    Then I should receive an array of appreciations
-    And each appreciation should have amount, createdAt, and sender
-
   Scenario: Save social data to .moss/social/matters.json
     Given I have fetched social data for an article
     When I save the social data

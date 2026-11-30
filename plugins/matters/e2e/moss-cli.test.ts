@@ -216,7 +216,7 @@ describe("Matters Plugin E2E Tests", () => {
 
       expect(manifest.name).toBe("matters");
       expect(manifest.capabilities).toContain("process");
-      expect(manifest.contributes.channel.syndication.forms).toEqual(["short", "teaser", "long"]);
+      expect(manifest.contributes.channel.syndication.forms).toEqual(["short", "long"]);
       expect(manifest.domain).toBe("matters.town");
       expect(manifest.entry).toBe("main.bundle.js");
     });
@@ -308,14 +308,11 @@ Hello from my blog!
    */
   describe("Build integration", () => {
     it.skipIf(!HAS_WAIT_PLUGINS)(
-      "build completes even when matters sync fails",
+      "build completes when the Matters plugin has no account",
       async () => {
         const fixture = createFixture({
           withPlugin: true,
-          withMattersConfig: {
-            // No username configured - sync will fail gracefully
-            sync_on_build: true,
-          },
+          withMattersConfig: {},
           content: {
             "index.md": "# Blog\n\nWelcome to my blog.",
           },

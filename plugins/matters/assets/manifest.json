@@ -1,12 +1,18 @@
 {
   "name": "matters",
-  "version": "1.7.2",
+  "version": "1.8.2",
   "display_name": "Matters",
   "description": "Publish copies of your posts to Matters.town: short posts as moments and long posts as articles",
   "author": "moss team",
   "min_moss_version": "0.15.19",
   "preview": true,
   "entry": "main.bundle.js",
+  "network": {
+    "hosts": [
+      "server.matters.town",
+      "server.matters.icu"
+    ]
+  },
   "capabilities": [
     "process"
   ],
@@ -17,26 +23,12 @@
     "matters.icu"
   ],
   "icon": "icon.svg",
-  "config": {
-    "sync_on_build": true
-  },
-  "config_schema": {
-    "sync_on_build": "boolean"
-  },
-  "config_labels": {
-    "sync_on_build": "Auto-Import Posts"
-  },
-  "config_descriptions": {
-    "sync_on_build": "Automatically check Matters.town for new posts and drafts each time your site rebuilds."
-  },
   "contributes": {
     "channel": {
-      "imports": true,
       "login": true,
       "syndication": {
         "forms": [
           "short",
-          "teaser",
           "long"
         ],
         "max_chars": 240,

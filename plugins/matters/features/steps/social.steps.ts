@@ -1,6 +1,6 @@
 import { loadFeature, describeFeature } from "@amiceli/vitest-cucumber";
 import { expect } from "vitest";
-import { apiConfig, fetchArticleComments, fetchArticleDonations, fetchArticleAppreciations } from "../../src/api";
+import { apiConfig, fetchArticleComments } from "../../src/api";
 import { mergeSocialData } from "../../src/social";
 import type { MattersComment, MattersDonation, MattersAppreciation, MattersSocialData, ArticleSocialData } from "../../src/types";
 
@@ -48,59 +48,10 @@ describeFeature(feature, ({ Scenario, Background }) => {
     });
   });
 
-  Scenario("Fetch donations for an article", ({ Given, When, Then, And }) => {
-    Given("I have a test article shortHash", () => {
-      testShortHash = process.env.MATTERS_TEST_ARTICLE_HASH || "bafyreiaooe6jzxbf2tbpvtue6mcb6g523lp7srroxjrlahflb3m2hpfog4";
-    });
-
-    When("I fetch donations for the article", async () => {
-      donations = await fetchArticleDonations(testShortHash);
-    });
-
-    Then("I should receive an array of donations", () => {
-      expect(Array.isArray(donations)).toBe(true);
-    });
-
-    And("each donation should have id and sender details", () => {
-      for (const donation of donations) {
-        expect(donation).toHaveProperty("id");
-        expect(donation).toHaveProperty("sender");
-        expect(donation.sender).toHaveProperty("id");
-        expect(donation.sender).toHaveProperty("userName");
-      }
-    });
-  });
-
-  Scenario("Fetch appreciations for an article", ({ Given, When, Then, And }) => {
-    Given("I have a test article shortHash", () => {
-      testShortHash = process.env.MATTERS_TEST_ARTICLE_HASH || "bafyreiaooe6jzxbf2tbpvtue6mcb6g523lp7srroxjrlahflb3m2hpfog4";
-    });
-
-    When("I fetch appreciations for the article", async () => {
-      appreciations = await fetchArticleAppreciations(testShortHash);
-    });
-
-    Then("I should receive an array of appreciations", () => {
-      expect(Array.isArray(appreciations)).toBe(true);
-    });
-
-    And("each appreciation should have amount, createdAt, and sender", () => {
-      for (const appreciation of appreciations) {
-        expect(appreciation).toHaveProperty("amount");
-        expect(typeof appreciation.amount).toBe("number");
-        expect(appreciation).toHaveProperty("createdAt");
-        expect(appreciation).toHaveProperty("sender");
-        expect(appreciation.sender).toHaveProperty("id");
-      }
-    });
-  });
-
   Scenario("Save social data to .moss/social/matters.json", ({ Given, When, Then, And }) => {
     Given("I have fetched social data for an article", async () => {
       testShortHash = process.env.MATTERS_TEST_ARTICLE_HASH || "bafyreiaooe6jzxbf2tbpvtue6mcb6g523lp7srroxjrlahflb3m2hpfog4";
       comments = await fetchArticleComments(testShortHash);
-      donations = await fetchArticleDonations(testShortHash);
-      appreciations = await fetchArticleAppreciations(testShortHash);
     });
 
     When("I save the social data", () => {

@@ -352,9 +352,9 @@ describe("article preparation integration", () => {
 
 describe("copy_account", () => {
   const query = { channel: "matters", config: {} };
-  it("answers the signed-in viewer's ID, not the name the folder remembers", async () => {
+  it("binds by the viewer's ID and shows the viewer's @handle, not the name the folder remembers", async () => {
     vi.mocked(api.fetchUserProfile).mockResolvedValue({ id: "VXNlcjox", userName: "bob", displayName: "Bob" });
-    expect(await copy_account(query)).toEqual({ success: true, copy: { account: "matters.town:VXNlcjox" } });
+    expect(await copy_account(query)).toEqual({ success: true, copy: { account: "matters.town:VXNlcjox", name: "@bob" } });
   });
   it("cannot answer when signed out or when Matters names no viewer", async () => {
     vi.mocked(api.fetchUserProfile).mockResolvedValue({ userName: "bob", displayName: "Bob" });
@@ -428,8 +428,28 @@ describe("lookup, edits and removal", () => {
   });
   it("revision limit refuses with a final-revision explanation and no new copy", async () => {
     vi.mocked(api.editArticle).mockRejectedValue(new api.MattersRefusal("number of revisions reach limit", 200, "ARTICLE_REVISION_REACH_LIMIT"));
-    expect(await update_copy(existing())).toMatchObject({ copy: { refused: { cause: "content", message: expect.stringContaining("can no longer be revised") } } });
+    expect(await update_copy(existing())).toMatchObject({ copy: { refused: { cause: "locked", message: expect.stringContaining("can no longer be revised") } } });
     expect(api.createDraft).not.toHaveBeenCalled(); expect(api.publishArticle).not.toHaveBeenCalled();
+  });
+  it("answers absent for a missing or archived copy, and when the edit finds no article", async () => {
+    vi.mocked(api.fetchRemoteCopy).mockResolvedValue(null);
+    expect(await update_copy(existing())).toMatchObject({ success: true, copy: { absent: true } });
+    vi.mocked(api.fetchRemoteCopy).mockResolvedValue({ ...article, state: "archived" });
+    expect(await update_copy(existing())).toMatchObject({ success: true, copy: { absent: true } });
+    vi.mocked(api.fetchRemoteCopy).mockResolvedValue({ ...article, __typename: "Article" });
+    vi.mocked(api.editArticle).mockRejectedValue(new api.MattersRefusal("article not found", 200, "ARTICLE_NOT_FOUND"));
+    expect(await update_copy(existing())).toMatchObject({ success: true, copy: { absent: true } });
+    expect(api.createDraft).not.toHaveBeenCalled();
+  });
+  it("an edit Matters refuses on an inactive article stays a failure, not absent", async () => {
+    vi.mocked(api.editArticle).mockRejectedValue(new api.MattersRefusal("only active article is allowed to be edited.", 200, "FORBIDDEN"));
+    const r = await update_copy(existing());
+    expect(r).toMatchObject({ success: false, copy: { refused: { cause: "content" } } });
+    expect(r.copy).not.toHaveProperty("absent");
+  });
+  it("leaves an unexplained edit failure a plain failure", async () => {
+    vi.mocked(api.editArticle).mockRejectedValue(new Error("Internal server error"));
+    await expect(update_copy(existing())).rejects.toThrow("Internal server error");
   });
   it("unconfirmed revision throws and image failure prevents editing", async () => {
     vi.mocked(api.editArticle).mockResolvedValue({ ...article, id: "wrong" });
@@ -448,8 +468,8 @@ describe("lookup, edits and removal", () => {
   it("requires a previous ID for an update", async () => {
     await expect(update_copy(job())).rejects.toThrow("ID is missing");
   });
-  it("short and teaser copies are confirmed moments", async () => {
-    for (const form of ["short", "teaser"] as const) expect(await publish_copy({ ...job(), form, parts: [{ text: "hello", links: [] }] })).toMatchObject({ success: true, copy: { id: "moment-id", url: "https://matters.town/m/mhash" } });
+  it("a short copy is a confirmed moment", async () => {
+    for (const form of ["short"] as const) expect(await publish_copy({ ...job(), form, parts: [{ text: "hello", links: [] }] })).toMatchObject({ success: true, copy: { id: "moment-id", url: "https://matters.town/m/mhash" } });
     vi.mocked(api.putMoment).mockResolvedValue({ id: "", shortHash: "" });
     await expect(publish_copy({ ...job(), form: "short", parts: [{ text: "hi", links: [] }] })).rejects.toThrow("moment's ID");
     expect(momentHtml('A < B\n\nhttps://a.test', ['https://a.test'])).toBe('<p>A &lt; B</p><p><a href="https://a.test">https://a.test</a></p>');
