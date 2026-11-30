@@ -1,6 +1,6 @@
 {
   "name": "substack",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "display_name": "Substack",
   "description": "Hand each article to Substack's own editor, copied and ready to paste",
   "author": "Symbiosis Lab",

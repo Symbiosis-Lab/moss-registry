@@ -1,6 +1,6 @@
 {
   "name": "@symbiosis-lab/moss-plugin-substack",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Hand each article to Substack's editor, ready to paste",
   "main": "dist/main.bundle.js",
   "scripts": {

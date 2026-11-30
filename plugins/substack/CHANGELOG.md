@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2
+
+- When Substack's editor can't open, the send says so and why, instead of "Draft saved in Substack". A draft already on Substack still counts as saved.
+- The editor appears once the article is in it, not blank first.
+
 ## 0.2.1
 
 - Closing the panel no longer says "Publish on Substack complete", which claimed Substack had published the article. Once Substack's page has opened it says "Opened in Substack"; closed before then, it ends as stopped.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Pictures arrive in a LinkedIn article. They go in as part of the article, which LinkedIn copies from your site, so there are no more 15-second waits per picture.
+- The page's cover goes in as the article's cover. Needs the moss version that adds the cover step; with an older one the cover is listed as not placed.
+- The editor appears once the article is in it, not blank first.
+- When the editor can't open, the send says so and why, instead of "Draft saved in LinkedIn".
+
 ## 0.3.2
 
 - Closing the panel no longer says "Publish on LinkedIn complete", which claimed LinkedIn had published the article. Once LinkedIn's page has opened it says "Opened in LinkedIn"; closed before then, it ends as stopped.
