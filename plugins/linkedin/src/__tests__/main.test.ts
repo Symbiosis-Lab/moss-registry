@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Cookie = { name: string; value: string };
 const secrets: Record<string, string | null> = {};
-const panel = { pages: [] as string[], on: {} as Record<string, () => void>, opened: [] as string[], closes: 0, closed: Promise.resolve() as Promise<unknown>, waits: [] as string[] };
+const panel = { pages: [] as string[], on: {} as Record<string, () => void>, opened: [] as string[], options: [] as unknown[], closes: 0, closed: Promise.resolve() as Promise<unknown>, waits: [] as string[] };
+/** The site's pictures, by address, as moss's fetchUrl reads them. */
+const pictures: Record<string, string> = {};
 /** LinkedIn's session in the panel's cookie jar: `jar()` is read on each look, null outside the app. */
 const site = {
   jar: (): Cookie[] | null => [],
@@ -15,10 +17,10 @@ const site = {
 };
 vi.mock("@symbiosis-lab/moss-api", () => ({
   get fillEditor() { return site.fill; },
-  fetchUrl: undefined,
+  fetchUrl: vi.fn(async (url: string) => (url in pictures ? { ok: true, contentType: pictures[url], body: new Uint8Array([1, 2, 3]) } : { ok: false, contentType: null, body: new Uint8Array() })),
   showToast: vi.fn(async () => {}),
   getSecret: vi.fn(async (k: string) => secrets[k] ?? null),
-  openBrowser: vi.fn(async (url: string) => { panel.opened.push(url); return { closed: panel.closed }; }),
+  openBrowser: vi.fn(async (url: string, options?: unknown) => { panel.opened.push(url); panel.options.push(options); return { closed: panel.closed }; }),
   closeBrowser: vi.fn(async () => { panel.closes++; }),
   openBrowserWithHtml: vi.fn(async (html: string) => { panel.pages.push(html); }),
   onEvent: vi.fn(async (name: string, handler: () => void) => { panel.on[name] = handler; return () => {}; }),
@@ -131,7 +133,8 @@ function job(over: Partial<CopyJob> = {}): CopyJob {
 beforeEach(() => {
   vi.unstubAllGlobals();
   secrets.access_token = "token";
-  Object.assign(panel, { pages: [], on: {}, opened: [], closes: 0, closed: Promise.resolve(), waits: [] });
+  Object.assign(panel, { pages: [], on: {}, opened: [], options: [], closes: 0, closed: Promise.resolve(), waits: [] });
+  for (const k of Object.keys(pictures)) delete pictures[k];
   Object.assign(site, { jar: () => [], me: { status: 200, body: { plainId: 123456, miniProfile: { publicIdentifier: "ada-lovelace", entityUrn: "urn:li:fs_miniProfile:ACoAAA" } } }, asked: [], files: {}, tasks: [], fill: undefined });
 });
 
@@ -312,6 +315,38 @@ describe("an article", () => {
     expect(jobs[1].parts).toEqual([{ html: "<p>Long.</p>" }, { html: '<figure><img src="https://notes.example.org/river.png" alt="A river"></figure>' }]);
     expect(r).toEqual({ success: true, copy: { handoff: { text: "", open_url: draft, id: "7" } } });
   }, 20000);
+
+  describe("with a cover", () => {
+    const draft = "https://www.linkedin.com/article/edit/7/";
+    const cover = "https://notes.example.org/covers/river.jpg";
+    const article = { title: "On rivers", html: "<p>Long.</p>", cover };
+    const send = async (answer: (f: { cover?: unknown }) => { cover?: "placed" | "missing" }) => {
+      fakeLinkedin();
+      pictures[cover] = "image/jpeg";
+      const jobs: { title?: string; more?: boolean; cover?: { open: string; field: string; picture: { name: string; base64: string } } }[] = [];
+      site.fill = async (f) => {
+        jobs.push(f as never);
+        if (jobs.length === 1) panel.on["browser-url-changed"]?.({ url: draft } as never);
+        return { result: "filled", placed: 0, missing: [], url: draft, ...answer(f as never) };
+      };
+      return { jobs, r: await publish_copy(job({ form: "long", parts: [], article })) };
+    };
+
+    it("is set through LinkedIn's own upload control with the body, after the title has made the draft, out of sight until then", async () => {
+      const { jobs, r } = await send((f) => (f.cover ? { cover: "placed" } : {}));
+      expect(panel.options).toEqual([{ reveal: "after-fill" }]);
+      expect(jobs[0]).toMatchObject({ title: "On rivers", more: true });
+      expect(jobs[0].cover).toBeUndefined();
+      expect(jobs[1].more).toBeUndefined();
+      expect(jobs[1].cover).toMatchObject({ open: "text:Upload from computer", field: "#media-editor-file-selector__file-input", picture: { name: "river.jpg", base64: "AQID" } });
+      expect(r).toEqual({ success: true, copy: { handoff: { text: "", open_url: draft, id: "7" } } });
+    }, 20000);
+
+    it("is named missing when the editor did not take it, as a moss without the cover step answers", async () => {
+      const { r } = await send(() => ({}));
+      expect(r.copy?.handoff?.missing).toEqual([cover]);
+    }, 20000);
+  });
 
   it("is refused when the job carries none, and no empty post is made in its place", async () => {
     const li = fakeLinkedin();

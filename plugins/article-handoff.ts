@@ -20,22 +20,39 @@ export interface Article {
   description?: string | null;
   /** `html` as an editor is given it, split at its pictures. */
   blocks?: ArticleBlock[];
+  /** The page's cover picture, an absolute address. */
+  cover?: string | null;
 }
 
 /** moss-api's `EditorFill` and its answer. */
-export type FillPart = { html: string } | { picture: { url: string; name: string; type: string; base64: string } };
+export type FillPicture = { url: string; name: string; type: string; base64: string };
+export type FillPart = { html: string } | { picture: FillPicture };
+/** The editor's own cover control; a control is a selector or `text:<words>`, a button's text or label. */
+export interface CoverControl {
+  open: string;
+  field: string;
+  confirm?: string;
+  /** Present once the cover is set. */
+  done: string;
+}
 export interface Fill {
   editor: { body: string; title?: string; ready?: string };
   title?: string;
   parts: FillPart[];
   rules?: { headings?: "two-levels"; tables?: "rows"; code?: "paragraphs" };
   timeout_ms?: number;
+  /** Set before the body is filled. */
+  cover?: CoverControl & { picture: FillPicture };
+  /** Another fill follows: the panel stays out of sight. */
+  more?: boolean;
 }
 export interface FillAnswer {
   result: "filled" | "no-editor" | "refused";
   placed: number;
   missing: string[];
   url: string;
+  /** Absent from a moss without the cover step. */
+  cover?: "placed" | "missing";
 }
 
 /** The answer for a copy that waits in an editor: moss records where, and nothing to paste by hand. */
@@ -81,6 +98,8 @@ export interface EditorShape {
   probe?: string[];
   /** The picture types the editor takes; others are named to the author before the panel opens and left out. */
   takes?: string[];
+  /** How the editor takes the article's cover; without it no cover is sent. */
+  cover?: CoverControl & { takes: string[] };
 }
 
 /** What a channel adds to an article's hand-off. */
@@ -98,7 +117,8 @@ export interface Ways {
 }
 
 export interface PanelApi {
-  openBrowser(url: string): Promise<{ closed: Promise<unknown> }>;
+  /** `reveal: "after-fill"`: the panel stays out of sight until a fill has put the article in. */
+  openBrowser(url: string, options?: { reveal?: "after-fill" }): Promise<{ closed: Promise<unknown> }>;
   openBrowserWithHtml(html: string): Promise<void>;
   onEvent<T>(name: string, handler: (payload: T) => void): Promise<() => void>;
   /** moss-api's `fillEditor`; absent where moss has none. */
@@ -339,9 +359,9 @@ const READ_WIDTH = 4;
  */
 async function fillIn(api: PanelApi, at: string, shape: EditorShape, article: Article, seen: { url: string }): Promise<{ answer: FillAnswer; closed: Promise<unknown> }> {
   // Read while the editor loads.
-  const reading = fillParts(api, article, shape);
+  const reading = Promise.all([fillParts(api, article, shape), coverPicture(api, article, shape)]);
   reading.catch(() => {});
-  const { closed } = await api.openBrowser(at);
+  const { closed } = await api.openBrowser(at, { reveal: "after-fill" });
   // The wait ends at the network's missing page too, not only at the editor.
   const editor = shape.absent ? { ...shape.editor, ready: `${shape.editor.ready ?? shape.editor.body}, ${shape.absent}` } : shape.editor;
   const fill = async (f: Omit<Fill, "editor" | "rules">) => {
@@ -353,15 +373,29 @@ async function fillIn(api: PanelApi, at: string, shape: EditorShape, article: Ar
       return api.fillEditor!(job);
     }
   };
-  const parts = await reading;
-  if (!shape.draftAddress) return { answer: await fill({ title: article.title, parts }), closed };
-  const titled = await fill({ title: article.title, parts: [] });
+  const [parts, cover] = await reading;
+  // The cover is a picture the editor holds on the page until it saves, so it goes with the last fill, after any move.
+  const withCover = async (f: Omit<Fill, "editor" | "rules">) => {
+    const answer = await fill(cover ? { ...f, cover } : f);
+    return cover && answer.result === "filled" && answer.cover !== "placed" ? { ...answer, missing: [...answer.missing, cover.picture.url] } : answer;
+  };
+  if (!shape.draftAddress) return { answer: await withCover({ title: article.title, parts }), closed };
+  const titled = await fill({ title: article.title, parts: [], more: true });
   if (titled.result !== "filled") return { answer: titled, closed };
   for (let waited = 0; !shape.draftAddress.test(seen.url) && waited < 15000; waited += 250) await sleep(250);
   // The editor is built again at the draft's address.
   await sleep(1500);
-  const body = await fill({ parts });
+  const body = await withCover({ parts });
   return { answer: { ...body, missing: [...titled.missing, ...body.missing] }, closed };
+}
+
+/** The cover as the editor's control takes it, or null: none, a kind it does not take, or no editor control. A cover that cannot be read goes unread and is named missing. */
+async function coverPicture(api: Pick<PanelApi, "fetchUrl">, article: Article, shape: EditorShape): Promise<Fill["cover"] | null> {
+  if (!article.cover || !shape.cover || !api.fetchUrl) return null;
+  const { takes, ...control } = shape.cover;
+  const p = await readPicture(api, article.cover);
+  if (!takes.includes(p.type)) return null;
+  return { ...control, picture: { url: p.url, name: p.name, type: p.type, base64: p.bytes ? base64(p.bytes) : "" } };
 }
 
 /** Whether the panel's page shows `selector` now: a fill of nothing answers "filled" where it is there. */

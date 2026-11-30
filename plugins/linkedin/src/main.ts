@@ -152,6 +152,14 @@ const ARTICLES = {
     // LinkedIn takes a pasted <img> and copies it from the site to its own storage; a pasted image file it ignores.
     pictures: "inline" as const,
     draftAddress: /^https:\/\/www\.linkedin\.com\/article\/edit\/\d+/,
+    // Its "Upload from computer" opens a dialog with the file field; the remove button shows once the cover is set.
+    cover: {
+      open: "text:Upload from computer",
+      field: "#media-editor-file-selector__file-input",
+      confirm: "text:Next",
+      done: '[aria-label="Click to remove the cover image of article"]',
+      takes: ["image/jpeg", "image/png", "image/webp"],
+    },
     probe: PROBE,
   },
 };
