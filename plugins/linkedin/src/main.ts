@@ -6,7 +6,7 @@
  * author signs in once, on LinkedIn's own sign-in page in the panel.
  */
 
-import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, getSecret, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
+import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, getSecret, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, showToast, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { notShown, listedByAddress, openAndWait, refusedContent, writeArticle, type Article } from "../../article-handoff";
 import { panelAccount, panelSignIn, panelSignOut, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
@@ -143,13 +143,14 @@ const ARTICLES = {
   name: "LinkedIn",
   url: "https://www.linkedin.com/article/new/",
   fill: {
-    // By the placeholders the editor shows ("Title", "Write here"), as well as its older ids.
+    // The editor is ProseMirror; the older ids and placeholders stay for accounts still on the previous editor.
     editor: {
       title: '#article-editor-headline__textarea, textarea[placeholder="Title"]',
-      body: '[data-test-article-editor-content-textbox], [contenteditable="true"][aria-placeholder^="Write here"], [contenteditable="true"][data-placeholder^="Write here"]',
+      body: '.ProseMirror[contenteditable="true"], [data-test-article-editor-content-textbox], [contenteditable="true"][aria-placeholder^="Write here"], [contenteditable="true"][data-placeholder^="Write here"]',
     },
     rules: { tables: "rows" as const },
-    pictures: "files" as const,
+    // LinkedIn takes a pasted <img> and copies it from the site to its own storage; a pasted image file it ignores.
+    pictures: "inline" as const,
     draftAddress: /^https:\/\/www\.linkedin\.com\/article\/edit\/\d+/,
     probe: PROBE,
   },
@@ -178,7 +179,7 @@ async function toComposer(job: CopyJob): Promise<CopyResult> {
 }
 
 export async function publish_copy(job: CopyJob): Promise<CopyResult> {
-  if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, ARTICLES, { previous: job.previous, signIn, missed });
+  if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, showToast }, job.article, ARTICLES, { previous: job.previous, signIn, missed });
   let a: Account;
   let author: string;
   try {

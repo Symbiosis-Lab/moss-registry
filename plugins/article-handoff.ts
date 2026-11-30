@@ -316,23 +316,31 @@ async function nameRefused(api: PanelApi, article: Article, editor: Editor): Pro
  * one the editor does not take is left out, already named.
  */
 export async function fillParts(api: Pick<PanelApi, "fetchUrl">, article: Article, shape: Pick<EditorShape, "pictures" | "takes">): Promise<FillPart[]> {
+  const urls = shape.pictures === "files" ? pictures(article, shape.takes).taken : [];
+  const read = new Map((await pool(urls, READ_WIDTH, (url) => readPicture(api, url))).map((p) => [p.url, p]));
   const parts: FillPart[] = [];
   for (const block of article.blocks ?? [{ html: article.html }]) {
     if ("html" in block) parts.push({ html: block.html });
     else if (shape.pictures === "inline") parts.push({ html: figure(block.picture) });
-    else if (taken(shape.takes, pictureName(block.picture.url))) {
-      const p = await readPicture(api, block.picture.url);
-      parts.push({ picture: { url: p.url, name: p.name, type: p.type, base64: p.bytes ? base64(p.bytes) : "" } });
+    else {
+      const p = read.get(block.picture.url);
+      if (p) parts.push({ picture: { url: p.url, name: p.name, type: p.type, base64: p.bytes ? base64(p.bytes) : "" } });
     }
   }
   return parts;
 }
+
+/** Pictures read from the site at once, for an editor that takes them as files. */
+const READ_WIDTH = 4;
 
 /**
  * Open the editor and fill it. The panel may still be on the page before, so
  * the first fill that cannot reach the editor is tried once more.
  */
 async function fillIn(api: PanelApi, at: string, shape: EditorShape, article: Article, seen: { url: string }): Promise<{ answer: FillAnswer; closed: Promise<unknown> }> {
+  // Read while the editor loads.
+  const reading = fillParts(api, article, shape);
+  reading.catch(() => {});
   const { closed } = await api.openBrowser(at);
   // The wait ends at the network's missing page too, not only at the editor.
   const editor = shape.absent ? { ...shape.editor, ready: `${shape.editor.ready ?? shape.editor.body}, ${shape.absent}` } : shape.editor;
@@ -345,7 +353,7 @@ async function fillIn(api: PanelApi, at: string, shape: EditorShape, article: Ar
       return api.fillEditor!(job);
     }
   };
-  const parts = await fillParts(api, article, shape);
+  const parts = await reading;
   if (!shape.draftAddress) return { answer: await fill({ title: article.title, parts }), closed };
   const titled = await fill({ title: article.title, parts: [] });
   if (titled.result !== "filled") return { answer: titled, closed };

@@ -16,6 +16,7 @@ const site = {
 vi.mock("@symbiosis-lab/moss-api", () => ({
   get fillEditor() { return site.fill; },
   fetchUrl: undefined,
+  showToast: vi.fn(async () => {}),
   getSecret: vi.fn(async (k: string) => secrets[k] ?? null),
   openBrowser: vi.fn(async (url: string) => { panel.opened.push(url); return { closed: panel.closed }; }),
   closeBrowser: vi.fn(async () => { panel.closes++; }),
@@ -289,6 +290,27 @@ describe("an article", () => {
     expect(panel.pages[0]).toContain("Copy and open LinkedIn");
     panel.on["article-handoff:copied"]();
     await sent;
+  }, 20000);
+
+  it("puts each picture into the body as an <img> LinkedIn copies from the site, never as a pasted file", async () => {
+    fakeLinkedin();
+    const jobs: { title?: string; parts: ({ html: string } | { picture: unknown })[] }[] = [];
+    const draft = "https://www.linkedin.com/article/edit/7/";
+    site.fill = async (f) => {
+      jobs.push(f as never);
+      // The title makes the draft, and the editor moves to its address.
+      if (jobs.length === 1) panel.on["browser-url-changed"]?.({ url: draft } as never);
+      return { result: "filled", placed: 0, missing: [], url: draft };
+    };
+    const article = {
+      title: "On rivers",
+      html: "<p>Long.</p>",
+      blocks: [{ html: "<p>Long.</p>" }, { picture: { url: "https://notes.example.org/river.png", alt: "A river" } }],
+    };
+    const r = await publish_copy(job({ form: "long", parts: [], article }));
+    expect(jobs.map((j) => j.title)).toEqual(["On rivers", undefined]);
+    expect(jobs[1].parts).toEqual([{ html: "<p>Long.</p>" }, { html: '<figure><img src="https://notes.example.org/river.png" alt="A river"></figure>' }]);
+    expect(r).toEqual({ success: true, copy: { handoff: { text: "", open_url: draft, id: "7" } } });
   }, 20000);
 
   it("is refused when the job carries none, and no empty post is made in its place", async () => {
