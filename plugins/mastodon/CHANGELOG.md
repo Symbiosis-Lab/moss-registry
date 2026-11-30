@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- A page too long for one post and its thread is posted as its title, its own description and its link; a description that does not fit whole is left out, and moss never quotes the page in its place.
+- Signs in with one button: type your server beside it, then sign in or create an account on the server's own page, in your browser. No access token to fill in. A token pasted under an earlier version no longer works: sign in once.
+- Signing out revokes the token on your server.
+- Says when the server has refused the sign-in, so moss asks you to sign in again rather than failing at publish.
+- Needs moss 0.15.30 or later.
+
 ## 0.2.1
 
 ### Added
