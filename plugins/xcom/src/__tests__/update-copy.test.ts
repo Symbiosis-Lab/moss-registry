@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const net = { fills: [] as { title?: string }[], opened: [] as string[], fill: "filled" as "filled" | "no-editor" };
+const net = { fills: [] as { title?: string }[], opened: [] as string[], fill: "filled" as "filled" | "no-editor", missing: [] as string[] };
 vi.mock("@symbiosis-lab/moss-api", () => ({
   fetchUrl: undefined,
-  fillEditor: vi.fn(async (f: { title?: string }) => { net.fills.push(f); return { result: net.fill, placed: 1, missing: [], url: "https://x.com/compose/articles/edit/55" }; }),
+  fillEditor: vi.fn(async (f: { title?: string }) => { net.fills.push(f); return { result: net.fill, placed: 1, missing: net.missing, url: "https://x.com/compose/articles/edit/55" }; }),
   openBrowser: vi.fn(async (url: string) => { net.opened.push(url); return { closed: Promise.resolve() }; }),
   openBrowserWithHtml: vi.fn(),
   onEvent: vi.fn(async () => () => {}),
@@ -22,7 +22,7 @@ import { update_copy, type CopyJob } from "../main";
 const previous = { id: "55", url: "https://x.com/compose/articles/edit/55" };
 const job = (over: Partial<CopyJob> = {}): CopyJob => ({ op: "update", channel: "x", idempotency_key: "k", post: { url: "https://example.org/p/", source_path: "p.md", title: "On rivers" }, form: "long", article: { title: "On rivers", html: "<p>New.</p>" }, previous, config: {}, ...over });
 
-beforeEach(() => Object.assign(net, { fills: [], opened: [], fill: "filled" }));
+beforeEach(() => Object.assign(net, { fills: [], opened: [], fill: "filled", missing: [] }));
 
 describe("X update_copy", () => {
   it("fills the existing article draft again and answers the same draft, opening no new editor", async () => {
@@ -42,6 +42,11 @@ describe("X update_copy", () => {
     vi.mocked(startTask).mockRejectedValueOnce(new Error("another task holds the panel"));
     expect(await update_copy(job())).toEqual({ success: false, message: "X's editor did not open: another task holds the panel", copy: {} });
     expect(net.fills).toEqual([]);
+  });
+
+  it("names the pictures the refilled draft did not take", async () => {
+    net.missing = ["https://example.org/river.png"];
+    expect((await update_copy(job())).copy?.handoff?.missing).toEqual(["https://example.org/river.png"]);
   });
 
   it("is a failure for a post, which X cannot edit", async () => {

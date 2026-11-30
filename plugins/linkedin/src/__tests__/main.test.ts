@@ -342,6 +342,26 @@ describe("an article", () => {
       expect(r).toEqual({ success: true, copy: { handoff: { text: "", open_url: draft, id: "7" } } });
     }, 20000);
 
+    it("names a GIF cover before the panel opens, and sends none", async () => {
+      const { showToast } = await import("@symbiosis-lab/moss-api");
+      fakeLinkedin();
+      const gif = "https://notes.example.org/covers/spin.gif";
+      const jobs: { cover?: unknown }[] = [];
+      site.fill = async (f) => { jobs.push(f as never); return { result: "filled", placed: 0, missing: [], url: draft }; };
+      await publish_copy(job({ form: "long", parts: [], article: { ...article, cover: gif } }));
+      expect(showToast).toHaveBeenCalledWith({ message: "LinkedIn takes no GIF pictures: spin.gif", variant: "warning", persistent: true });
+      expect(jobs.every((j) => !j.cover)).toBe(true);
+    }, 20000);
+
+    it("stays a hand-off of the draft the title made, even when the panel's close fails", async () => {
+      const { r } = await send((f) => (f.cover ? { cover: "placed" } : {}));
+      expect(r.success).toBe(true);
+      panel.closed = Promise.reject(new Error("the panel went away"));
+      panel.closed.catch(() => {});
+      const again = await send((f) => (f.cover ? { cover: "placed" } : {}));
+      expect(again.r).toEqual({ success: true, copy: { handoff: { text: "", open_url: draft, id: "7" } } });
+    }, 40000);
+
     it("is named missing when the editor did not take it, as a moss without the cover step answers", async () => {
       const { r } = await send(() => ({}));
       expect(r.copy?.handoff?.missing).toEqual([cover]);

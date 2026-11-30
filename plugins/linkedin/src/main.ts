@@ -182,6 +182,7 @@ async function toComposer(job: CopyJob): Promise<CopyResult> {
   const text = job.parts?.[0]?.text;
   if (!text) return refusedContent("the copy has no text");
   const open_url = `${COMPOSER}${encodeURIComponent(text)}`;
+  // The record keeps the text to paste, so the hand-off stands without the panel.
   await notShown("LinkedIn", openAndWait({ openBrowser, startTask }, "post", "LinkedIn", open_url));
   return { success: true, copy: { handoff: { text, open_url } } };
 }

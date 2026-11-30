@@ -100,6 +100,7 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
   if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, showToast }, job.article, ARTICLES, { previous: job.previous, draft: async () => makeDraft(webSession(await getPluginCookie()), job.article!), signIn, without: () => linkPost(job) });
   if (!job.parts?.length) return refusedContent("the copy has no text");
   const result = handoff(job);
+  // The record keeps the text to paste, so the hand-off stands without the panel.
   await notShown("X", openAndWait({ openBrowser, startTask }, "post", "X", result.copy!.handoff!.open_url!));
   return result;
 }

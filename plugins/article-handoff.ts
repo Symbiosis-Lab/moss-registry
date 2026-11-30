@@ -62,7 +62,7 @@ export interface HandoffResult {
   copy: { handoff?: { text: string; open_url: string; id?: string; missing?: string[] }; refused?: { cause: "content"; message: string }; absent?: boolean };
 }
 
-/** `id` is the draft's, when the network made one: the next send reopens it. `missing`: the pictures the editor did not take, by name. */
+/** `id` is the draft's, when the network made one: the next send reopens it. `missing`: the addresses of the pictures the editor did not take. */
 export const handoffResult = (url: string, id?: string, missing: string[] = []): HandoffResult => ({
   success: true,
   copy: { handoff: { text: "", open_url: url, ...(id ? { id } : {}), ...(missing.length ? { missing } : {}) } },
@@ -324,7 +324,8 @@ export function pictures(article: Article, takes?: string[]): { taken: string[];
 
 /** Names the pictures the editor does not take, before anything opens. */
 async function nameRefused(api: PanelApi, article: Article, editor: Editor): Promise<void> {
-  const names = pictures(article, editor.fill?.takes).refused.map(pictureName);
+  const cover = editor.fill?.cover && article.cover && !taken(editor.fill.cover.takes, pictureName(article.cover)) ? [article.cover] : [];
+  const names = [...pictures(article, editor.fill?.takes).refused, ...cover].map(pictureName);
   if (!names.length) return;
   const kinds = [...new Set(names.map((n) => n.split(".").pop()!.toUpperCase()))].join(" or ");
   await api.showToast?.({ message: `${editor.name} takes no ${kinds} pictures: ${names.join(", ")}`, variant: "warning", persistent: true }).catch(() => {});
@@ -360,6 +361,7 @@ const READ_WIDTH = 4;
 async function fillIn(api: PanelApi, at: string, shape: EditorShape, article: Article, seen: { url: string }): Promise<{ answer: FillAnswer; closed: Promise<unknown> }> {
   // Read while the editor loads.
   const reading = Promise.all([fillParts(api, article, shape), coverPicture(api, article, shape)]);
+  // Only for an openBrowser that throws first, leaving the reading unawaited.
   reading.catch(() => {});
   const { closed } = await api.openBrowser(at, { reveal: "after-fill" });
   // The wait ends at the network's missing page too, not only at the editor.
@@ -389,12 +391,12 @@ async function fillIn(api: PanelApi, at: string, shape: EditorShape, article: Ar
   return { answer: { ...body, missing: [...titled.missing, ...body.missing] }, closed };
 }
 
-/** The cover as the editor's control takes it, or null: none, a kind it does not take, or no editor control. A cover that cannot be read goes unread and is named missing. */
+/** The cover as the editor's control takes it, or null: none, no editor control, or a kind it does not take (named before the panel opens). One that cannot be read goes with no bytes and comes back missing. */
 async function coverPicture(api: Pick<PanelApi, "fetchUrl">, article: Article, shape: EditorShape): Promise<Fill["cover"] | null> {
   if (!article.cover || !shape.cover || !api.fetchUrl) return null;
   const { takes, ...control } = shape.cover;
+  if (!taken(takes, pictureName(article.cover))) return null;
   const p = await readPicture(api, article.cover);
-  if (!takes.includes(p.type)) return null;
   return { ...control, picture: { url: p.url, name: p.name, type: p.type, base64: p.bytes ? base64(p.bytes) : "" } };
 }
 
@@ -414,9 +416,7 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
   if (!article) return refusedContent("the copy has no article");
   const { previous } = ways;
   if (previous && !listedByAddress(previous)) {
-    // The draft is on the network whether or not the panel shows it.
-    await notShown(editor.name, openAndWait(api, "check and publish the article", editor.name, previous.url));
-    return handoffResult(previous.url, previous.id);
+    return reopen(api, editor.name, previous);
   }
   const shape = editor.fill;
   if (!shape || !api.fillEditor) return (await notShown(editor.name, handOffArticle(api, article, editor))) ?? handoffResult(editor.url);
@@ -433,8 +433,7 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
     console.warn(`${editor.name}: no draft made: ${e instanceof Error ? e.message : e}`);
   }
   if (draft?.complete) {
-    await notShown(editor.name, openAndWait(api, "check and publish the article", editor.name, draft.url));
-    return handoffResult(draft.url, draft.id);
+    return reopen(api, editor.name, draft);
   }
   const seen = { url: draft?.url ?? editor.url };
   let open = { url: seen.url, id: draft?.id };
@@ -490,7 +489,7 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
   );
   if (instead) return instead;
   // A draft already made is reopened by the next send, even after a cancel.
-  if (draft) return handoffResult(open.url, open.id, missing);
+  if (open.id) return handoffResult(open.url, open.id, missing);
   if (failed) return failed;
   return fell ? handoffResult(editor.url) : handoffResult(open.url, open.id, missing);
 }
@@ -505,6 +504,12 @@ export async function openAndWait(api: Pick<PanelApi, "openBrowser" | "startTask
     await closed;
     return true;
   });
+}
+
+/** A draft already on the network, opened for the author: it is there whether or not the panel shows it. */
+async function reopen(api: PanelApi, network: string, draft: { id: string; url: string }): Promise<HandoffResult> {
+  await notShown(network, openAndWait(api, "check and publish the article", network, draft.url));
+  return handoffResult(draft.url, draft.id);
 }
 
 /**
@@ -550,9 +555,9 @@ export async function updateArticle(
   }
   const shape = editor.fill;
   if (listedByAddress(previous) || !shape || !api.fillEditor) {
-    await notShown(editor.name, openAndWait(api, "check and publish the article", editor.name, previous.url));
-    return handoffResult(previous.url, previous.id);
+    return reopen(api, editor.name, previous);
   }
+  let missing: string[] = [];
   let refilled = false;
   const failed = await notShown(
     editor.name,
@@ -564,11 +569,12 @@ export async function updateArticle(
       });
       if (filled?.answer.result !== "filled") return false;
       refilled = true;
+      missing = filled.answer.missing;
       await filled.closed;
       return true;
     }),
   );
   if (failed) return failed;
   if (!refilled) return { success: false, message: `${editor.name}: the draft could not be filled again and is as it was`, copy: {} };
-  return handoffResult(previous.url, previous.id);
+  return handoffResult(previous.url, previous.id, missing);
 }
