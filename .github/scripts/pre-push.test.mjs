@@ -11,7 +11,7 @@ const repo = fileURLToPath(new URL("../..", import.meta.url));
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
 // A clone of this checkout with a commit on top, pushed by the hook as a new branch.
-function pushOf(change) {
+function pushOf(change, env = {}) {
   const clone = mkdtempSync(join(tmpdir(), "pre-push-"));
   execFileSync("git", ["clone", "-q", "--local", "--no-hardlinks", repo, clone]);
   git(clone, "update-ref", "refs/remotes/origin/main", "HEAD");
@@ -21,7 +21,7 @@ function pushOf(change) {
   git(clone, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qam", "change");
   const sha = git(clone, "rev-parse", "HEAD");
   return spawnSync("bash", [join(clone, ".githooks/pre-push"), "origin", "x"], {
-    cwd: clone, encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined }, input: `refs/heads/b ${sha} refs/heads/b ${"0".repeat(40)}\n`,
+    cwd: clone, encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined, ...env }, input: `refs/heads/b ${sha} refs/heads/b ${"0".repeat(40)}\n`,
   });
 }
 
@@ -37,6 +37,16 @@ test("a push that breaks a plugin's manifest is refused with the validator's rea
   assert.match(r.stdout + r.stderr, /pre-push: checking plugins\/pdf-ocr/);
   assert.match(r.stdout + r.stderr, /manifest.version "not-a-version" is not valid semver/);
   assert.match(r.stdout + r.stderr, /pre-push: plugins\/pdf-ocr fails the registry's checks/);
+});
+
+test("a push of a plugin no released moss installs is refused", () => {
+  const r = pushOf((clone) => {
+    const m = JSON.parse(readFileSync(manifest(clone), "utf8"));
+    m.min_moss_version = "0.16.0";
+    writeFileSync(manifest(clone), JSON.stringify(m, null, 2));
+  }, { MOSS_NEWEST_RELEASE: "0.15.30", WAITING_ON_RELEASE: "" });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout + r.stderr, /min_moss_version 0\.16\.0 is above the newest released moss, 0\.15\.30/);
 });
 
 test("a push that deletes a plugin's manifest is refused", () => {
