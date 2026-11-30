@@ -316,6 +316,24 @@ describe("an article", () => {
     expect(r).toEqual({ success: true, copy: { handoff: { text: "", open_url: draft, id: "7" } } });
   }, 20000);
 
+  it("names the inline pictures LinkedIn dropped from the paste, beside the draft it made", async () => {
+    fakeLinkedin();
+    const draft = "https://www.linkedin.com/article/edit/7/";
+    const gif = "https://notes.example.org/loop.gif";
+    let fills = 0;
+    site.fill = async () => {
+      if (++fills === 1) panel.on["browser-url-changed"]?.({ url: draft } as never);
+      return { result: "filled", placed: 1, missing: fills === 1 ? [] : [gif], url: draft };
+    };
+    const article = {
+      title: "On rivers",
+      html: "<p>Long.</p>",
+      blocks: [{ picture: { url: "https://notes.example.org/river.png", alt: "" } }, { picture: { url: gif, alt: "" } }],
+    };
+    const r = await publish_copy(job({ form: "long", parts: [], article }));
+    expect(r).toEqual({ success: true, copy: { handoff: { text: "", open_url: draft, id: "7", missing: [gif] } } });
+  }, 20000);
+
   describe("with a cover", () => {
     const draft = "https://www.linkedin.com/article/edit/7/";
     const cover = "https://notes.example.org/covers/river.jpg";
