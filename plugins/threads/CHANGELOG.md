@@ -14,6 +14,12 @@
 - Posts a long article as a Threads text attachment (up to 10,000 characters, plain text) under its title. A longer article is posted as its title, its own description and its link; a description that does not fit whole is left out, and moss never quotes the page in its place.
 - Needs moss 0.15.29 or later.
 
+## 0.1.3
+
+### Added
+
+- The manifest lists the hosts the plugin contacts (`network`), so moss can refuse a request to any other host.
+
 ## 0.1.2
 
 - Shows the Threads mark in moss instead of a letter.

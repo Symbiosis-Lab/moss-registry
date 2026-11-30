@@ -1,12 +1,22 @@
 # Changelog
 
-## 0.2.0
+## 0.3.0
 
 - A page too long for one post and its thread is refused; moss no longer sends an opening with a link card.
 - Signs in through Bluesky's own sign-in page, in your browser: press "Sign in to Bluesky" and approve moss there. No handle or app password to fill in. An account connected with an app password signs in once more.
 - Bluesky's sign-in page names moss, and keeps you signed in for as long as Bluesky keeps its own apps signed in.
 - Names the account it is signed in to as its handle, and says when Bluesky has signed moss out, so moss asks you to sign in again rather than failing at publish.
 - Needs moss 0.15.27 or later.
+
+## 0.2.1
+
+### Added
+
+- The manifest lists the hosts the plugin contacts (`network`), so moss can refuse a request to any other host.
+
+## 0.2.0
+
+- Your site's domain can be your Bluesky handle: set your account ID, and moss writes `/.well-known/atproto-did` on every build; then choose your domain as your handle in Bluesky. Needs moss 0.15.27.
 
 ## 0.1.2
 

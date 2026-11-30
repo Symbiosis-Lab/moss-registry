@@ -1,15 +1,14 @@
 /**
  * GitHub Deployment Module
  *
- * Deploys site content to GitHub Pages via git push and backs up
- * source files to the main branch.
+ * Deploys the built site to GitHub Pages via git push. The folder's own
+ * files are never staged or pushed.
  *
  * @module github-deploy
  */
 
 import { GITHUB_API_BASE, GITHUB_API_HEADERS } from "./github-api";
-import { executeBinary, listSiteFilesWithSizes, readFile, type ExecuteResult } from "@symbiosis-lab/moss-api";
-import { showToast } from "./utils";
+import { executeBinary, listSiteFilesWithSizes, type ExecuteResult } from "@symbiosis-lab/moss-api";
 import { parseGitHubUrl, isSameGitHubRepo } from "./git";
 
 // ============================================================================
@@ -26,8 +25,6 @@ export type OnProgress = (percent: number, message: string) => void;
  * Result of a deployViaGitPush call.
  */
 export interface DeployResult {
-  /** Short SHA of the main branch commit (empty string if no changes) */
-  commitSha: string;
   /** Full SHA of the orphan commit pushed to gh-pages */
   orphanSha: string;
   /** Whether the gh-pages tree actually changed from the previous deployment */
@@ -184,8 +181,12 @@ export interface DeployViaGitPushOptions {
   gitPath: string;
   /** Custom domain to include as CNAME file in gh-pages branch */
   domain?: string;
-  /** The files to publish, relative to the generation: DeployContext.site_files, which leaves out drafts. */
+  /** The files to publish, relative to `siteDir`: DeployContext.site_files, which leaves out drafts. */
   siteFiles: readonly string[];
+  /** DeployContext.site_dir: moss's read-only copy holding exactly `siteFiles`. */
+  siteDir: string;
+  /** DeployContext.index_file: the index to stage `siteDir` into, so the project's own stays untouched. */
+  indexFile: string;
 }
 
 /**
@@ -258,59 +259,27 @@ function parsePushProgress(
 }
 
 /**
- * Where moss keeps the build, newest layout first: `.moss/build.nosync/` since
- * moss 0.15.1, `.moss/build/` before. The old one never sits beside a new one:
- * moss renames it into the new layout at the start of its first build.
+ * The paths in `staged` that `expected` lacks, and those of `expected` that
+ * `staged` lacks, compared in NFC: git on macOS precomposes the names it reads.
  */
-const BUILD_ROOTS = [".moss/build.nosync", ".moss/build"] as const;
-
-/**
- * The current generation's directory, relative to the project root, such as
- * `.moss/build.nosync/generations/abc123`: the real directory behind the
- * `current` symlink, since `git write-tree --prefix` does not follow symlinks.
- *
- * @throws {Error} if no layout has a resolvable `current`
- */
-export async function resolveCurrentGenDir(): Promise<string> {
-  for (const root of BUILD_ROOTS) {
-    // `readlink` on macOS has no -f, but moss writes the target absolute.
-    const result = await executeBinary({
-      binaryPath: "readlink",
-      args: [`${root}/current`],
-      workingDir: ".",
-      timeoutMs: 5_000,
-      env: {},
-    });
-    const genId = result.success ? result.stdout.trim().split("/").filter(Boolean).pop() : undefined;
-    if (genId) return `${root}/generations/${genId}`;
-  }
-  throw new Error(
-    `Cannot locate current generation: ${BUILD_ROOTS[0]}/current is missing or unresolvable. ` +
-    "Run a build first before deploying."
-  );
-}
-
-/** Whether a page source's front matter says `draft: true`, which moss never publishes. */
-export function isDraftSource(text: string): boolean {
-  const fm = text.match(/^---\r?\n([\s\S]*?)\r?\n---\s*(\r?\n|$)/);
-  return !!fm && /^draft:[ \t]*[Tt][Rr][Uu][Ee][ \t]*(#.*)?$/m.test(fm[1]);
+export function diffFileSets(staged: readonly string[], expected: readonly string[]): { extra: string[]; missing: string[] } {
+  const want = new Set(expected.map((f) => f.normalize("NFC")));
+  const got = new Set(staged.map((f) => f.normalize("NFC")));
+  return {
+    extra: [...got].filter((f) => !want.has(f)),
+    missing: [...want].filter((f) => !got.has(f)),
+  };
 }
 
 /**
  * Deploy site to GitHub Pages via a single git repo.
  *
- * Uses one git repo at the project root. Stages site files from the current
- * generation directory (`current` → `generations/<id>/` under moss's build directory),
- * extracts the generation tree as an orphan commit and pushes it to gh-pages,
- * then backs up source files to main. This gives GitHub Pages the site content
- * at the branch root while keeping source on main.
- *
- * Enforces GitHub's 100MB per-file limit:
- * - Site files (current generation dir): ABORT if any exceed 100MB
- * - Source files (project root): SKIP >100MB files with a warning toast
+ * Uses one git repo at the project root. Stages moss's deploy copy (`siteDir`)
+ * into a separate index and pushes that tree to gh-pages, the only ref it
+ * writes. Aborts if a site file exceeds GitHub's 100 MB per-file limit.
  *
  * @param options - Deploy options
- * @returns DeployResult with commitSha (short SHA on main) and orphanSha (full SHA on gh-pages)
+ * @returns DeployResult with orphanSha (full SHA on gh-pages)
  */
 export async function deployViaGitPush(options: DeployViaGitPushOptions): Promise<DeployResult> {
   const { owner, repo, token, onProgress } = options;
@@ -419,58 +388,44 @@ export async function deployViaGitPush(options: DeployViaGitPushOptions): Promis
       console.log("   No remote history to fetch (first deploy)");
     }
 
-    // ── Migration: strip stale moss-managed .moss/* lines from root .gitignore ──
-    // Older moss versions overwrote the root .gitignore with .moss/* exclusions.
-    // Those rules now live in .moss/.gitignore (written by the Rust pipeline).
-    await executeBinary({
-      binaryPath: "sh",
-      args: ["-c", "[ -f .gitignore ] && sed -i '' '/^\\.moss/d;/^!\\.moss/d' .gitignore || true"],
-      workingDir: ".",
-      timeoutMs: 5_000,
-      env: {},
-    });
-
-    // IDEMPOTENT: remove stale locks from crashed git operations (common with iCloud)
-    await executeBinary({
-      binaryPath: "rm", args: ["-f", ".git/index.lock"],
-      workingDir: ".", timeoutMs: 5_000, env: {},
-    });
+    // IDEMPOTENT: remove a stale lock from a crashed git operation (common with iCloud)
     await executeBinary({
       binaryPath: "rm", args: ["-f", ".git/shallow.lock"],
       workingDir: ".", timeoutMs: 5_000, env: {},
     });
 
-    // ── 2. Resolve current generation dir and stage its files ────────────
-    // Only the files moss lists: the generation also holds drafts built for
-    // the preview. moss gitignores its build directory, hence -f; literal
-    // pathspecs, so a file name is never read as a pattern.
+    // ── 2. Stage moss's deploy copy into its own index ───────────────────
+    // siteDir holds exactly siteFiles (drafts left out); -f because the
+    // user's global excludes still apply to a work tree outside the project.
     onProgress(5, "Staging site files...");
-    const genDir = await resolveCurrentGenDir();
-    const staged = await executeBinary({
+    const gitDir = await git(["rev-parse", "--absolute-git-dir"]);
+    if (!gitDir.success) throw new Error(`Failed to locate the git directory: ${sanitize(gitDir.stderr, token)}`);
+    const siteGit = (args: string[]) => executeBinary({
       binaryPath: options.gitPath,
-      args: ["add", "-f", "--pathspec-from-file=-", "--pathspec-file-nul"],
-      stdin: options.siteFiles.map((f) => `:(literal)${genDir}/${f}\0`).join(""),
-      workingDir: ".",
+      args: [`--git-dir=${gitDir.stdout.trim()}`, "--work-tree=.", ...args],
+      workingDir: options.siteDir,
       timeoutMs: 600_000,
-      env: { GIT_TERMINAL_PROMPT: "0" },
+      env: { GIT_TERMINAL_PROMPT: "0", GIT_INDEX_FILE: options.indexFile },
     });
+    const staged = await siteGit(["add", "-A", "-f"]);
     if (!staged.success) throw new Error(`Failed to stage the built site: ${sanitize(staged.stderr, token)}`);
 
-    // ── 3. Get site tree SHA directly from index ─────────────────────────
-    // Remove index.lock again: iCloud can re-lock the index between git add
-    // (which releases it) and write-tree (which needs to read it). The lock
-    // file is zero-bytes with iCloud extended attributes — not a real git lock.
-    await executeBinary({
-      binaryPath: "rm", args: ["-f", ".git/index.lock"],
-      workingDir: ".", timeoutMs: 5_000, env: {},
-    });
+    // A copy that lost files since moss made it (a purge of its root) must
+    // not publish a site with holes: what is staged is exactly siteFiles.
+    const listed = await siteGit(["ls-files", "-z"]);
+    if (!listed.success) throw new Error(`Failed to list the staged site: ${sanitize(listed.stderr, token)}`);
+    const { extra, missing } = diffFileSets(listed.stdout.split("\0").filter(Boolean), options.siteFiles);
+    if (extra.length > 0 || missing.length > 0) {
+      throw new Error(
+        `The site copy changed during the publish, so nothing was pushed (missing: ${missing.slice(0, 5).join(", ") || "none"}; ` +
+        `unexpected: ${extra.slice(0, 5).join(", ") || "none"}). Publish again.`
+      );
+    }
+
+    // ── 3. Get site tree SHA from that index ─────────────────────────────
     onProgress(10, "Preparing gh-pages...");
-    const writeTree = await git(["write-tree", `--prefix=${genDir}/`]);
+    const writeTree = await siteGit(["write-tree"]);
     if (!writeTree.success) throw new Error(`Failed to write site tree: ${sanitize(writeTree.stderr, token)}`);
-    // Out of the index again, or the source backup's `add --all` below would commit the build to main.
-    const buildRoot = genDir.slice(0, genDir.indexOf("/generations/"));
-    const unstaged = await git(["rm", "-r", "--cached", "-q", "--ignore-unmatch", "--", `${buildRoot}/`]);
-    if (!unstaged?.success) throw new Error(`Failed to unstage the built site: ${sanitize(unstaged?.stderr ?? "", token)}`);
 
     // Inject .nojekyll (always) and CNAME (when domain is set) into the
     // gh-pages tree. Without .nojekyll, GitHub runs Jekyll which may skip
@@ -542,13 +497,13 @@ export async function deployViaGitPush(options: DeployViaGitPushOptions): Promis
       }
     }
     const commitTreeArgs = ghPagesTip.success
-      ? ["commit-tree", treeSha, "-p", ghPagesTip.stdout.trim(), "-m", "Deploy site\n\nGenerated by moss"]
-      : ["commit-tree", treeSha, "-m", "Deploy site\n\nGenerated by moss"];
+      ? ["commit-tree", "--no-gpg-sign", treeSha, "-p", ghPagesTip.stdout.trim(), "-m", "Deploy site\n\nGenerated by moss"]
+      : ["commit-tree", "--no-gpg-sign", treeSha, "-m", "Deploy site\n\nGenerated by moss"];
     const orphan = await git(commitTreeArgs);
     if (!orphan.success) throw new Error(`Failed to create gh-pages commit: ${sanitize(orphan.stderr, token)}`);
     const orphanSha = orphan.stdout.trim();
 
-    // ── 5. Push gh-pages first (fast — user sees "Deployed!" quickly) ────
+    // ── 5. Push gh-pages ───────────────────────────────────────────────
     onProgress(25, "Pushing to GitHub...");
     const push = await git(
       [
@@ -561,97 +516,7 @@ export async function deployViaGitPush(options: DeployViaGitPushOptions): Promis
 
     onProgress(100, "Deployed!");
 
-    // ── 6. Deferred source backup to main branch (non-fatal) ─────────────
-    // Stage the entire vault (may be slow on iCloud) and push source to main.
-    // This happens AFTER "Deployed!" so the user isn't waiting.
-    //
-    // Say what the slow tail is doing: an iCloud-synced `git add --all` of the
-    // whole vault can grind for minutes after the site is already live.
-    onProgress(100, "Backing up source...");
-    let sha = "";
-    try {
-      // Check for source files >100MB and append to .gitignore
-      const findResult = await executeBinary({
-        binaryPath: "find",
-        args: [
-          ".", "-not", "-path", "./.moss/*", "-not", "-path", "./.git/*",
-          "-type", "f", "-size", "+100M",
-        ],
-        workingDir: ".",
-        timeoutMs: 30_000,
-        env: {},
-      });
-
-      const largeSourceFiles = findResult.stdout
-        .split("\n")
-        .map((l) => l.trim())
-        .filter((l) => l.length > 0)
-        .map((l) => l.startsWith("./") ? l.slice(2) : l);
-
-      if (largeSourceFiles.length > 0) {
-        const escapedFiles = largeSourceFiles.map((f) => f.replace(/'/g, "'\\''")).join("\\n");
-        await executeBinary({
-          binaryPath: "sh",
-          args: ["-c", `printf "\\n${escapedFiles}\\n" >> .gitignore`],
-          workingDir: ".",
-          timeoutMs: 5_000,
-          env: {},
-        });
-
-        const fileList = largeSourceFiles
-          .map((f) => `&nbsp;&nbsp;${f}`)
-          .join("<br>");
-        await showToast({
-          variant: "warning",
-          message: `Skipped ${largeSourceFiles.length} file(s) exceeding 100 MB:<br>${fileList}`,
-          duration: 10_000,
-        });
-      }
-
-      // Drafts stay out of the backup: the author keeps them private, and the
-      // repository may be public. `git grep` finds candidates; the front matter decides.
-      const candidates = await git(["grep", "--untracked", "-I", "-l", "-z", "-E", "^draft:[[:space:]]*[Tt][Rr][Uu][Ee]", "--", "*.md", "*.markdown"]);
-      const drafts: string[] = [];
-      for (const file of candidates.success ? candidates.stdout.split("\0").filter(Boolean) : []) {
-        if (isDraftSource(await readFile(file))) drafts.push(file);
-      }
-      await git(["add", "--all"]);
-      if (drafts.length > 0) {
-        const unstaged = await executeBinary({
-          binaryPath: options.gitPath,
-          args: ["rm", "--cached", "-q", "--ignore-unmatch", "--pathspec-from-file=-", "--pathspec-file-nul"],
-          stdin: drafts.map((f) => `:(literal)${f}\0`).join(""),
-          workingDir: ".",
-          timeoutMs: 60_000,
-          env: { GIT_TERMINAL_PROMPT: "0" },
-        });
-        // Better no backup than a backup that publishes drafts.
-        if (!unstaged.success) throw new Error(`could not keep drafts out of the backup: ${sanitize(unstaged.stderr, token)}`);
-      }
-      const diff = await git(["diff", "--cached", "--quiet"]);
-      if (!diff.success) {
-        // Has changes to commit
-        const commit = await git(["commit", "-m", "Deploy site\n\nGenerated by moss"]);
-        if (commit.success) {
-          const revParse = await git(["rev-parse", "--short", "HEAD"]);
-          sha = revParse.success ? revParse.stdout.trim() : "";
-          await git(["push", pushUrl, "HEAD:refs/heads/main"]);
-        }
-      } else {
-        // No new changes to commit, but push any existing unpushed commits.
-        // This handles the case where previous deploys committed but failed
-        // to push (e.g., network error), leaving local main ahead of remote.
-        const behind = await git(["rev-list", "--count", "origin/main..HEAD"]);
-        if (behind.success && parseInt(behind.stdout.trim(), 10) > 0) {
-          await git(["push", pushUrl, "HEAD:refs/heads/main"]);
-        }
-      }
-    } catch {
-      // Source backup is non-fatal — site is already deployed to gh-pages
-      console.warn("Source backup to main branch failed (non-fatal)");
-    }
-
-    return { commitSha: sha, orphanSha, treeChanged };
+    return { orphanSha, treeChanged };
   }
 
   // ── Execute with corrupt-git recovery ──────────────────────────────────

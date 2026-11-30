@@ -13,31 +13,20 @@
 
 import type {
   MattersArticle,
-  MattersDraft,
-  MattersCollection,
   MattersUserProfile,
   MattersComment,
-  MattersDonation,
-  MattersAppreciation,
   MattersDraftWithArticle,
   ViewerArticlesResponse,
-  ViewerDraftsResponse,
-  ViewerCollectionsResponse,
   ViewerProfileResponse,
   ArticleCommentsResponse,
-  ArticleDonationsResponse,
-  ArticleAppreciationsResponse,
   ViewerArticleCommentCountsResponse,
   UserArticleCommentCountsResponse,
   PutDraftInput,
   EditArticleInput,
   PutDraftResponse,
-  PutCollectionInput,
-  PutCollectionResponse,
 } from "./types";
 import type {
   UserArticlesQuery,
-  UserCollectionsQuery,
   UserProfileQuery,
 } from "./__generated__/types";
 import { httpPost, httpPostMultipart } from "@symbiosis-lab/moss-api";
@@ -91,6 +80,7 @@ query MePublishedArticles($after: String) {
           shortHash
           content
           summary
+          summaryCustomized
           createdAt
           revisedAt
           tags {
@@ -98,65 +88,6 @@ query MePublishedArticles($after: String) {
             content
           }
           cover
-        }
-      }
-    }
-  }
-}
-`;
-
-export const DRAFTS_QUERY = `
-query MeDrafts($after: String) {
-  viewer {
-    id
-    drafts(input: { first: 50, after: $after }) {
-      pageInfo {
-        endCursor
-        hasNextPage
-      }
-      edges {
-        node {
-          id
-          title
-          content
-          summary
-          createdAt
-          updatedAt
-          tags
-          cover
-        }
-      }
-    }
-  }
-}
-`;
-
-export const COLLECTIONS_QUERY = `
-query MeCollections($after: String) {
-  viewer {
-    id
-    collections(input: { first: 50, after: $after }) {
-      totalCount
-      pageInfo {
-        endCursor
-        hasNextPage
-      }
-      edges {
-        node {
-          id
-          title
-          description
-          cover
-          articles(input: { first: 100 }) {
-            edges {
-              node {
-                id
-                shortHash
-                title
-                slug
-              }
-            }
-          }
         }
       }
     }
@@ -216,6 +147,7 @@ query UserArticles($userName: String!, $after: String) {
           shortHash
           content
           summary
+          summaryCustomized
           language
           createdAt
           revisedAt
@@ -224,39 +156,6 @@ query UserArticles($userName: String!, $after: String) {
             content
           }
           cover
-        }
-      }
-    }
-  }
-}
-`;
-
-export const USER_COLLECTIONS_QUERY = `
-query UserCollections($userName: String!, $after: String) {
-  user(input: { userName: $userName }) {
-    id
-    collections(input: { first: 50, after: $after }) {
-      totalCount
-      pageInfo {
-        endCursor
-        hasNextPage
-      }
-      edges {
-        node {
-          id
-          title
-          description
-          cover
-          articles(input: { first: 100 }) {
-            edges {
-              node {
-                id
-                shortHash
-                title
-                slug
-              }
-            }
-          }
         }
       }
     }
@@ -379,61 +278,6 @@ query ArticleComments($shortHash: String!, $after: String) {
 }
 `;
 
-export const ARTICLE_DONATIONS_QUERY = `
-query ArticleDonations($shortHash: String!, $after: String) {
-  article(input: { shortHash: $shortHash }) {
-    id
-    shortHash
-    donations(input: { first: 50, after: $after }) {
-      totalCount
-      pageInfo {
-        endCursor
-        hasNextPage
-      }
-      edges {
-        node {
-          id
-          sender {
-            id
-            userName
-            displayName
-            avatar
-          }
-        }
-      }
-    }
-  }
-}
-`;
-
-export const ARTICLE_APPRECIATIONS_QUERY = `
-query ArticleAppreciations($shortHash: String!, $after: String) {
-  article(input: { shortHash: $shortHash }) {
-    id
-    shortHash
-    appreciationsReceived(input: { first: 50, after: $after }) {
-      totalCount
-      pageInfo {
-        endCursor
-        hasNextPage
-      }
-      edges {
-        node {
-          amount
-          createdAt
-          sender {
-            id
-            userName
-            displayName
-            avatar
-          }
-        }
-      }
-    }
-  }
-}
-`;
-
 // ============================================================================
 // Syndication Mutations (Draft/Collection Creation)
 // ============================================================================
@@ -474,15 +318,6 @@ query GetDraft($id: ID!) {
         state
       }
     }
-  }
-}
-`;
-
-export const PUT_COLLECTION_MUTATION = `
-mutation PutCollection($input: PutCollectionInput!) {
-  putCollection(input: $input) {
-    id
-    title
   }
 }
 `;
@@ -574,7 +409,7 @@ async function handleGraphqlResponse<T>(
       "BAD_USER_INPUT", "FORBIDDEN", "FORBIDDEN_BY_STATE", "FORBIDDEN_BY_TARGET_STATE",
       "DRAFT_NOT_FOUND", "ARTICLE_NOT_FOUND", "ARTICLE_INACTIVE", "ASSET_NOT_FOUND",
       "ARTICLE_REVISION_REACH_LIMIT", "ACTION_LIMIT_EXCEEDED", "TOO_MANY_TAGS_FOR_ARTICLE",
-      "UNABLE_TO_UPLOAD_FROM_URL",
+      "UNABLE_TO_UPLOAD_FROM_URL", "ENTITY_NOT_FOUND",
     ]);
     const refused = result.errors.every((e) => e.extensions?.code && refusalCodes.has(e.extensions.code));
     throw refused ? new MattersRefusal(message, response.status, code) : new Error(message);
@@ -736,6 +571,7 @@ async function fetchUserArticles(userName: string): Promise<{
           shortHash: edge.node.shortHash,
           content: edge.node.content,
           summary: edge.node.summary,
+          summaryCustomized: edge.node.summaryCustomized,
           language: edge.node.language ?? undefined,
           createdAt: edge.node.createdAt,
           revisedAt: edge.node.revisedAt ?? undefined,
@@ -751,164 +587,6 @@ async function fetchUserArticles(userName: string): Promise<{
   } while (cursor);
 
   return { articles: allArticles, userName };
-}
-
-/**
- * Fetch all drafts with pagination
- * Note: Drafts are only available via viewer query (requires authentication)
- * In user mode, returns an empty array
- */
-export async function fetchAllDrafts(): Promise<MattersDraft[]> {
-  // Drafts require authentication - not available via public user query
-  if (apiConfig.queryMode === "user") {
-    console.log("📡 Skipping drafts (not available in user mode)...");
-    return [];
-  }
-
-  const allDrafts: MattersDraft[] = [];
-  let cursor: string | undefined;
-
-  console.log("📡 Fetching drafts from Matters (viewer mode)...");
-
-  do {
-    const data = await graphqlQuery<ViewerDraftsResponse>(DRAFTS_QUERY, {
-      after: cursor,
-    });
-
-    if (!data.viewer) {
-      throw new Error("Failed to fetch viewer data");
-    }
-
-    const { edges, pageInfo } = data.viewer.drafts;
-
-    for (const edge of edges) {
-      allDrafts.push(edge.node);
-    }
-
-    console.log(`   Fetched ${allDrafts.length} drafts...`);
-
-    cursor = pageInfo.hasNextPage ? pageInfo.endCursor : undefined;
-  } while (cursor);
-
-  return allDrafts;
-}
-
-/**
- * Fetch drafts created since a given timestamp
- *
- * Like fetchAllArticlesSince, fetches all drafts and filters client-side.
- * We filter by createdAt only (not updatedAt) for consistency with articles.
- *
- * @param since - ISO timestamp to filter drafts (optional, fetches all if not provided)
- */
-export async function fetchAllDraftsSince(since?: string): Promise<MattersDraft[]> {
-  const drafts = await fetchAllDrafts();
-
-  if (!since) {
-    console.log(`   📅 No lastSyncedAt, returning all ${drafts.length} drafts`);
-    return drafts;
-  }
-
-  const sinceDate = new Date(since);
-  const filteredDrafts = drafts.filter((draft) => {
-    const draftDate = new Date(draft.createdAt);
-    return draftDate > sinceDate;
-  });
-
-  console.log(`   📅 Filtered to ${filteredDrafts.length} new drafts since ${since}`);
-  return filteredDrafts;
-}
-
-/**
- * Fetch all collections with pagination
- * Uses viewer query (authenticated) or user query (public) based on apiConfig.queryMode
- */
-export async function fetchAllCollections(): Promise<MattersCollection[]> {
-  if (apiConfig.queryMode === "user") {
-    return fetchUserCollections(apiConfig.testUserName);
-  }
-  return fetchViewerCollections();
-}
-
-/**
- * Fetch collections using authenticated viewer query
- */
-async function fetchViewerCollections(): Promise<MattersCollection[]> {
-  const allCollections: MattersCollection[] = [];
-  let cursor: string | undefined;
-
-  console.log("📡 Fetching collections from Matters (viewer mode)...");
-
-  do {
-    const data = await graphqlQuery<ViewerCollectionsResponse>(COLLECTIONS_QUERY, {
-      after: cursor,
-    });
-
-    if (!data.viewer) {
-      throw new Error("Failed to fetch viewer data");
-    }
-
-    const { edges, pageInfo } = data.viewer.collections;
-
-    for (const edge of edges) {
-      const collection: MattersCollection = {
-        id: edge.node.id,
-        title: edge.node.title,
-        description: edge.node.description,
-        cover: edge.node.cover,
-        articles: edge.node.articles.edges.map((e) => e.node),
-      };
-      allCollections.push(collection);
-    }
-
-    console.log(`   Fetched ${allCollections.length}/${data.viewer.collections.totalCount} collections...`);
-
-    cursor = pageInfo.hasNextPage ? pageInfo.endCursor : undefined;
-  } while (cursor);
-
-  return allCollections;
-}
-
-/**
- * Fetch collections using public user query (no authentication required)
- */
-async function fetchUserCollections(userName: string): Promise<MattersCollection[]> {
-  const allCollections: MattersCollection[] = [];
-  let cursor: string | undefined;
-
-  console.log(`📡 Fetching collections from Matters (user mode: @${userName})...`);
-
-  do {
-    const data = await graphqlQueryPublic<UserCollectionsQuery>(USER_COLLECTIONS_QUERY, {
-      userName,
-      after: cursor,
-    });
-
-    if (!data.user) {
-      throw new Error(`Failed to fetch user data for @${userName}`);
-    }
-
-    const { edges, pageInfo } = data.user.collections;
-
-    if (edges) {
-      for (const edge of edges) {
-        const collection: MattersCollection = {
-          id: edge.node.id,
-          title: edge.node.title,
-          description: edge.node.description ?? undefined,
-          cover: edge.node.cover ?? undefined,
-          articles: edge.node.articles.edges?.map((e) => e.node) ?? [],
-        };
-        allCollections.push(collection);
-      }
-    }
-
-    console.log(`   Fetched ${allCollections.length}/${data.user.collections.totalCount} collections...`);
-
-    cursor = pageInfo.hasNextPage ? (pageInfo.endCursor ?? undefined) : undefined;
-  } while (cursor);
-
-  return allCollections;
 }
 
 /**
@@ -1147,131 +825,9 @@ export async function fetchArticleComments(
   return allComments;
 }
 
-/**
- * Fetch all donations for an article with pagination
- * Works in both authenticated and public modes
- */
-export async function fetchArticleDonations(shortHash: string): Promise<MattersDonation[]> {
-  const allDonations: MattersDonation[] = [];
-  let cursor: string | undefined;
-
-  console.log(`   💰 Fetching donations for article ${shortHash}...`);
-
-  do {
-    const data = await graphqlQueryPublic<ArticleDonationsResponse>(
-      ARTICLE_DONATIONS_QUERY,
-      { shortHash, after: cursor }
-    );
-
-    if (!data.article) {
-      console.warn(`   ⚠️ Article ${shortHash} not found`);
-      return [];
-    }
-
-    const { edges, pageInfo } = data.article.donations;
-
-    for (const edge of edges) {
-      const node = edge.node;
-      allDonations.push({
-        id: node.id,
-        sender: {
-          id: node.sender.id,
-          userName: node.sender.userName,
-          displayName: node.sender.displayName,
-          avatar: node.sender.avatar,
-        },
-      });
-    }
-
-    cursor = pageInfo.hasNextPage ? pageInfo.endCursor : undefined;
-  } while (cursor);
-
-  console.log(`   💰 Found ${allDonations.length} donations`);
-  return allDonations;
-}
-
-/**
- * Fetch all appreciations for an article with pagination
- * Works in both authenticated and public modes
- */
-export async function fetchArticleAppreciations(shortHash: string): Promise<MattersAppreciation[]> {
-  const allAppreciations: MattersAppreciation[] = [];
-  let cursor: string | undefined;
-
-  console.log(`   👏 Fetching appreciations for article ${shortHash}...`);
-
-  do {
-    const data = await graphqlQueryPublic<ArticleAppreciationsResponse>(
-      ARTICLE_APPRECIATIONS_QUERY,
-      { shortHash, after: cursor }
-    );
-
-    if (!data.article) {
-      console.warn(`   ⚠️ Article ${shortHash} not found`);
-      return [];
-    }
-
-    const { edges, pageInfo } = data.article.appreciationsReceived;
-
-    for (const edge of edges) {
-      const node = edge.node;
-      allAppreciations.push({
-        amount: node.amount,
-        createdAt: node.createdAt,
-        sender: {
-          id: node.sender.id,
-          userName: node.sender.userName,
-          displayName: node.sender.displayName,
-          avatar: node.sender.avatar,
-        },
-      });
-    }
-
-    cursor = pageInfo.hasNextPage ? pageInfo.endCursor : undefined;
-  } while (cursor);
-
-  const totalClaps = allAppreciations.reduce((sum, a) => sum + a.amount, 0);
-  console.log(`   👏 Found ${allAppreciations.length} appreciators (${totalClaps} total claps)`);
-  return allAppreciations;
-}
-
 // ============================================================================
 // Incremental Sync Functions
 // ============================================================================
-
-/**
- * Fetch articles created since a given timestamp
- *
- * Note: The Matters API doesn't support direct datetime filtering on viewer.articles,
- * so we fetch all articles and filter client-side by createdAt.
- *
- * We intentionally filter by createdAt only (not revisedAt) to implement a
- * "download new content only" model. Remote edits are ignored to avoid
- * overwriting local changes.
- *
- * @param since - ISO timestamp to filter articles (optional, fetches all if not provided)
- */
-export async function fetchAllArticlesSince(since?: string): Promise<{
-  articles: MattersArticle[];
-  userName: string;
-}> {
-  const { articles, userName } = await fetchAllArticles();
-
-  if (!since) {
-    console.log(`   📅 No lastSyncedAt, returning all ${articles.length} articles`);
-    return { articles, userName };
-  }
-
-  const sinceDate = new Date(since);
-  const filteredArticles = articles.filter((article) => {
-    // Filter by createdAt only - ignore revisedAt to avoid overwriting local edits
-    const articleDate = new Date(article.createdAt);
-    return articleDate > sinceDate;
-  });
-
-  console.log(`   📅 Filtered to ${filteredArticles.length} new articles since ${since}`);
-  return { articles: filteredArticles, userName };
-}
 
 // ============================================================================
 // Syndication Functions (Draft/Collection Creation)
@@ -1399,20 +955,6 @@ export async function fetchDraft(draftId: string): Promise<MattersDraftWithArtic
   return data.node;
 }
 
-/**
- * Create a new collection on Matters
- */
-export async function createCollection(input: PutCollectionInput): Promise<{ id: string; title: string }> {
-  console.log(`   📁 Creating collection: ${input.title}`);
-
-  const data = await graphqlQuery<PutCollectionResponse>(PUT_COLLECTION_MUTATION, {
-    input,
-  });
-
-  console.log(`   ✅ Collection created with ID: ${data.putCollection.id}`);
-  return data.putCollection;
-}
-
 /** Public identity is the Article global ID, never its draft ID or short hash. */
 export interface PublishedArticle {
   id: string;
@@ -1427,6 +969,7 @@ export type RemoteCopy =
   | (MattersDraftWithArticle & { __typename: "Draft" });
 
 export async function fetchRemoteCopy(id: string): Promise<RemoteCopy | null> {
+  // A missing node comes as `node: null` beside an ENTITY_NOT_FOUND error.
   const data = await graphqlQuery<{ node: RemoteCopy | null }>(`
     query CopyNode($id: ID!) {
       node(input: { id: $id }) {
@@ -1435,7 +978,10 @@ export async function fetchRemoteCopy(id: string): Promise<RemoteCopy | null> {
         ... on Moment { id shortHash state }
         ... on Draft { id publishState article { id shortHash slug state } }
       }
-    }`, { id });
+    }`, { id }).catch((error) => {
+    if (error instanceof MattersRefusal && error.code === "ENTITY_NOT_FOUND") return { node: null };
+    throw error;
+  });
   if (!data || !("node" in data)) throw new Error("Matters did not confirm the copy lookup");
   if (data.node !== null && (!data.node || !["Article", "Moment", "Draft"].includes(data.node.__typename))) {
     throw new Error("Matters returned an unexpected copy type");

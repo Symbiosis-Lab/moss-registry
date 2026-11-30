@@ -54,7 +54,7 @@ function jsPlugin(edit = () => {}) {
   const dir = join(root, "js-plugin");
   mkdirSync(join(dir, "assets"), { recursive: true });
   mkdirSync(join(dir, "dist"));
-  const manifest = { name: "js-plugin", version: "1.0.0", entry: "main.bundle.js", global_name: "JsPlugin", capabilities: ["deploy"] };
+  const manifest = { name: "js-plugin", version: "1.0.0", entry: "main.bundle.js", global_name: "JsPlugin", capabilities: ["deploy"], network: { hosts: [] } };
   const files = {
     "package.json": { name: "@x/js-plugin", version: "1.0.0" },
     "package-lock.json": { lockfileVersion: 3 },
@@ -69,12 +69,93 @@ function jsPlugin(edit = () => {}) {
 
 // ------------------------------------------------------------ JavaScript --
 
+test("a code plugin declares its network hosts, each named in the README", () => {
+  const passes = (edit) => {
+    const p = jsPlugin(edit);
+    try { return validate(p.dir); } finally { p.cleanup(); }
+  };
+  const readme = (text) => ({ dir }) => writeFileSync(join(dir, "README.md"), `# js\n\n## Network access\n\n${text}\n\n## Other\n\napi.other.net\n`);
+  assert.match(passes(({ manifest }) => delete manifest.network).out, /needs a "network" field/);
+  assert.match(passes(({ manifest }) => (manifest.network = { hosts: ["https://api.example.com"] })).out, /is not a host name/);
+  assert.match(passes(({ manifest }) => (manifest.network = { hosts: ["*"] })).out, /is not a host name/);
+  assert.match(passes(({ manifest }) => (manifest.network = { hostz: [] })).out, /unknown key in "network": "hostz"/);
+  assert.match(passes((ctx) => { ctx.manifest.network = { hosts: ["api.other.net"] }; readme("None.")(ctx); }).out, /does not mention api\.other\.net/);
+  const ok = passes((ctx) => {
+    ctx.manifest.network = { hosts: ["api.example.com", "*.media.example.com"], setting_hosts: ["server"], site: true };
+    ctx.manifest.config_schema = { server: "string" };
+    readme("- api.example.com and media.example.com: posts.\n- Your server setting.")(ctx);
+  });
+  assert.equal(ok.ok, true, ok.out);
+  for (const [schema, why] of [[{}, /not a setting the manifest declares/], [{ server: "secret" }, /it is secret/]]) {
+    assert.match(passes((ctx) => { ctx.manifest.network = { hosts: [], setting_hosts: ["server"] }; ctx.manifest.config_schema = schema; readme("server")(ctx); }).out, why);
+  }
+  const hidden = passes((ctx) => {
+    ctx.manifest.network = { hosts: [], setting_hosts: ["api"] };
+    ctx.manifest.contributes = { channel: { setup: { settings: [{ key: "api", type: "string", hidden: true }] } } };
+    readme("api")(ctx);
+  });
+  assert.match(hidden.out, /it is hidden/);
+  const askedAtSignIn = passes((ctx) => {
+    ctx.manifest.network = { hosts: [], setting_hosts: ["server"] };
+    ctx.manifest.contributes = { deploy_target: { setup: { settings: [
+      { key: "server", type: "string", label: "Your server", default: "mastodon.social", at_sign_in: true },
+      { key: "access_token", type: "secret", hidden: true },
+    ] } } };
+    readme("Your server setting.")(ctx);
+  });
+  assert.equal(askedAtSignIn.ok, true, askedAtSignIn.out);
+});
+
 test("a built JavaScript plugin passes", () => {
   const p = jsPlugin();
   try {
     assert.equal(validate(p.dir).ok, true);
   } finally {
     p.cleanup();
+  }
+});
+
+test("a channel that declares a sign-in must export logout", () => {
+  const channel = (login, bundle) =>
+    jsPlugin(({ dir, manifest }) => {
+      manifest.capabilities = ["syndicate"];
+      manifest.contributes = { channel: { login } };
+      writeFileSync(join(dir, "assets", "icon.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+      writeFileSync(join(dir, "dist", "main.bundle.js"), bundle);
+    });
+  const iife = (hooks) => `var JsPlugin = (() => ({ ${hooks} }))();`;
+  for (const login of [true, "https://example.com/sign-in"]) {
+    const without = channel(login, iife("async login() {}"));
+    const with_ = channel(login, iife("async login() {}, async logout() {}"));
+    try {
+      const r = validate(without.dir);
+      assert.equal(r.ok, false, r.out);
+      assert.match(r.out, /declares a sign-in, but the bundle exports no logout/);
+      assert.equal(validate(with_.dir).ok, true, validate(with_.dir).out);
+    } finally {
+      without.cleanup();
+      with_.cleanup();
+    }
+  }
+  const unnamed = jsPlugin(({ dir, manifest }) => {
+    manifest.capabilities = ["syndicate"];
+    manifest.contributes = { channel: { login: true } };
+    delete manifest.global_name;
+    writeFileSync(join(dir, "assets", "icon.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  });
+  try {
+    assert.match(validate(unnamed.dir).out, /names its bundle's global in manifest.global_name/);
+  } finally {
+    unnamed.cleanup();
+  }
+  const tokenOnly = channel(undefined, iife("async publish_copy() {}"));
+  const throws = channel(true, "throw new Error('boom');");
+  try {
+    assert.equal(validate(tokenOnly.dir).ok, true, validate(tokenOnly.dir).out);
+    assert.match(validate(throws.dir).out, /throws when loaded, so its logout cannot be checked: boom/);
+  } finally {
+    tokenOnly.cleanup();
+    throws.cleanup();
   }
 });
 
@@ -307,6 +388,65 @@ test("a declared plugin has nothing that builds, and no derivations", () => {
   expectDeclaredFail(({ dir }) => writeFileSync(join(dir, "package-lock.json"), "{}"), /package-lock\.json/);
   expectDeclaredFail(({ manifest }) => (manifest.global_name = "X"), /global_name belongs to a JavaScript bundle/);
   expectDeclaredFail(({ manifest }) => (manifest.contributes.derivations = {}), /contributes\.derivations must be absent/);
+});
+
+test("a newsletter provider follows moss's own rules for it", () => {
+  const sendgrid = {
+    account: { kind: "key", env: "SENDGRID_API_KEY", url: "https://app.sendgrid.com/settings/api_keys", prefix: "SG.", length: 69 },
+    provider: [{ part: "newsletter", addresses: [], needs: "Full Access",
+      newsletter: { steps: ["Open API Keys", "Create API Key, name it {name}, keep {permission}", "Paste it here"],
+        senders_url: "https://app.sendgrid.com/settings/sender_auth" } }],
+  };
+  const provider = (edit) => ({ manifest }) => {
+    manifest.contributes = structuredClone(sendgrid);
+    const c = manifest.contributes;
+    edit(c.provider[0], c.account, c.provider[0].newsletter, c);
+  };
+  const p = declaredPlugin(provider(() => {}));
+  try {
+    const r = validate(p.dir);
+    assert.equal(r.ok, true, r.out);
+  } finally {
+    p.cleanup();
+  }
+  // The shape moss read before the account was its own entry.
+  expectDeclaredFail(({ manifest }) => {
+    manifest.contributes = { provider: { part: "newsletter",
+      credentials: [{ kind: "key", env: "SENDGRID_API_KEY", url: "https://app.sendgrid.com/settings/api_keys", permission: "Full Access" }],
+      newsletter: sendgrid.provider[0].newsletter } };
+  }, /provider is a list/);
+  expectDeclaredFail(provider((_, __, ___, c) => delete c.account), /declares its `account`/);
+  expectDeclaredFail(provider((p) => (p.part = "comments")), /part is one of newsletter, address, analytics/);
+  expectDeclaredFail(provider((p) => (p.part = "host")), /a host is `deploy_target`/);
+  expectDeclaredFail(provider((p, _, __, c) => c.provider.push(structuredClone(p))), /listed twice/);
+  expectDeclaredFail(provider((p) => (p.credentials = [])), /`credentials`, which moss does not read/);
+  expectDeclaredFail(provider((p) => (p.analytics = { script: "https://a.example/s.js" })), /carries the analytics body/);
+  expectDeclaredFail(provider((p) => (p.addresses = ["http://api.example.com"])), /addresses .* is not an https address/);
+  expectDeclaredFail(provider((p) => (p.costs = [{ action: "send", amount: "0.1.0", unit: "USD", price_url: "https://x.example/p" }])), /amount is a decimal/);
+  expectDeclaredFail(provider((p) => (p.costs = [{ action: "send", amount: "0.10", unit: "usd", price_url: "https://x.example/p" }])), /unit is a currency code/);
+  expectDeclaredFail(provider((p) => delete p.newsletter), /has `needs` and a `newsletter` body/);
+  expectDeclaredFail(provider((p) => delete p.needs), /has `needs` and a `newsletter` body/);
+  expectDeclaredFail(provider((p) => (p.part = "analytics", p.analytics = p.newsletter, delete p.newsletter)), /analytics provider has code/);
+  expectDeclaredFail(provider((_, k) => (k.kind = "session")), /kind is "key" or "none"/);
+  expectDeclaredFail(provider((_, k) => (k.url = "http://app.example.com/keys")), /account\.url .* is not an https address/);
+  expectDeclaredFail(provider((_, __, n) => (n.senders_url = "not a url")), /senders_url .* is not an https address/);
+  expectDeclaredFail(provider((_, k) => (k.prefix = "SG ")), /prefix is at most 10/);
+  expectDeclaredFail(provider((_, k) => (k.length = 3)), /length is longer than the prefix/);
+  expectDeclaredFail(provider((_, k) => (k.length = [64, 40])), /range runs from the fewest/);
+  expectDeclaredFail(provider((_, k) => (k.length = 513)), /length is longer than the prefix/);
+  expectDeclaredFail(provider((_, k) => (k.env = "sendgrid key")), /env is an environment variable name/);
+  expectDeclaredFail(provider((_, k) => (k.name = "newsletter")), /name is not read/);
+  expectDeclaredFail(provider((_, k) => (k.permission = "Full Access")), /permission is not read/);
+  expectDeclaredFail(provider((_, __, n) => (n.steps = [])), /steps holds 1 to 5 steps/);
+  expectDeclaredFail(provider((_, __, n) => (n.steps = ["a", "b", "c", "d", "e", "f"])), /steps holds 1 to 5 steps/);
+  for (const ok of [(_, k) => (k.prefix = ""), (_, k) => (k.length = [40, 64])]) {
+    const q = declaredPlugin(provider(ok));
+    try {
+      assert.equal(validate(q.dir).ok, true);
+    } finally {
+      q.cleanup();
+    }
+  }
 });
 
 test("an entry that is present but empty is a JavaScript plugin missing its entry", () => {

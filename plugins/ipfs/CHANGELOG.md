@@ -1,5 +1,27 @@
 # Changelog — moss-plugin-ipfs
 
+## 0.1.4
+
+### Changed
+
+- The bare `127.0.0.1` and `localhost` are gone from the hosts the plugin may reach, so it reaches only the local node's RPC (`:5001`) and gateway (`:8080`). Needs moss 0.15.30, the first that matches ports; older moss keeps 0.1.3.
+
+## 0.1.3
+
+### Changed
+
+- The local node is listed with its ports (`127.0.0.1:5001`, `localhost:5001`, `*.ipfs.localhost:8080`), so a moss that matches ports reaches only the Kubo RPC and the gateway the reachability check opens, not every service on the computer. The bare `127.0.0.1` and `localhost` stay for older moss.
+
+## 0.1.2
+
+### Added
+
+- The manifest lists the hosts the plugin contacts (`network`), so moss can refuse a request to any other host.
+
+## 0.1.1
+
+- The manifest declares `contributes.deploy_target`, so moss lists IPFS as a host from the registry index itself. The old `capabilities` list stays for older moss versions.
+
 ## 0.1.0
 
 Initial release.

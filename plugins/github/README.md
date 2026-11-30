@@ -8,16 +8,11 @@ A moss publishing plugin for GitHub Pages. See [moss.pub](https://mosspub.com) a
 
 ## Network access
 
-- **`github.com`** — pushes your built site to your repository over HTTPS. The
-  plugin runs `git` to do this, which is why it declares the `execute_binary`
-  capability in its manifest.
-- **`api.github.com`** — creates the repository if it does not exist, turns on
-  GitHub Pages, sets a custom domain when you configure one, and reads back
-  deployment status so moss can tell you when the site is live. Also used for
-  the device-code sign-in that obtains your token.
+- **`github.com`** — the device-code sign-in that obtains your token, and pushing your built site to your repository over HTTPS. The plugin runs `git` for the push, which is why it declares the `execute_binary` capability in its manifest.
+- **`api.github.com`** — reads who you are, creates the repository if it does not exist, turns on GitHub Pages, sets a custom domain when you configure one, and reads back deployment status so moss can tell you when the site is live.
+- **`*.github.io`**, or your own domain when you set one — one request after publishing, to check that the site answers.
 
-Nothing else is contacted. The plugin sends your site's built files and the
-repository settings you configure; it does not send analytics.
+Nothing else is contacted. The plugin sends only your built site and the repository settings you configure. It never sends your folder's own files, and it does not send analytics.
 
 ## Stability
 

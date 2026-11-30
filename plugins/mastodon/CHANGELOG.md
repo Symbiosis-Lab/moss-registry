@@ -1,14 +1,20 @@
 # Changelog
 
-## 0.2.1
-
-- Signing in finishes: 0.2.0 stopped after you chose your server, with an error about a setting moss would not keep.
-
-## 0.2.0
+## 0.3.0
 
 - A page too long for one post and its thread is posted as its title, its own description and its link; a description that does not fit whole is left out, and moss never quotes the page in its place. Needs moss 0.15.29 or later.
 - Signs in with one button: choose your server, or find one to join, then sign in or create an account on the server's own page, in your browser. No address or access token to fill in. A token pasted under an earlier version no longer works: sign in once. Needs moss 0.15.29 or later.
 - Says when the server has refused the sign-in, so moss asks you to sign in again rather than failing at publish.
+
+## 0.2.1
+
+### Added
+
+- The manifest lists the hosts the plugin contacts (`network`), so moss can refuse a request to any other host.
+
+## 0.2.0
+
+- Set your account, and every page links to your Mastodon profile with `rel="me"` (add your site's address to your profile to get the verified mark there) and credits you on link previews with `fediverse:creator`. Needs moss 0.15.27.
 
 ## 0.1.2
 

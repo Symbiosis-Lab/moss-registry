@@ -17,7 +17,9 @@ import {
   uploadAndReplaceLocalImages, uploadAndReplaceLocalAudio, uploadPicture, PictureFailure,
 } from "./content";
 
-type Cause = NonNullable<CopyOutcome["refused"]>["cause"];
+type ApiCause = NonNullable<CopyOutcome["refused"]>["cause"];
+// moss-api adds "locked" after 0.22.0; widen until this plugin's moss-api carries it.
+type Cause = ApiCause | "locked";
 type Attempt =
   | { phase: "creating" | "absent" }
   | { phase: "prepared" | "publishing"; draftId: string }
@@ -26,7 +28,7 @@ const SIGN_IN = "connect Matters first: sign in from the plugin's settings";
 const CONFIRM_ATTEMPTS = 6;
 
 function refusal(cause: Cause, message: string): HookResult {
-  return { success: false, message, copy: { refused: { cause, message } } };
+  return { success: false, message, copy: { refused: { cause: cause as ApiCause, message } } };
 }
 function errorText(error: unknown): string { return error instanceof Error ? error.message : String(error); }
 function refusedOrThrow(error: unknown): HookResult {
@@ -107,7 +109,7 @@ async function rememberPublished(file: string, draft: MattersDraftWithArticle): 
 export async function publish_copy(job: CopyJob): Promise<HookResult> {
   const blocked = await initialize("publish_copy");
   if (blocked) return blocked;
-  if ((job.form === "short" || job.form === "teaser") && job.parts?.[0]) {
+  if (job.form === "short" && job.parts?.[0]) {
     try {
       const moment = await putMoment(momentHtml(job.parts[0].text, job.parts[0].links));
       if (!moment.id || !moment.shortHash) throw new Error("Matters has not confirmed the moment's ID and address");
@@ -237,9 +239,9 @@ export async function copy_account(_query: AccountQuery): Promise<HookResult> {
   try {
     const blocked = await initialize("copy_account");
     if (blocked) return blocked;
-    const { id } = await fetchUserProfile();
+    const { id, userName } = await fetchUserProfile();
     if (!id) throw new Error("Matters did not say which account is signed in");
-    return { success: true, copy: { account: `${getDomain()}:${id}` } };
+    return { success: true, copy: { account: `${getDomain()}:${id}`, ...(userName && { name: `@${userName}` }) } };
   } catch (error) { return { success: false, message: errorText(error) }; }
 }
 
@@ -248,7 +250,8 @@ export async function update_copy(job: CopyJob): Promise<HookResult> {
   if (blocked) return blocked;
   try {
     const node = await previousNode(job);
-    if (node?.__typename !== "Article" || job.form !== "long" || !job.article?.html.trim()) {
+    if (!node || (node.__typename === "Article" && node.state === "archived")) return ABSENT;
+    if (node.__typename !== "Article" || job.form !== "long" || !job.article?.html.trim()) {
       return refusal("content", "Only an existing Matters article can be revised; moments cannot be edited");
     }
     const input = await articleInput(job, node.id, "article");
@@ -256,8 +259,9 @@ export async function update_copy(job: CopyJob): Promise<HookResult> {
     if (article.id !== node.id || article.state !== "active") throw new Error("Matters has not confirmed the article revision");
     return { success: true, copy: copyOf(article, await viewerName()) };
   } catch (error) {
+    if (error instanceof MattersRefusal && error.code === "ARTICLE_NOT_FOUND") return ABSENT;
     if (error instanceof MattersRefusal && error.code === "ARTICLE_REVISION_REACH_LIMIT") {
-      return refusal("content", "This Matters copy can no longer be revised: Matters' revision limit has been reached");
+      return refusal("locked", "This Matters copy can no longer be revised: Matters' revision limit has been reached");
     }
     return refusedOrThrow(error);
   }

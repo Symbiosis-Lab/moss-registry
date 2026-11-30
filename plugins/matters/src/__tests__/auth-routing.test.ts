@@ -2,12 +2,7 @@
  * Tests for trigger-aware auth routing in the process hook, and its
  * mid-sync auth failure handling.
  *
- * Mock prelude copied from binding-guard.test.ts with the deltas the full
- * pipeline needs. Both files now run sync_on_build: true — the setting only
- * ever short-circuits at the very top of process(), before any task exists
- * (see the "sync_on_build" describe block below) — so binding-guard.test.ts
- * carries the same full-pipeline mocks for the tests that fall through past
- * its binding guard.
+ * Mock prelude copied from binding-guard.test.ts.
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -25,7 +20,7 @@ const mockOpenBrowser = vi.fn();
 const mockCloseBrowser = vi.fn().mockResolvedValue(undefined);
 const mockGetSessionState = vi.fn();
 const mockShouldNudge = vi.fn();
-const mockFetchAllArticlesSince = vi.fn().mockResolvedValue({ articles: [], userName: "testuser" });
+const mockSyncComments = vi.fn().mockResolvedValue(0);
 const mockShowToast = vi.fn().mockResolvedValue(undefined);
 const mockDismissToast = vi.fn().mockResolvedValue(undefined);
 const mockTaskFailed = vi.fn().mockResolvedValue(undefined);
@@ -80,12 +75,12 @@ vi.mock("../config", () => ({
   saveConfig: (...args: unknown[]) => mockSaveConfig(...args),
 }));
 
-vi.mock("../sync", () => ({
+vi.mock("../comments", () => ({
+  syncComments: (...args: unknown[]) => mockSyncComments(...args),
+}));
+
+vi.mock("../pages", () => ({
   detectBoundUser: (...args: unknown[]) => mockDetectBoundUser(...args),
-  syncToLocalFiles: vi.fn().mockResolvedValue({
-    result: { created: 0, updated: 0, skipped: 0, errors: [] },
-    articlePathMap: new Map(),
-  }),
   scanLocalArticles: vi.fn().mockResolvedValue([]),
 }));
 
@@ -101,7 +96,6 @@ vi.mock("../credential", () => ({
 }));
 
 vi.mock("../api", () => ({
-  fetchAllArticlesSince: (...args: unknown[]) => mockFetchAllArticlesSince(...args),
   fetchAllDraftsSince: vi.fn().mockResolvedValue([]),
   fetchAllCollections: vi.fn().mockResolvedValue([]),
   fetchUserProfile: (...args: unknown[]) => mockFetchUserProfile(...args),
@@ -137,18 +131,9 @@ vi.mock("../utils", () => ({
   formatArticleSyncSummary: vi.fn(() => "articles synced"),
 }));
 
-vi.mock("../progress", () => ({
-  overallProgress: vi.fn().mockReturnValue(0),
-}));
-
 vi.mock("../converter", () => ({
   parseFrontmatter: vi.fn(),
   regenerateFrontmatter: vi.fn(),
-}));
-
-vi.mock("../downloader", () => ({
-  downloadMediaAndUpdate: vi.fn().mockResolvedValue({ imagesDownloaded: 0, imagesSkipped: 0, errors: [] }),
-  rewriteAllInternalLinks: vi.fn().mockResolvedValue({ linksRewritten: 0 }),
 }));
 
 vi.mock("../social", () => ({
@@ -174,7 +159,6 @@ function makeContext(trigger: string | undefined) {
   // Mirror binding-guard.test.ts's context fixture; only trigger varies.
   return {
     trigger,
-    config: { sync_on_build: true },
     project_info: { folder_name: "test", homepage_file: null, lang: "en" },
   } as never;
 }
@@ -219,7 +203,7 @@ describe("process hook auth routing", () => {
     expect(mockApiConfig.testUserName).toBe("guo");
     expect(mockShowToast).not.toHaveBeenCalled();
     // The receipt (not a toast) still tells the truth about the session.
-    expect(String(mockTaskSucceeded.mock.calls[0][0])).toContain(". Matters session expired");
+    expect(mockSyncComments).toHaveBeenCalledTimes(1);
   });
 
   it("expired + background + NO userName → silent success (no error badge, no toast, on background rebuild)", async () => {
@@ -236,9 +220,8 @@ describe("process hook auth routing", () => {
     expect(result.success).toBe(true);
     expect(mockTaskFailed).not.toHaveBeenCalled();
     expect(mockTaskSucceeded).toHaveBeenCalled();
-    // The receipt is shown bare in the panel (no plugin-name prefix, see the
-    // sync_on_build:false test above) and must say WHICH state this is — an
-    // expired session is a different fact from never having connected.
+    // The receipt is shown bare in the panel (no plugin-name prefix) and must
+    // say WHICH state this is — an expired session is a different fact from never having connected.
     expect(String(mockTaskSucceeded.mock.calls[0][0])).toBe("Matters session expired");
     expect(mockShowToast).not.toHaveBeenCalled();
     expect(mockOpenBrowser).not.toHaveBeenCalled();
@@ -274,7 +257,7 @@ describe("process hook auth routing", () => {
     expect(mockOpenBrowser).not.toHaveBeenCalled();
     expect(mockApiConfig.queryMode).toBe("user");
     expect(result.success).toBe(true);
-    expect(String(mockTaskSucceeded.mock.calls[0][0])).toContain(". Not logged in");
+    expect(mockSyncComments).toHaveBeenCalledTimes(1);
     expect(mockShowToast).not.toHaveBeenCalled(); // no session event, no toast
   });
 
@@ -299,42 +282,6 @@ describe("process hook auth routing", () => {
     expect(mockApiConfig.queryMode).toBe("viewer");
   });
 
-  it("sync_on_build:false → no task, no receipt, regardless of session state (expired)", async () => {
-    // Before the fix, an expired-session background rebuild still reached
-    // the auth switch and stamped route-dependent copy into a receipt
-    // ("Matters auto-import off" here vs. "Authenticated (…)" below) before
-    // finally noticing sync_on_build was false. The setting is now checked
-    // before any of that runs: no startTask, no getSessionState call, no
-    // panel row at all — a setting the user chose is not a build event.
-    mockGetSessionState.mockResolvedValue("expired");
-    const ctx = {
-      trigger: "background",
-      config: { sync_on_build: false },
-      project_info: { folder_name: "test", homepage_file: null, lang: "en" },
-    } as never;
-    const result = await processHook(ctx);
-    expect(result).toEqual({ success: true, message: "Matters auto-import off" });
-    expect(mockStartTask).not.toHaveBeenCalled();
-    expect(mockTaskSucceeded).not.toHaveBeenCalled();
-    expect(mockGetSessionState).not.toHaveBeenCalled();
-  });
-
-  it("sync_on_build:false → same silent no-op on a valid session (proceed route)", async () => {
-    // Pins that the outcome no longer depends on the auth route at all —
-    // the old "Authenticated (Matters auto-import off)" route-aware message
-    // is gone because auth routing never runs when the setting is off.
-    mockGetSessionState.mockResolvedValue("valid");
-    const ctx = {
-      trigger: "background",
-      config: { sync_on_build: false },
-      project_info: { folder_name: "test", homepage_file: null, lang: "en" },
-    } as never;
-    const result = await processHook(ctx);
-    expect(result).toEqual({ success: true, message: "Matters auto-import off" });
-    expect(mockStartTask).not.toHaveBeenCalled();
-    expect(mockTaskSucceeded).not.toHaveBeenCalled();
-    expect(mockGetSessionState).not.toHaveBeenCalled();
-  });
 });
 
 describe("binding guard trigger gating", () => {
@@ -364,7 +311,7 @@ describe("mid-sync auth failure (process)", () => {
   it("MattersAuthError during fetch, background trigger → clean session-expired failure, NO toast", async () => {
     // ...then the server revokes mid-run, on an ordinary background rebuild —
     // this must not interrupt with a toast (open-feedback-design, 2026-09-15).
-    mockFetchAllArticlesSince.mockRejectedValueOnce(
+    mockSyncComments.mockRejectedValueOnce(
       new MattersAuthError("TOKEN_INVALID", "Matters rejected the session (TOKEN_INVALID)")
     );
     const result = await processHook(makeContext("background"));
@@ -382,7 +329,7 @@ describe("mid-sync auth failure (process)", () => {
     // this is the one process()-hook path where a user-present trigger can
     // actually reach notifySessionExpired, so it's the one that proves the
     // "surfaces when the user acts on Matters" half of the fix.
-    mockFetchAllArticlesSince.mockRejectedValueOnce(
+    mockSyncComments.mockRejectedValueOnce(
       new MattersAuthError("TOKEN_INVALID", "Matters rejected the session (TOKEN_INVALID)")
     );
     const result = await processHook(makeContext("settings_manual"));
@@ -397,7 +344,7 @@ describe("mid-sync auth failure (process)", () => {
     // user-present trigger stays quiet once the nudge has already fired for
     // this expiry.
     mockShouldNudge.mockResolvedValue(false);
-    mockFetchAllArticlesSince.mockRejectedValueOnce(
+    mockSyncComments.mockRejectedValueOnce(
       new MattersAuthError("TOKEN_INVALID", "Matters rejected the session (TOKEN_INVALID)")
     );
     const result = await processHook(makeContext("settings_manual"));
@@ -406,7 +353,7 @@ describe("mid-sync auth failure (process)", () => {
   });
 
   it("non-auth error during fetch keeps the cause, de-nested (no 'Error:' prefix)", async () => {
-    mockFetchAllArticlesSince.mockRejectedValueOnce(
+    mockSyncComments.mockRejectedValueOnce(
       new Error("GraphQL request failed (502): upstream connect error")
     );
     const result = await processHook(makeContext("background"));
@@ -420,7 +367,6 @@ describe("mid-sync auth failure (process)", () => {
 describe("process hook login-awaiting (Task 2 watchdog fix)", () => {
   const UNBOUND_CONTEXT = {
     trigger: "onboarding_flow",
-    config: { sync_on_build: true },
     project_info: { folder_name: "test", homepage_file: null, lang: "en" },
   } as never;
 

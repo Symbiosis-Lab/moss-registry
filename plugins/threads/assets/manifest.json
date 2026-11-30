@@ -7,6 +7,11 @@
   "min_moss_version": "0.15.29",
   "preview": true,
   "entry": "main.bundle.js",
+  "network": {
+    "hosts": [
+      "graph.threads.net"
+    ]
+  },
   "icon": "icon.svg",
   "global_name": "ThreadsPlugin",
   "domains": [
