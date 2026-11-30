@@ -209,6 +209,15 @@ describe("an article", () => {
     expect(r).toEqual({ success: true, copy: { handoff: { text: "", open_url: "https://x.com/compose/articles/edit/9", id: "9" } } });
   });
 
+  it("names a GIF before the panel opens, since X's editor takes none", async () => {
+    const { showToast } = await import("@symbiosis-lab/moss-api");
+    x.jar = () => signedIn();
+    x.fill = async () => ({ result: "filled", placed: 0, missing: [], url: "https://x.com/compose/articles/edit/9" });
+    const blocks = [{ html: "<p>Long.</p>" }, { picture: { url: "https://notes.example.org/spin.gif", alt: "" } }];
+    await publish_copy(job({ form: "long", parts: [], article: { ...article, blocks } }));
+    expect(showToast).toHaveBeenCalledWith({ message: "X takes no GIF pictures: spin.gif", variant: "warning", persistent: true });
+  });
+
   it("names the pictures the editor did not take", async () => {
     x.jar = () => signedIn();
     x.fill = async () => ({ result: "filled", placed: 1, missing: ["river.png"], url: "https://x.com/compose/articles/edit/9" });

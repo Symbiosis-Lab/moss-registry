@@ -16,6 +16,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   writePluginFile: vi.fn(),
 }));
 
+import { startTask } from "@symbiosis-lab/moss-api";
 import { update_copy, type CopyJob } from "../main";
 
 const previous = { id: "55", url: "https://x.com/compose/articles/edit/55" };
@@ -35,6 +36,12 @@ describe("X update_copy", () => {
     const r = await update_copy(job());
     expect(r.success).toBe(false);
     expect(r.copy).not.toHaveProperty("absent");
+  });
+
+  it("fails with the panel's own words when the draft cannot be shown, and leaves it as it was", async () => {
+    vi.mocked(startTask).mockRejectedValueOnce(new Error("another task holds the panel"));
+    expect(await update_copy(job())).toEqual({ success: false, message: "X's editor did not open: another task holds the panel", copy: {} });
+    expect(net.fills).toEqual([]);
   });
 
   it("is a failure for a post, which X cannot edit", async () => {

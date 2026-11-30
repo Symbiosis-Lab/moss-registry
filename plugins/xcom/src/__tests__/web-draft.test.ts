@@ -145,6 +145,12 @@ describe("moss's article HTML as X's blocks", () => {
     ]);
   });
 
+  it("counts CJK text in code points, so a style after it lands on its characters", () => {
+    expect(htmlBlocks("<p>河流向东，<strong>不回头</strong>。</p>")).toEqual([
+      { type: "unstyled", text: "河流向东，不回头。", styles: [{ style: "BOLD", offset: 5, length: 3 }], links: [] },
+    ]);
+  });
+
   it("maps headings to two levels, lists, quotes, code and table rows", () => {
     const html = "<h1>One</h1><h3>Three</h3><ul><li>a</li><li>b</li></ul><ol><li>c</li></ol><blockquote><p>q</p></blockquote><pre><code>x = 1\ny = 2</code></pre><table><tr><th>k</th><th>v</th></tr><tr><td>1</td><td>2</td></tr></table><p>&lt;tag&gt; &#x4e2d;</p>";
     expect(htmlBlocks(html).map((b) => [b.type, b.text])).toEqual([
