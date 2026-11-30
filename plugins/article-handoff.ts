@@ -42,11 +42,14 @@ export interface FillAnswer {
 export interface HandoffResult {
   success: boolean;
   message?: string;
-  copy: { handoff?: { text: string; open_url: string; id?: string }; refused?: { cause: "content"; message: string }; absent?: boolean };
+  copy: { handoff?: { text: string; open_url: string; id?: string; missing?: string[] }; refused?: { cause: "content"; message: string }; absent?: boolean };
 }
 
-/** `id` is the draft's, when the network made one: the next send reopens it. */
-export const handoffResult = (url: string, id?: string): HandoffResult => ({ success: true, copy: { handoff: { text: "", open_url: url, ...(id ? { id } : {}) } } });
+/** `id` is the draft's, when the network made one: the next send reopens it. `missing`: the pictures the editor did not take, by name. */
+export const handoffResult = (url: string, id?: string, missing: string[] = []): HandoffResult => ({
+  success: true,
+  copy: { handoff: { text: "", open_url: url, ...(id ? { id } : {}), ...(missing.length ? { missing } : {}) } },
+});
 
 /** A copy the author listed by its address under `syndicated:`: moss keeps the address as its id, and no API takes one. */
 export const listedByAddress = (previous: { id: string; url: string }) => previous.id === previous.url;
@@ -369,14 +372,12 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
   if (!article) return refusedContent("the copy has no article");
   const { previous } = ways;
   if (previous && !listedByAddress(previous)) {
-    await ifPanel(editor.name, openAndWait(api, "check and publish the article", editor.name, previous.url));
+    // The draft is on the network whether or not the panel shows it.
+    await notShown(editor.name, openAndWait(api, "check and publish the article", editor.name, previous.url));
     return handoffResult(previous.url, previous.id);
   }
   const shape = editor.fill;
-  if (!shape || !api.fillEditor) {
-    await ifPanel(editor.name, handOffArticle(api, article, editor));
-    return handoffResult(editor.url);
-  }
+  if (!shape || !api.fillEditor) return (await notShown(editor.name, handOffArticle(api, article, editor))) ?? handoffResult(editor.url);
   await nameRefused(api, article, editor);
   // Asked at most once a send: a dismissed sign-in is an answer.
   let asked: Promise<boolean> | null = null;
@@ -390,15 +391,16 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
     console.warn(`${editor.name}: no draft made: ${e instanceof Error ? e.message : e}`);
   }
   if (draft?.complete) {
-    await ifPanel(editor.name, openAndWait(api, "check and publish the article", editor.name, draft.url));
+    await notShown(editor.name, openAndWait(api, "check and publish the article", editor.name, draft.url));
     return handoffResult(draft.url, draft.id);
   }
   const seen = { url: draft?.url ?? editor.url };
   let open = { url: seen.url, id: draft?.id };
   let fell = false;
   let instead: HandoffResult | null = null;
+  let missing: string[] = [];
   const stops: (() => void)[] = [];
-  await ifPanel(
+  const failed = await notShown(
     editor.name,
     whileAuthor(api, "check and publish the article", editor.name, async () => {
       // The author closing the panel cancels: nothing more is opened.
@@ -425,7 +427,7 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
         // The draft's own address, once the editor has moved to it.
         // Its id is the address's last segment, never the address, which would read as one the author listed.
         if (!draft && answer.url !== editor.url) open = { url: answer.url, id: draftId(answer.url) };
-        if (answer.missing.length) console.warn(`${editor.name}: not placed: ${answer.missing.join(", ")}`);
+        missing = answer.missing;
         await closed;
         return true;
       }
@@ -446,7 +448,9 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
   );
   if (instead) return instead;
   // A draft already made is reopened by the next send, even after a cancel.
-  return fell && !draft ? handoffResult(editor.url) : handoffResult(open.url, open.id);
+  if (draft) return handoffResult(open.url, open.id, missing);
+  if (failed) return failed;
+  return fell ? handoffResult(editor.url) : handoffResult(open.url, open.id, missing);
 }
 
 /**
@@ -462,11 +466,19 @@ export async function openAndWait(api: Pick<PanelApi, "openBrowser" | "startTask
 }
 
 /**
- * Without the app there is no panel, and the address is the hand-off.
- * moss-api cannot tell that from a panel failing in the app, so log it.
+ * The failure to answer when the panel could not show the network's page, or
+ * null when it did. Nothing waits in an editor that never opened, so the copy
+ * is never reported as saved there.
  */
-export async function ifPanel(network: string, shown: Promise<void>): Promise<void> {
-  await shown.catch((e) => console.warn(`${network}: not shown in the panel: ${e instanceof Error ? e.message : e}`));
+export async function notShown(network: string, shown: Promise<void>): Promise<HandoffResult | null> {
+  try {
+    await shown;
+    return null;
+  } catch (e) {
+    const cause = e instanceof Error ? e.message : String(e);
+    console.warn(`${network}: not shown in the panel: ${cause}`);
+    return { success: false, message: `${network}'s editor did not open: ${cause}`, copy: {} };
+  }
 }
 
 /**
@@ -496,11 +508,11 @@ export async function updateArticle(
   }
   const shape = editor.fill;
   if (listedByAddress(previous) || !shape || !api.fillEditor) {
-    await ifPanel(editor.name, openAndWait(api, "check and publish the article", editor.name, previous.url));
+    await notShown(editor.name, openAndWait(api, "check and publish the article", editor.name, previous.url));
     return handoffResult(previous.url, previous.id);
   }
   let refilled = false;
-  await ifPanel(
+  const failed = await notShown(
     editor.name,
     whileAuthor(api, "check and publish the article", editor.name, async () => {
       // The draft is already at its own address: no title-first step.
@@ -514,6 +526,7 @@ export async function updateArticle(
       return true;
     }),
   );
+  if (failed) return failed;
   if (!refilled) return { success: false, message: `${editor.name}: the draft could not be filled again and is as it was`, copy: {} };
   return handoffResult(previous.url, previous.id);
 }

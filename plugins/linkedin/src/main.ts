@@ -7,7 +7,7 @@
  */
 
 import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, getSecret, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
-import { ifPanel, listedByAddress, openAndWait, refusedContent, writeArticle, type Article } from "../../article-handoff";
+import { notShown, listedByAddress, openAndWait, refusedContent, writeArticle, type Article } from "../../article-handoff";
 import { panelAccount, panelSignIn, panelSignOut, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface Part {
@@ -173,7 +173,7 @@ async function toComposer(job: CopyJob): Promise<CopyResult> {
   const text = job.parts?.[0]?.text;
   if (!text) return refusedContent("the copy has no text");
   const open_url = `${COMPOSER}${encodeURIComponent(text)}`;
-  await ifPanel("LinkedIn", openAndWait({ openBrowser, startTask }, "post", "LinkedIn", open_url));
+  await notShown("LinkedIn", openAndWait({ openBrowser, startTask }, "post", "LinkedIn", open_url));
   return { success: true, copy: { handoff: { text, open_url } } };
 }
 

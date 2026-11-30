@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Cookie = { name: string; value: string };
-const panel = { pages: [] as string[], on: {} as Record<string, () => void>, opened: [] as string[], closes: 0, closed: Promise.resolve({ type: "user" }), app: true, waits: [] as string[], landed: undefined as string | undefined };
+const panel = { pages: [] as string[], on: {} as Record<string, () => void>, opened: [] as string[], closes: 0, closed: Promise.resolve({ type: "user" }), app: true, waits: [] as string[], landed: undefined as string | undefined, taskRefused: undefined as string | undefined };
 /** X's session in the panel's cookie jar: `jar()` is read on each look, null outside the app. */
 const x = {
   jar: (): Cookie[] | null => [],
@@ -26,9 +26,13 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
     return { closed: panel.closed };
   }),
   closeBrowser: vi.fn(async () => { panel.closes++; }),
-  openBrowserWithHtml: vi.fn(async (html: string) => { panel.pages.push(html); }),
+  openBrowserWithHtml: vi.fn(async (html: string) => {
+    if (!panel.app) throw new Error("set_action_panel_html needs the moss app");
+    panel.pages.push(html);
+  }),
   onEvent: vi.fn(async (name: string, handler: () => void) => { panel.on[name] = handler; return () => {}; }),
   startTask: vi.fn(async (label: string) => {
+    if (panel.taskRefused) throw new Error(panel.taskRefused);
     x.tasks.push(label);
     return {
       awaiting: async (directive: string, venue: string) => { panel.waits.push(`${directive} in ${venue}`); },
@@ -80,7 +84,7 @@ const thread = [{ text: "One.", links: [] }, { text: "Two.", links: [] }, { text
 const composer = (text: string) => `https://x.com/intent/post?text=${encodeURIComponent(text)}`;
 
 beforeEach(() => {
-  Object.assign(panel, { pages: [], on: {}, opened: [], closes: 0, closed: Promise.resolve({ type: "user" }), app: true, waits: [], landed: undefined });
+  Object.assign(panel, { pages: [], on: {}, opened: [], closes: 0, closed: Promise.resolve({ type: "user" }), app: true, waits: [], landed: undefined, taskRefused: undefined });
   Object.assign(x, { jar: () => [], settings: { status: 200, body: { screen_name: "alex" } }, answer: undefined, asked: [], files: {}, tasks: [], fill: undefined });
   // X refusing its web calls, as for an account without Articles: the draft is left to the editor (web-draft.test.ts covers the calls).
   vi.stubGlobal("fetch", async () => new Response('{"errors":[{"message":"Forbidden"}]}', { status: 403 }));
@@ -175,6 +179,41 @@ describe("an article", () => {
 
   it("waits to be listed under syndicated:", async () => {
     expect(await find_copy(job({ op: "find", form: "long", parts: [], article }))).toEqual({ success: true, copy: { handoff: { text: "", open_url: editor } } });
+  });
+
+  it("fails with the cause when the panel cannot open, never as a draft saved", async () => {
+    x.fill = async () => ({ result: "filled", placed: 1, missing: [], url: "https://x.com/compose/articles/edit/9" });
+    panel.app = false;
+    const r = await publish_copy(job({ form: "long", parts: [], article }));
+    expect(r).toEqual({ success: false, message: "X's editor did not open: set_action_panel_html needs the moss app", copy: {} });
+  });
+
+  it("fails with the cause when moss refuses the task the panel waits under", async () => {
+    x.fill = async () => ({ result: "filled", placed: 1, missing: [], url: "https://x.com/compose/articles/edit/9" });
+    x.jar = () => signedIn();
+    panel.taskRefused = "another task holds the panel";
+    const r = await publish_copy(job({ form: "long", parts: [], article }));
+    expect(r.success).toBe(false);
+    expect(r.message).toBe("X's editor did not open: another task holds the panel");
+    expect(panel.opened).toEqual([]);
+  });
+
+  it("fills the editor itself when the session has no ct0, without calling X's web API", async () => {
+    let called = 0;
+    vi.stubGlobal("fetch", async () => { called++; return new Response("{}", { status: 200 }); });
+    // Signed in, but the jar holds no CSRF token: X's write calls cannot be made.
+    x.jar = () => signedIn().filter((c) => c.name !== "ct0");
+    x.fill = async () => ({ result: "filled", placed: 1, missing: [], url: "https://x.com/compose/articles/edit/9" });
+    const r = await publish_copy(job({ form: "long", parts: [], article }));
+    expect(called).toBe(0);
+    expect(r).toEqual({ success: true, copy: { handoff: { text: "", open_url: "https://x.com/compose/articles/edit/9", id: "9" } } });
+  });
+
+  it("names the pictures the editor did not take", async () => {
+    x.jar = () => signedIn();
+    x.fill = async () => ({ result: "filled", placed: 1, missing: ["river.png"], url: "https://x.com/compose/articles/edit/9" });
+    const r = await publish_copy(job({ form: "long", parts: [], article }));
+    expect(r.copy?.handoff?.missing).toEqual(["river.png"]);
   });
 
   it("is refused when the job carries none, and nothing is posted in its place", async () => {

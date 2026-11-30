@@ -5,7 +5,7 @@
  */
 
 import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, showToast, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
-import { handoffResult, ifPanel, openAndWait, refusedContent, updateArticle, writeArticle, type Article, type HandoffResult } from "../../article-handoff";
+import { handoffResult, notShown, openAndWait, refusedContent, updateArticle, writeArticle, type Article, type HandoffResult } from "../../article-handoff";
 import { makeDraft, TAKES, webHeaders } from "./web-draft";
 import { panelAccount, panelSignIn, panelSignOut, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
@@ -100,7 +100,7 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
   if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, showToast }, job.article, ARTICLES, { previous: job.previous, draft: async () => makeDraft(webSession(await getPluginCookie()), job.article!), signIn, without: () => linkPost(job) });
   if (!job.parts?.length) return refusedContent("the copy has no text");
   const result = handoff(job);
-  await ifPanel("X", openAndWait({ openBrowser, startTask }, "post", "X", result.copy!.handoff!.open_url!));
+  await notShown("X", openAndWait({ openBrowser, startTask }, "post", "X", result.copy!.handoff!.open_url!));
   return result;
 }
 
