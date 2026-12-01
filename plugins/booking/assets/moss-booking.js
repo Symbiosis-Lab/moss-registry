@@ -62,7 +62,7 @@ const WORDS = {
     freed: "Nothing was paid, and the time you chose is free again.",
     step_choose: "Choose", step_book: "Book", step_pay: "Pay", step_confirmed: "Confirmed",
     choose_title: "Choose a service", continue: "Continue", ask_desk: "Ask the desk",
-    an_hour: "{amount} an hour", hour_minimum: "{amount} an hour · {hours}-hour minimum", from: "From {rate}",
+    an_hour: "{amount} an hour", minimum: "{hours}-hour minimum", from: "From {rate}",
     minutes_free: "{minutes} minutes · free", minutes: "{minutes} minutes",
     when: "When", when_at: "{date}, {time}", hours_short: "{hours} h", total: "Total", free: "Free",
     deposit: "Deposit", paid: "Paid", balance: "Balance", held: "{amount} held", captured: "{amount} paid",
@@ -112,7 +112,7 @@ const WORDS = {
     freed: "未付任何款项，你选的时间已重新开放。",
     step_choose: "选择", step_book: "预约", step_pay: "付款", step_confirmed: "已确认",
     choose_title: "选择服务", continue: "继续", ask_desk: "联系前台",
-    an_hour: "每小时 {amount}", hour_minimum: "每小时 {amount} · 至少 {hours} 小时", from: "{rate} 起",
+    an_hour: "每小时 {amount}", minimum: "至少 {hours} 小时", from: "{rate} 起",
     minutes_free: "{minutes} 分钟 · 免费", minutes: "{minutes} 分钟",
     when: "时间", when_at: "{date} {time}", hours_short: "{hours} 小时", total: "合计", free: "免费",
     deposit: "定金", paid: "已付", balance: "尾款", held: "已冻结 {amount}", captured: "已付 {amount}",
@@ -387,9 +387,11 @@ async function mount(view, page, DESK, ENDPOINT) {
   }
 
   // A count the person raises or lowers within a range; `step` on each button is read by the page.
-  function stepper(label, [attr, value], noun, count, { min, max }) {
-    const sign = (step, word, off) => h`<button type="button" ${new Markup(attr)}="${value}" data-step="${step}" aria-label="${say(word, { noun })}"${off ? h` disabled` : ""}>${step < 0 ? "−" : "+"}</button>`;
-    return h`<div class="seat"><span class="lab"><span>${label}</span></span><span class="stepper">${sign(-1, "fewer", count <= min)}<output class="num" aria-live="polite">${count}</output>${sign(1, "more", count >= max)}</span></div>`;
+  // A `floor` ({id, text}) is said under it and describes the count and its − button.
+  function stepper(label, [attr, value], noun, count, { min, max }, floor) {
+    const by = floor ? h` aria-describedby="${floor.id}"` : "";
+    const sign = (step, word, off) => h`<button type="button" ${new Markup(attr)}="${value}" data-step="${step}" aria-label="${say(word, { noun })}"${step < 0 ? by : ""}${off ? h` disabled` : ""}>${step < 0 ? "−" : "+"}</button>`;
+    return h`<div class="seat"><span class="lab"><span>${label}</span></span><span class="stepper">${sign(-1, "fewer", count <= min)}<output class="num" aria-live="polite"${by}>${count}</output>${sign(1, "more", count >= max)}</span>${floor ? h`<span class="floor" id="${floor.id}">${floor.text}</span>` : ""}</div>`;
   }
 
   // The booking page: choose a service, book it on one screen (options, time, details, the total),
@@ -433,11 +435,13 @@ async function mount(view, page, DESK, ENDPOINT) {
       return h`<div class="steps">${all.map((x, j) => h`<span class="${j === i ? "on" : j < i ? "past" : ""}">${say(x)}</span>`)}</div>`;
     };
     const rate = (x) => (x.per === "booking" ? amount(x.price) : say("an_hour", { amount: amount(x.price) }));
+    // The shortest booking is said only when it is more than an hour.
+    const minimum = (s) => hourly(s) && s.hours.min > 1 && say("minimum", { hours: s.hours.min });
     const price = (s) => {
-      const base = s.per_hour ? say("hour_minimum", { amount: amount(s.per_hour), hours: s.hours.min })
+      const base = s.per_hour ? say("an_hour", { amount: amount(s.per_hour) })
         : s.choice ? say("from", { rate: rate(optionsOf(s)[0][1]) })
         : s.price ? amount(s.price) : say("minutes_free", { minutes: s.minutes });
-      return s.note ? h`${base} · ${s.note}` : base;
+      return [base, minimum(s), s.note].filter(Boolean).reduce((all, part) => h`${all} · ${part}`);
     };
 
     // Services the desk quotes itself: each a card that emails the desk.
@@ -488,7 +492,7 @@ async function mount(view, page, DESK, ENDPOINT) {
       const own = Object.entries(s.fields || {}).map(([name, need]) =>
         field(name, labelOf(s, name), { required: need === "required", area: name === "about" || name === "notes" }));
       (fresh ? show : redraw)(h`<div class="flow">${steps("step_book")}${message}${s.note && h`<span class="eye">${s.note}</span>`}<h1 tabindex="-1">${s.name}</h1>
-  ${choices(s)}${extras(s)}${hourly(s) && stepper(say("hours"), ["data-hours", ""], say("one_hour"), state.hours, s.hours)}${slotPicker(booking, state.days, state.date, state.start)}
+  ${choices(s)}${extras(s)}${hourly(s) && stepper(say("hours"), ["data-hours", ""], say("one_hour"), state.hours, s.hours, minimum(s) && { id: "hours-min", text: minimum(s) })}${slotPicker(booking, state.days, state.date, state.start)}
   <form class="form">${field("name", say("your_name"), { auto: "name" })}${field("email", say("email"), { type: "email", auto: "email" })}${field("mobile", say("mobile"), { type: "tel", auto: "tel" })}${own}
   ${totals()}${paid() && h`<p class="note">${terms()}</p>`}<button class="btn go wide" type="submit"${!state.start && h` disabled`}>${paid() ? say("pay_amount", { amount: amount(due()) }) : say("confirm")}</button></form><button class="btn quiet" data-back>${say("back")}</button></div>`);
       view.querySelector("form").addEventListener("input", keep);
