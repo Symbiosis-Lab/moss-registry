@@ -101,11 +101,11 @@ function projected(table, keys = MANIFEST.contributes.public_data.keys) {
 }
 
 /** The booking page for one published service: its Choose screen, then its Book screen after Continue. */
-async function bookScreens(service) {
+async function bookScreens(service, extra = { services: { only: service } }) {
   const offer = {
     endpoint: "https://booking.example", timezone: "America/Los_Angeles", currency: "usd",
     cancel: { full_before_hours: 24, late_percent: 50 }, pages: { book: "/book/" },
-    services: { only: service },
+    ...extra,
   };
   const handlers = {};
   const Element = load(async (url) => ({ ok: true, status: 200, json: async () => (String(url).includes("/slots")
@@ -130,6 +130,19 @@ test("a service with a minimum over an hour says it under the hour stepper, whic
   assert.match(book, /aria-label="One hour fewer" aria-describedby="hours-min" disabled/);
   assert.match(book, /<output class="num" aria-live="polite" aria-describedby="hours-min">4<\/output>/);
   assert.match(book, /id="hours-min">4-hour minimum</);
+});
+
+test("Choose lists services in the offer's order, the unlisted ones after it, hourly first", async () => {
+  const services = {
+    bus: { name: "Bus", price: 5000 },
+    desk: { name: "Desk", minutes: 30 },
+    pickup: { name: "Pickup", price: 9000 },
+    walk: { name: "Walk", per_hour: 10000, hours: { min: 1, max: 4 } },
+  };
+  const { choose } = await bookScreens(null, { services, order: ["pickup", "nobody", "bus"] });
+  const names = [...choose.matchAll(/data-id="(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(names, ["pickup", "bus", "walk", "desk"]);
+  assert.match(choose, /data-id="pickup" aria-pressed="true"/);
 });
 
 test("a one-hour minimum goes unsaid", async () => {

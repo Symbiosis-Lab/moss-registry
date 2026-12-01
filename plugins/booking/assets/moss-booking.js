@@ -405,8 +405,9 @@ async function mount(view, page, DESK, ENDPOINT) {
       history.replaceState(null, "", location.pathname);
       note = notice(say("freed"));
     }
-    // Services with hours first.
-    const services = Object.entries(booking.services).sort(([, a], [, b]) => (b.hours ? 1 : 0) - (a.hours ? 1 : 0));
+    // The offer's `order` first, since moss publishes a table's keys sorted; the rest after it, those with hours first.
+    const rank = (id) => { const i = (booking.order ?? []).indexOf(id); return i < 0 ? Infinity : i; };
+    const services = Object.entries(booking.services).sort(([x, a], [y, b]) => rank(x) - rank(y) || (b.hours ? 1 : 0) - (a.hours ? 1 : 0));
     const state = { id: services[0][0], hours: 0, date: "", start: "", days: [], pay: "deposit", choice: "", addOns: {}, values: {} };
     const service = () => booking.services[state.id];
     const amount = (n) => money(n, booking.currency);
