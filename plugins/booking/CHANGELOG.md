@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- A service whose shortest booking is more than an hour says so under its hour stepper ("5-hour minimum"), where the − button stops, and on its Choose card, including a service priced by its choice. A one-hour minimum goes unsaid. A stepper sign that has reached its limit is drawn in the muted ink. The word key `minimum` replaces `hour_minimum`; an offer that replaced `hour_minimum` in `words` replaces `minimum` instead.
+
 ## 0.5.0
 
 - A Calendar section in Booking's settings in moss: paste the calendar's secret iCal address and its busy times close those slots. The address is kept in the computer's secret store, never in the site's folder; the row shows its host and the last read, with Replace and Disconnect. Needs moss 0.15.30; older moss leaves the row out.

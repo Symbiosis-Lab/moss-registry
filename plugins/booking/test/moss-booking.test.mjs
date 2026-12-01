@@ -100,11 +100,12 @@ function projected(table, keys = MANIFEST.contributes.public_data.keys) {
   return out;
 }
 
-test("the hour stepper stops at the longest booking the published offer allows", async () => {
+/** The booking page for one published service: its Choose screen, then its Book screen after Continue. */
+async function bookScreens(service) {
   const offer = {
     endpoint: "https://booking.example", timezone: "America/Los_Angeles", currency: "usd",
     cancel: { full_before_hours: 24, late_percent: 50 }, pages: { book: "/book/" },
-    services: { guard: { name: "Guard", per_hour: 10000, hours: { min: 4, max: 4 } } },
+    services: { only: service },
   };
   const handlers = {};
   const Element = load(async (url) => ({ ok: true, status: 200, json: async () => (String(url).includes("/slots")
@@ -113,9 +114,34 @@ test("the hour stepper stops at the longest booking the published offer allows",
   const view = element(Element, "book", handlers);
   view.connectedCallback();
   for (let i = 0; i < 10 && !handlers["[data-go]"]; i++) await new Promise((r) => setTimeout(r, 0));
+  const choose = view.innerHTML;
   handlers["[data-go]"]();
   for (let i = 0; i < 10 && !view.innerHTML.includes("stepper"); i++) await new Promise((r) => setTimeout(r, 0));
-  assert.match(view.innerHTML, /aria-label="One hour more" disabled/);
+  return { choose, book: view.innerHTML };
+}
+
+test("the hour stepper stops at the longest booking the published offer allows", async () => {
+  const { book } = await bookScreens({ name: "Guard", per_hour: 10000, hours: { min: 4, max: 4 } });
+  assert.match(book, /aria-label="One hour more" disabled/);
+});
+
+test("a service with a minimum over an hour says it under the hour stepper, which cannot go below it", async () => {
+  const { book } = await bookScreens({ name: "Guard", per_hour: 10000, hours: { min: 4, max: 6 } });
+  assert.match(book, /aria-label="One hour fewer" aria-describedby="hours-min" disabled/);
+  assert.match(book, /<output class="num" aria-live="polite" aria-describedby="hours-min">4<\/output>/);
+  assert.match(book, /id="hours-min">4-hour minimum</);
+});
+
+test("a one-hour minimum goes unsaid", async () => {
+  const { choose, book } = await bookScreens({ name: "Guard", per_hour: 10000, hours: { min: 1, max: 6 } });
+  assert.doesNotMatch(book, /hours-min|minimum/);
+  assert.doesNotMatch(choose, /minimum/);
+});
+
+test("Choose states the minimum of a service priced by its choice, as of one with its own rate", async () => {
+  const boats = { name: "Boats", hours: { min: 3, max: 4 }, choice: { label: "Boat", options: { row: { name: "Row", per: "hour", price: 11000 } } } };
+  assert.match((await bookScreens(boats)).choose, /From \$110 an hour · 3-hour minimum/);
+  assert.match((await bookScreens({ name: "Guard", per_hour: 12000, hours: { min: 5, max: 6 } })).choose, /\$120 an hour · 5-hour minimum/);
 });
 
 const VECTORS = JSON.parse(readFileSync(new URL("./price-vectors.json", import.meta.url), "utf8"));
