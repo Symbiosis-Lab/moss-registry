@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- The offer's `order = ["<id>", …]` sets the order of the services on the Choose screen, the first one chosen. Services it leaves out follow, those booked by the hour first, as before.
+
 ## 0.5.1
 
 - A service whose shortest booking is more than an hour says so under its hour stepper ("5-hour minimum"), where the − button stops, and on its Choose card, including a service priced by its choice. A one-hour minimum goes unsaid. A stepper sign that has reached its limit is drawn in the muted ink. The word key `minimum` replaces `hour_minimum`; an offer that replaced `hour_minimum` in `words` replaces `minimum` instead.

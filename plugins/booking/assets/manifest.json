@@ -1,6 +1,6 @@
 {
   "name": "booking",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "display_name": "Booking",
   "icon": "icon.svg",
   "description": "Let people choose a time, pay and manage a booking on your site",
@@ -42,6 +42,7 @@
         "currency",
         "open.*",
         "start_every",
+        "order",
         "notice_hours",
         "horizon_days",
         "services.*.name",
