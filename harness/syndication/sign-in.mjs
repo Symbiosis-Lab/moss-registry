@@ -78,20 +78,21 @@ async function run(id, dist, person, { asked = {}, timeout = 120_000 } = {}) {
 }
 
 // moss's own lines about a secret the plugin wrote without declaring it, refused or allowed.
-// Matters keeps a token per account, under keys no manifest can list: moss allows those
-// (`without declaring custody`) to a plugin that declares none. A refusal still counts.
-const custody = (id, report) =>
+// Matters keeps a token per account, under keys no manifest can list. Delete this filter once
+// Matters holds them all in one declared hidden secret.
+const mattersKey = /^plugin 'matters' deposits secret 'access_token(:[^']+)?' without declaring custody/;
+const custody = (report) =>
   report.seen
     .filter((s) => s.what === "log" && s.detail.target === "plugin::custody")
     .map((s) => s.detail.message)
-    .filter((m) => !(id === "matters" && m.includes("without declaring custody")));
+    .filter((m) => !mattersKey.test(m));
 
 // What every plugin that signs in owns, whatever its network.
 function signsInAndOut(id, [login, logout], { name, quick }) {
   const outcome = login.answer.signed_in?.outcome;
   const who = quick ? "a quick person" : `a person slower than the ${WATCHDOG_SECS}s watchdog`;
   check(login.answer.ok && outcome?.status === "completed", `${id}: login completes with ${who} (${login.answer.error ?? outcome?.message ?? outcome?.status})`);
-  check(custody(id, login).length === 0, `${id}: login writes only secrets its manifest declares (${custody(id, login).join("; ")})`);
+  check(custody(login).length === 0, `${id}: login writes only secrets its manifest declares (${custody(login).join("; ")})`);
   if (quick) return;
   check(JSON.stringify(login.account).includes(name), `${id}: the account row names ${name}, not an id (${JSON.stringify(login.account)})`);
   check(Object.values(login.secrets).some(Boolean), `${id}: login keeps its session in a secret its manifest declares (${JSON.stringify(login.secrets)})`);
@@ -154,7 +155,7 @@ async function sweep(site) {
       const logs = login.seen.concat(logout.seen).filter((s) => s.what === "log").map((s) => `${s.detail.level} ${s.detail.message}`);
       console.log(`${id} ${m.version}: login ${login.answer.ok ? login.answer.signed_in?.outcome?.status : `error "${login.answer.error}"`} in ${login.ms}ms after ${opened.join(", ") || "nothing"}`);
       check(!(timedOut && opened.length), `${id}: a sign-in waiting on a person outlives the ${WATCHDOG_SECS}s watchdog`);
-      check(custody(id, login).length === 0, `${id}: login writes only declared secrets (${custody(id, login).join("; ")})`);
+      check(custody(login).length === 0, `${id}: login writes only declared secrets (${custody(login).join("; ")})`);
       check(logout.answer.ok, `${id}: logout with nothing held succeeds (${logout.answer.failed?.join("; ")})`);
       for (const l of logs) console.log(`     ${l.slice(0, 300)}`);
     } catch (e) {
