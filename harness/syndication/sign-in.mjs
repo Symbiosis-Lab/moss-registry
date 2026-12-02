@@ -23,6 +23,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { signsIn } from "../../.github/scripts/registry-rules.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");
@@ -61,7 +62,8 @@ async function run(id, dist, person, { asked = {}, timeout = 120_000 } = {}) {
   if (!fs.existsSync(path.join(dist, "manifest.json"))) throw new Error(`${dist} is not built: run npm run build in plugins/${id}`);
   fs.cpSync(dist, path.join(folder, ".moss/plugins", id), { recursive: true });
   fs.writeFileSync(path.join(folder, "index.md"), "# Test\n");
-  fs.writeFileSync(path.join(folder, ".moss/plugins", id, "config.toml"), Object.entries(asked).map(([k, v]) => `${k} = ${JSON.stringify(v)}\n`).join(""));
+  const typed = Object.entries(asked).map(([k, v]) => `${k} = ${JSON.stringify(v)}\n`).join("");
+  if (typed) fs.writeFileSync(path.join(folder, ".moss/plugins", id, "config.toml"), typed);
   const script = path.join(scratch, "person.json");
   fs.writeFileSync(script, JSON.stringify(person));
   try {
@@ -147,7 +149,7 @@ async function sweep(site) {
     const manifest = path.join(plugins, id, "manifest.json");
     if (!fs.existsSync(manifest)) continue;
     const m = JSON.parse(fs.readFileSync(manifest, "utf8"));
-    if (!m.contributes?.channel?.login) continue;
+    if (!signsIn(m)) continue;
     try {
       const [login, logout] = await run(id, path.join(plugins, id), { steps: [closes("page"), closes("panel")] }, { timeout: SWEEP_MS });
       const opened = login.seen.filter((s) => /opened|shown|asked/.test(s.what)).map((s) => s.what);

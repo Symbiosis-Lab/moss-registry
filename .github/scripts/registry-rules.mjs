@@ -88,6 +88,11 @@ export function pluginKind(manifest) {
   return hasDerivations ? "native" : "declared";
 }
 
+/** Whether a plugin is a channel that signs in, which the sign-in contract then runs. */
+export function signsIn(manifest) {
+  return Boolean(manifest?.contributes?.channel?.login);
+}
+
 // ----------------------------------------------------------------- native --
 // A plugin can be only a manifest plus a native program moss downloads and
 // runs: no `entry`, one or more `contributes.derivations`, each naming

@@ -42,8 +42,7 @@ skip() {
 dist=$dir/dist
 [ -f "$dist/manifest.json" ] || dist=$dir
 id=$(basename "$dir")
-signs_in=$(node -e 'process.stdout.write(String(!!JSON.parse(require("fs").readFileSync(process.argv[1] + "/manifest.json", "utf8")).contributes?.channel?.login))' "$dist")
-if [ "$signs_in" = true ]; then
+if [ -n "$(node "$root/.github/scripts/signs-in.mjs" "$dir")" ]; then
   harness=$root/harness/syndication/sign-in.mjs
   build="build it in moss with \`cargo build -p moss-cli --features contract --bin moss-contract\` and set MOSS_CONTRACT to it"
   if [ -z "${MOSS_CONTRACT:-}" ] || [ ! -x "$MOSS_CONTRACT" ]; then

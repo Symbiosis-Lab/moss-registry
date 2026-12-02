@@ -63,12 +63,11 @@ jobs:
                   printf '%s\n' "$dir"
                 fi
               done)
-          # The harness runs every channel that signs in (scripts/check-plugin),
-          # so a change to it checks them all again.
-          if git diff --name-only "$BASE_SHA"..."$HEAD_SHA" | grep -q '^harness/'; then
-            echo "harness/ changed: checking every plugin that signs in."
-            signs_in=$(grep -rlE --include=manifest.json --exclude-dir=node_modules --exclude-dir=dist '"login": *true' plugins \
-              | awk -F/ '{ print $1 "/" $2 }')
+          # check-plugin runs the harness on every channel that signs in, so a
+          # change to either checks them all again.
+          if ! git diff --quiet "$BASE_SHA"..."$HEAD_SHA" -- harness scripts/check-plugin; then
+            echo "The harness changed: checking every plugin that signs in."
+            signs_in=$(node .github/scripts/signs-in.mjs plugins/*)
             selected=$(printf '%s\n%s\n' "$selected" "$signs_in" | sed '/^$/d' | sort -u)
           fi
           if [ -z "$selected" ]; then
@@ -128,42 +127,10 @@ jobs:
             echo "starters=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # moss's engine, with a scripted person in place of the desktop, built from
-  # the public moss commit harness/moss-contract.rev pins. A cache keyed on
-  # that commit builds it once per pin.
   moss-contract:
-    name: moss-contract
     needs: detect
     if: needs.detect.outputs.js == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - id: pin
-        run: echo "rev=$(tr -d '[:space:]' < harness/moss-contract.rev)" >> "$GITHUB_OUTPUT"
-      - id: cache
-        uses: actions/cache@v4
-        with:
-          path: moss-contract
-          key: moss-contract-${{ steps.pin.outputs.rev }}
-      - if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/checkout@v4
-        with:
-          repository: Symbiosis-Lab/moss
-          ref: ${{ steps.pin.outputs.rev }}
-          path: moss-src
-      - if: steps.cache.outputs.cache-hit != 'true'
-        uses: dtolnay/rust-toolchain@stable
-      - if: steps.cache.outputs.cache-hit != 'true'
-        name: Build moss-contract
-        working-directory: moss-src
-        run: |
-          cargo build --release -p moss-cli --features contract --bin moss-contract
-          cp target/release/moss-contract ../moss-contract
-      - uses: actions/upload-artifact@v4
-        with:
-          name: moss-contract
-          path: moss-contract
-          retention-days: 1
+    uses: ./.github/workflows/moss-contract.yml
 
   validate:
     name: ${{ matrix.plugin }}
