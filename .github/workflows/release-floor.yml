@@ -1,0 +1,42 @@
+name: release-floor
+
+# Refuses a plugin whose min_moss_version is above the newest released moss,
+# unless the pull request is labelled waiting-on-release. Its own workflow so
+# that adding or removing the label re-runs only this check.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths: ["plugins/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-floor-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  release-floor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Every changed plugin installs on a released moss
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          WAITING_ON_RELEASE: ${{ contains(github.event.pull_request.labels.*.name, 'waiting-on-release') }}
+        run: |
+          set -euo pipefail
+          dirs=$(git diff --name-only "$BASE_SHA"..."$HEAD_SHA" \
+            | awk -F/ '$1 == "plugins" && NF >= 2 { print $1 "/" $2 }' | sort -u \
+            | while IFS= read -r dir; do if [ -d "$dir" ]; then printf '%s\n' "$dir"; fi; done)
+          if [ -z "$dirs" ]; then echo "No plugin directories touched."; exit 0; fi
+          # shellcheck disable=SC2086
+          node .github/scripts/release-floor.mjs $dirs

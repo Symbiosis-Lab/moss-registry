@@ -2,7 +2,8 @@
 # Check one plugin directory as the registry's validate workflow does: a JavaScript plugin is
 # installed without lifecycle scripts, built, unit-tested and validated; a declared plugin has its
 # test/*.test.mjs run on Node and is validated; a native plugin is validated (its programs are
-# built per platform only on CI).
+# built per platform only on CI). Every kind is refused when its min_moss_version is above the
+# newest released moss (CI runs that in release-floor.yml, so a label change re-runs only it).
 #
 #   scripts/check-plugin plugins/<id>
 set -euo pipefail
@@ -29,3 +30,4 @@ elif [ "$kind" = js ]; then
     fi )
 fi
 node "$root/.github/scripts/validate-plugin.mjs" "$dir"
+[ "${CHECK_RELEASE_FLOOR:-1}" = 0 ] || node "$root/.github/scripts/release-floor.mjs" "$dir"

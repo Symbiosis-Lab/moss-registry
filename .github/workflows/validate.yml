@@ -142,6 +142,8 @@ jobs:
       # under review. The same script is the pre-push hook's (.githooks/pre-push).
       - name: Install, build, unit-test and validate against registry rules
         run: scripts/check-plugin "${{ matrix.plugin }}"
+        env:
+          CHECK_RELEASE_FLOOR: 0   # release-floor.yml, which re-runs when the label changes
 
   # A plugin that is only a manifest plus a native program has nothing to npm
   # install. The registry builds it by running the plugin's own
