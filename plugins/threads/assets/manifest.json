@@ -1,12 +1,17 @@
 {
   "name": "threads",
-  "version": "0.1.2",
+  "version": "0.2.2",
   "display_name": "Threads",
   "description": "Post copies of your site to Threads, linked back to the original",
   "author": "Symbiosis Lab",
-  "min_moss_version": "0.15.19",
+  "min_moss_version": "0.15.29",
   "preview": true,
   "entry": "main.bundle.js",
+  "network": {
+    "hosts": [
+      "graph.threads.net"
+    ]
+  },
   "icon": "icon.svg",
   "global_name": "ThreadsPlugin",
   "domains": [
@@ -16,13 +21,14 @@
   "contributes": {
     "channel": {
       "display_name": "Threads",
+      "login": true,
       "setup": {
         "settings": [
           {
             "key": "access_token",
             "type": "secret",
             "label": "Access token",
-            "description": "A Threads user access token with threads_basic, threads_content_publish and threads_delete."
+            "hidden": true
           },
           {
             "key": "api",

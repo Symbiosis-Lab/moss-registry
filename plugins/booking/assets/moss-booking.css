@@ -62,11 +62,13 @@ moss-booking {
   .chip[aria-pressed="true"] small { color: var(--on-accent); }
   /* A time the calendar, another booking or the notice rules out. */
   .chip:disabled { color: var(--muted); text-decoration: line-through; background: transparent; cursor: not-allowed; }
-  .seat { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-  .seat .lab { margin: 0; }
+  .seat { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; }
+  .seat .floor { flex-basis: 100%; text-align: end; color: var(--muted); font-size: 15px; }
+  .seat .lab { margin: 0; flex: 1 1 0; min-width: 0; }
   .stepper { display: inline-flex; align-items: center; border: 1px solid var(--line-2); border-radius: var(--radius); }
   .stepper button { font: 500 20px/1 var(--label-font); width: 48px; height: 44px; background: none; border: 0; color: var(--text); cursor: pointer; }
   .stepper output { font: 500 17px/1 var(--label-font); min-width: 40px; text-align: center; }
+  .stepper button:disabled { color: var(--muted); cursor: default; }
   .sum { border-top: 1px solid var(--line-2); display: grid; }
   .sum div { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
   .sum div > span:first-child { color: var(--text-2); }
@@ -76,7 +78,9 @@ moss-booking {
   .form { display: grid; gap: 16px; }
   .field input, .field textarea { width: 100%; font: inherit; line-height: 1.3; color: var(--text); background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 13px 14px; }
   .field textarea { min-height: 76px; resize: vertical; }
-  .field .err { color: var(--accent); font-size: 15px; }
+  .err, .moss-form__status { color: var(--accent); font-size: 15px; }
+  .moss-form__status:empty { display: none; }
+  .moss-form__status a { color: inherit; }
   .field [aria-invalid="true"] { border-color: var(--accent); }
   .note { color: var(--muted); font-size: 15px; }
   /* Radio choices drawn as cards: an option, or a deposit against paying all at once. */

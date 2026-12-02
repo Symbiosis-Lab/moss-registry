@@ -1,6 +1,6 @@
 {
   "name": "@symbiosis-lab/moss-plugin-mastodon",
-  "version": "0.1.2",
+  "version": "0.3.0",
   "description": "Post a copy of each new post to Mastodon",
   "main": "dist/main.bundle.js",
   "scripts": {
@@ -11,13 +11,27 @@
     "test": "vitest run",
     "test:unit": "vitest run --project unit"
   },
-  "keywords": ["moss", "plugin", "mastodon", "activitypub", "syndication"],
+  "keywords": [
+    "moss",
+    "plugin",
+    "mastodon",
+    "activitypub",
+    "syndication"
+  ],
   "author": "Symbiosis Lab",
   "license": "MIT",
-  "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/", "provenance": false },
-  "repository": { "type": "git", "url": "https://github.com/Symbiosis-Lab/moss-registry.git", "directory": "plugins/mastodon" },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/",
+    "provenance": false
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Symbiosis-Lab/moss-registry.git",
+    "directory": "plugins/mastodon"
+  },
   "devDependencies": {
-    "@symbiosis-lab/moss-api": "^0.15.0",
+    "@symbiosis-lab/moss-api": "^0.21.0",
     "@tauri-apps/api": "^2.9.1",
     "@types/node": "^20.0.0",
     "esbuild": "^0.27.0",

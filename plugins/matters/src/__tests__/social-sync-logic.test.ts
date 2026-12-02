@@ -16,7 +16,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { shouldSkipSocialFetch, resolveSinceTimestamp } from "../main";
+import { shouldSkipSocialFetch, resolveSinceTimestamp } from "../comments";
 
 // ============================================================================
 // Count-skip unlock tests

@@ -62,7 +62,7 @@ const WORDS = {
     freed: "Nothing was paid, and the time you chose is free again.",
     step_choose: "Choose", step_book: "Book", step_pay: "Pay", step_confirmed: "Confirmed",
     choose_title: "Choose a service", continue: "Continue", ask_desk: "Ask the desk",
-    an_hour: "{amount} an hour", hour_minimum: "{amount} an hour · {hours}-hour minimum", from: "From {rate}",
+    an_hour: "{amount} an hour", minimum: "{hours}-hour minimum", from: "From {rate}",
     minutes_free: "{minutes} minutes · free", minutes: "{minutes} minutes",
     when: "When", when_at: "{date}, {time}", hours_short: "{hours} h", total: "Total", free: "Free",
     deposit: "Deposit", paid: "Paid", balance: "Balance", held: "{amount} held", captured: "{amount} paid",
@@ -70,7 +70,7 @@ const WORDS = {
     full_only: "Paid in full: the start is less than {days} days away.", how_to_pay: "How to pay", now: "{amount} now",
     deposit_detail: "Held on your card for {hours} hours, then kept; {rest} on {date}.", full_detail: "All at once.",
     your_name: "Your name", email: "Email", mobile: "Mobile", optional: "Optional",
-    fill_in: "Please fill this in.", check_this: "Please check this.",
+    fill_in: "Fill this in.", check_this: "Check this.", pick_time: "Choose a time.", email_like: "Enter an email address like name@example.com.", left: "Still to fill in:", sep: ", ",
     hours: "Hours", one_hour: "One hour", one_of: "One {name}", fewer: "{noun} fewer", more: "{noun} more",
     date: "Date", start_zone: "Start · {zone} time", no_times: "No time is open in the next {days} days. Email the desk at {desk}.",
     pay: "Pay", pay_amount: "Pay {amount}", confirm: "Confirm", price_changed: "The total is now {amount}.",
@@ -112,7 +112,7 @@ const WORDS = {
     freed: "未付任何款项，你选的时间已重新开放。",
     step_choose: "选择", step_book: "预约", step_pay: "付款", step_confirmed: "已确认",
     choose_title: "选择服务", continue: "继续", ask_desk: "联系前台",
-    an_hour: "每小时 {amount}", hour_minimum: "每小时 {amount} · 至少 {hours} 小时", from: "{rate} 起",
+    an_hour: "每小时 {amount}", minimum: "至少 {hours} 小时", from: "{rate} 起",
     minutes_free: "{minutes} 分钟 · 免费", minutes: "{minutes} 分钟",
     when: "时间", when_at: "{date} {time}", hours_short: "{hours} 小时", total: "合计", free: "免费",
     deposit: "定金", paid: "已付", balance: "尾款", held: "已冻结 {amount}", captured: "已付 {amount}",
@@ -120,7 +120,7 @@ const WORDS = {
     full_only: "需全额付款：距开始不足 {days} 天。", how_to_pay: "付款方式", now: "现在付 {amount}",
     deposit_detail: "在你的卡上冻结 {hours} 小时后扣款；{date} 付余下的 {rest}。", full_detail: "一次付清。",
     your_name: "姓名", email: "邮箱", mobile: "手机", optional: "选填",
-    fill_in: "请填写此项。", check_this: "请检查此项。",
+    fill_in: "请填写。", check_this: "请检查此项。", pick_time: "请选择时间。", email_like: "请输入邮箱地址，例如 name@example.com。", left: "还要填写：", sep: "、",
     hours: "时长", one_hour: "一小时", one_of: "一位{name}", fewer: "减少{noun}", more: "增加{noun}",
     date: "日期", start_zone: "开始时间 · {zone}", no_times: "未来 {days} 天没有可约时间。请发邮件至 {desk}。",
     pay: "付款", pay_amount: "付款 {amount}", confirm: "确认", price_changed: "合计现为 {amount}。",
@@ -357,6 +357,8 @@ async function mount(view, page, DESK, ENDPOINT) {
   // A link's page opened without the link: nothing is down, the page opens from an email.
   const fromEmail = (heading, email) =>
     h`<div class="flow"><h1 tabindex="-1">${say(heading)}</h1><p>${say("from_email", { email: say(email) })}</p><a class="btn quiet" href="/">${say("back_to_site")}</a></div>`;
+  // A field's line for its reason: empty and hidden until moss or the service refuses it.
+  const fieldError = (name, text) => h`<span class="err moss-form__error" id="err-${name}"${text ? "" : h` hidden`}>${text || ""}</span>`;
   const problem = (text) => h`<div class="alert x" role="alert"><p>${text}</p></div>`;
   const notice = (text) => h`<div class="alert" role="status"><p>${text}</p></div>`;
   const rows = (pairs) => h`<div class="sum">${pairs.filter(Boolean).map(([a, b]) => h`<div><span>${a}</span><span class="num">${b}</span></div>`)}</div>`;
@@ -376,20 +378,22 @@ async function mount(view, page, DESK, ENDPOINT) {
   }
 
   // Dates, then the times of the chosen date; a closed time stays visible but cannot be picked.
-  function slotPicker(booking, days, date, start) {
+  function slotPicker(booking, days, date, start, missingStart = false) {
     if (!days.length) return h`<p>${say("no_times", { days: DAYS_SHOWN, desk })}</p>`;
     const day = days.find((d) => d.date === date);
     const zone = booking.timezone.split("/").pop().replaceAll("_", " ");
     return h`<div><div class="lab"><span>${say("date")}</span></div><div class="dates">${days.map((d) =>
-      h`<button class="chip" data-date="${d.date}" aria-pressed="${d.date === date}"><small>${WEEKDAY.format(utcDay(d.date))}</small>${DAY.format(utcDay(d.date))}</button>`)}</div></div>
-  <div><div class="lab"><span>${say("start_zone", { zone })}</span></div><div class="slots">${(day?.slots ?? []).map((t) =>
-      h`<button class="chip" data-start="${t.start}" aria-pressed="${t.start === start}"${t.open ? "" : h` disabled`}>${t.time}</button>`)}</div></div>`;
+      h`<button type="button" class="chip" data-date="${d.date}" aria-pressed="${d.date === date}"><small>${WEEKDAY.format(utcDay(d.date))}</small>${DAY.format(utcDay(d.date))}</button>`)}</div></div>
+  <div data-field="start" data-required="true" data-missing="${say("pick_time")}"><div class="lab"><span data-field-name>${say("start_zone", { zone })}</span></div><div class="slots">${(day?.slots ?? []).map((t) =>
+      h`<button type="button" class="chip" data-start="${t.start}" aria-pressed="${t.start === start}"${t.open ? "" : h` disabled`}>${t.time}</button>`)}</div>${fieldError("start", missingStart)}</div>`;
   }
 
   // A count the person raises or lowers within a range; `step` on each button is read by the page.
-  function stepper(label, [attr, value], noun, count, { min, max }) {
-    const sign = (step, word, off) => h`<button type="button" ${new Markup(attr)}="${value}" data-step="${step}" aria-label="${say(word, { noun })}"${off ? h` disabled` : ""}>${step < 0 ? "−" : "+"}</button>`;
-    return h`<div class="seat"><span class="lab"><span>${label}</span></span><span class="stepper">${sign(-1, "fewer", count <= min)}<output class="num" aria-live="polite">${count}</output>${sign(1, "more", count >= max)}</span></div>`;
+  // A `floor` ({id, text}) is said under it and describes the count and its − button.
+  function stepper(label, [attr, value], noun, count, { min, max }, floor) {
+    const by = floor ? h` aria-describedby="${floor.id}"` : "";
+    const sign = (step, word, off) => h`<button type="button" ${new Markup(attr)}="${value}" data-step="${step}" aria-label="${say(word, { noun })}"${step < 0 ? by : ""}${off ? h` disabled` : ""}>${step < 0 ? "−" : "+"}</button>`;
+    return h`<div class="seat"><span class="lab"><span>${label}</span></span><span class="stepper">${sign(-1, "fewer", count <= min)}<output class="num" aria-live="polite"${by}>${count}</output>${sign(1, "more", count >= max)}</span>${floor ? h`<span class="floor" id="${floor.id}">${floor.text}</span>` : ""}</div>`;
   }
 
   // The booking page: choose a service, book it on one screen (options, time, details, the total),
@@ -403,8 +407,9 @@ async function mount(view, page, DESK, ENDPOINT) {
       history.replaceState(null, "", location.pathname);
       note = notice(say("freed"));
     }
-    // Services with hours first.
-    const services = Object.entries(booking.services).sort(([, a], [, b]) => (b.hours ? 1 : 0) - (a.hours ? 1 : 0));
+    // The offer's `order` first, since moss publishes a table's keys sorted; the rest after it, those with hours first.
+    const rank = (id) => { const i = (booking.order ?? []).indexOf(id); return i < 0 ? Infinity : i; };
+    const services = Object.entries(booking.services).sort(([x, a], [y, b]) => rank(x) - rank(y) || (b.hours ? 1 : 0) - (a.hours ? 1 : 0));
     const state = { id: services[0][0], hours: 0, date: "", start: "", days: [], pay: "deposit", choice: "", addOns: {}, values: {} };
     const service = () => booking.services[state.id];
     const amount = (n) => money(n, booking.currency);
@@ -433,11 +438,13 @@ async function mount(view, page, DESK, ENDPOINT) {
       return h`<div class="steps">${all.map((x, j) => h`<span class="${j === i ? "on" : j < i ? "past" : ""}">${say(x)}</span>`)}</div>`;
     };
     const rate = (x) => (x.per === "booking" ? amount(x.price) : say("an_hour", { amount: amount(x.price) }));
+    // The shortest booking is said only when it is more than an hour.
+    const minimum = (s) => hourly(s) && s.hours.min > 1 && say("minimum", { hours: s.hours.min });
     const price = (s) => {
-      const base = s.per_hour ? say("hour_minimum", { amount: amount(s.per_hour), hours: s.hours.min })
+      const base = s.per_hour ? say("an_hour", { amount: amount(s.per_hour) })
         : s.choice ? say("from", { rate: rate(optionsOf(s)[0][1]) })
         : s.price ? amount(s.price) : say("minutes_free", { minutes: s.minutes });
-      return s.note ? h`${base} · ${s.note}` : base;
+      return [base, minimum(s), s.note].filter(Boolean).reduce((all, part) => h`${all} · ${part}`);
     };
 
     // Services the desk quotes itself: each a card that emails the desk.
@@ -474,23 +481,26 @@ async function mount(view, page, DESK, ENDPOINT) {
     // Stated before money is committed; the amounts come from the site's offer.
     const terms = () => say("terms", { hours: booking.cancel.full_before_hours, percent: booking.cancel.late_percent });
 
+    // The words moss shows when it refuses a press, in the page's language.
+    const refusalWords = () => h`<div hidden>${[["required", "fill_in"], ["format", "check_this"], ["email", "email_like"], ["left", "left"], ["sep", "sep"]].map(([key, word]) => h`<span data-copy="${key}">${say(word)}</span>`)}</div>`;
+
     // Draws the Book screen from the state: a new screen when `fresh`, else the same one again.
     // What the person types is kept in `state.values` as they type, so no draw loses it.
     function book({ message = "", errors = {}, fresh = false } = {}) {
       const s = service();
       const values = state.values;
       const field = (name, label, { type = "text", auto = "", required = true, area = false } = {}) => {
-        const err = errors[name] && h`<span class="err" id="err-${name}">${say(errors[name] === "required" ? "fill_in" : "check_this")}</span>`;
+        const err = fieldError(name, errors[name] && say(errors[name] === "required" ? "fill_in" : "check_this"));
         const attrs = h`name="${name}" id="f-${name}"${auto && h` autocomplete="${auto}"`}${required && h` required`}${errors[name] && h` aria-invalid="true" aria-describedby="err-${name}"`}`;
         const input = area ? h`<textarea ${attrs}>${values[name]}</textarea>` : h`<input type="${type}" ${attrs} value="${values[name]}">`;
-        return h`<label class="field" for="f-${name}"><span class="lab"><span>${label}</span>${!required && h`<span>${say("optional")}</span>`}</span>${input}${err}</label>`;
+        return h`<label class="field" data-field="${name}" for="f-${name}"><span class="lab"><span data-field-name>${label}</span>${!required && h`<span>${say("optional")}</span>`}</span>${input}${err}</label>`;
       };
       const own = Object.entries(s.fields || {}).map(([name, need]) =>
         field(name, labelOf(s, name), { required: need === "required", area: name === "about" || name === "notes" }));
       (fresh ? show : redraw)(h`<div class="flow">${steps("step_book")}${message}${s.note && h`<span class="eye">${s.note}</span>`}<h1 tabindex="-1">${s.name}</h1>
-  ${choices(s)}${extras(s)}${hourly(s) && stepper(say("hours"), ["data-hours", ""], say("one_hour"), state.hours, s.hours)}${slotPicker(booking, state.days, state.date, state.start)}
-  <form class="form">${field("name", say("your_name"), { auto: "name" })}${field("email", say("email"), { type: "email", auto: "email" })}${field("mobile", say("mobile"), { type: "tel", auto: "tel" })}${own}
-  ${totals()}${paid() && h`<p class="note">${terms()}</p>`}<button class="btn go wide" type="submit"${!state.start && h` disabled`}>${paid() ? say("pay_amount", { amount: amount(due()) }) : say("confirm")}</button></form><button class="btn quiet" data-back>${say("back")}</button></div>`);
+  ${choices(s)}${extras(s)}${hourly(s) && stepper(say("hours"), ["data-hours", ""], say("one_hour"), state.hours, s.hours, minimum(s) && { id: "hours-min", text: minimum(s) })}
+  <form class="form" data-moss-check>${slotPicker(booking, state.days, state.date, state.start, errors.start && say("pick_time"))}${field("name", say("your_name"), { auto: "name" })}${field("email", say("email"), { type: "email", auto: "email" })}${field("mobile", say("mobile"), { type: "tel", auto: "tel" })}${own}
+  ${totals()}${paid() && h`<p class="note">${terms()}</p>`}<button class="btn go wide" type="submit">${paid() ? say("pay_amount", { amount: amount(due()) }) : say("confirm")}</button><p class="moss-form__status" aria-live="polite"></p>${refusalWords()}</form><button class="btn quiet" data-back>${say("back")}</button></div>`);
       view.querySelector("form").addEventListener("input", keep);
       const again = (change) => (event) => { change(event.currentTarget); book(); };
       view.querySelectorAll("[data-date]").forEach((b) => b.addEventListener("click", again((x) => { state.date = x.dataset.date; state.start = ""; })));
@@ -508,7 +518,9 @@ async function mount(view, page, DESK, ENDPOINT) {
         event.preventDefault();
         const go = event.target.querySelector("[type=submit]");
         // Autofill need not fire `input`, so the fields are read once more before sending.
-        if (!go.disabled) send(go, () => { keep(); return hold(); });
+        // moss checks the form before this runs; an older moss leaves a missing time to us.
+        if (!state.start) return book({ errors: { start: "required" } });
+        send(go, () => { keep(); return hold(); });
       });
     }
 

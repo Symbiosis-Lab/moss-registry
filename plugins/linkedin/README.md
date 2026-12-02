@@ -12,7 +12,11 @@ cascade:
 ---
 ```
 
-Then connect your profile. In LinkedIn's developer portal, make an app and add the products Share on LinkedIn and Sign In with LinkedIn using OpenID Connect. Then make an access token with the token generator, with the scopes `openid`, `profile` and `w_member_social`. In the moss app, enter it in the channel's settings. Headless, put it in moss's secret store, which is outside the site folder:
+Sign in from the channel's settings: LinkedIn's own sign-in page opens in moss's panel. moss remembers the sign-in, shows which profile it is, and does not ask again; if you are already signed in to LinkedIn in the panel, it only records the profile. After you sign in to another profile in the panel, sign in again from the settings so they show it.
+
+When moss sends a copy, LinkedIn's composer opens in the panel with the post filled in: press Post, close the panel, then put the post's address in the page's `syndicated:` list. moss also shows the text, to paste if the composer opens empty.
+
+For moss to post by itself instead, it needs an access token, which the settings do not ask for. In LinkedIn's developer portal, make an app and add the products Share on LinkedIn and Sign In with LinkedIn using OpenID Connect. Then make an access token with the token generator, with the scopes `openid`, `profile` and `w_member_social`, and put it in moss's secret store, which is outside the site folder:
 
 ```sh
 printf '%s' 'the-access-token' | moss plugin secret set linkedin access_token ~/my-site
@@ -20,11 +24,13 @@ printf '%s' 'the-access-token' | moss plugin secret set linkedin access_token ~/
 
 The token lasts 60 days, and LinkedIn offers no way to renew it outside its approved partners. When it has expired, moss reports the copy as refused for its credential, and you make a new one the same way.
 
-LinkedIn posts carry no threads, and its API publishes no articles of its own, only posts. A post that fits in 3,000 characters is posted whole; a post written in parts is posted whole as one when it fits. Anything longer, and every titled article, is posted as its title, opening and link, with an article card for the original. The limit is checked on the text as written: LinkedIn reads `| { } @ [ ] ( ) < > # \ * _ ~` as markup, so each is sent escaped with a backslash, and a post within a few characters of the limit that uses many of them can be refused for its length.
+LinkedIn posts carry no threads, and its API publishes no articles of its own, only posts. A post that fits in 3,000 characters is posted whole; a post written in parts is posted whole as one when it fits. Anything longer is posted as its title, the `description` from its front matter, and its link. The description is left out when there is none or when it does not fit whole; moss never quotes the page in its place. With Articles turned on in the channel's settings, it goes to LinkedIn as an article instead, which only its own editor can make: moss shows the article with a button that copies it and opens LinkedIn's article editor in the panel. Type the title, paste, check the pictures, publish, close the panel, then put the article's address in the page's `syndicated:` list. The limit is checked on the text as written: LinkedIn reads `| { } @ [ ] ( ) < > # \ * _ ~` as markup, so moss posting with a token sends each escaped with a backslash, and a post within a few characters of the limit that uses many of them can be refused for its length.
 
-When a post changes, its copy's text is edited in place; the card cannot change. LinkedIn lets an app look up a member's posts only with a permission it grants to approved partners, so a send that is interrupted cannot be checked: moss leaves it for you to confirm, by adding the copy's address to the post's `syndicated:` if it went out, or by running `moss deploy --retry-copies=linkedin` if it did not.
+When a post changes, a copy moss posted has its text edited in place, and the card cannot change; a copy you posted in the composer is edited on LinkedIn. LinkedIn lets an app look up a member's posts only with a permission it grants to approved partners, so a send that is interrupted cannot be checked: moss leaves it for you to confirm, by adding the copy's address to the post's `syndicated:` if it went out, or by running `moss deploy --retry-copies=linkedin` if it did not.
 
 ## Network access
 
-- `https://api.linkedin.com`: `GET /v2/userinfo` for your member id, and `POST` and `DELETE` on `/rest/posts` for your own posts.
+- `https://www.linkedin.com`, in moss's panel: LinkedIn's sign-in page, its composer and its article editor.
+- `https://www.linkedin.com/voyager/api/me`, once per sign-in, sent with the panel's LinkedIn session, to read your member id and profile name for the settings. It is the call linkedin.com's own pages make. LinkedIn restricts accounts it takes for automated, so this request is never repeated or retried; otherwise moss reads only whether the panel holds a session, and uses the profile recorded at sign-in, with nothing sent to LinkedIn.
+- `https://api.linkedin.com`, with an access token: `GET /v2/userinfo` for your member id, and `POST` and `DELETE` on `/rest/posts` for your own posts.
 - Nothing else. The plugin reads no page and calls no other service.

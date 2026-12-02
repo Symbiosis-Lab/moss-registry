@@ -1,0 +1,53 @@
+{
+  "name": "substack",
+  "version": "0.2.2",
+  "display_name": "Substack",
+  "description": "Hand each article to Substack's own editor, copied and ready to paste",
+  "author": "Symbiosis Lab",
+  "min_moss_version": "0.15.28",
+  "preview": true,
+  "entry": "main.bundle.js",
+  "icon": "icon.svg",
+  "global_name": "SubstackPlugin",
+  "domain": "substack.com",
+  "domains": [
+    "substack.com"
+  ],
+  "network": {
+    "hosts": [
+      "substack.com",
+      "*.substack.com"
+    ],
+    "site": true
+  },
+  "contributes": {
+    "channel": {
+      "display_name": "Substack",
+      "login": true,
+      "setup": {
+        "settings": [
+          {
+            "key": "publication",
+            "type": "string",
+            "hidden": true,
+            "label": "Publication",
+            "description": "Your Substack's address, such as https://example.substack.com, or its own domain. Signing in fills it."
+          },
+          {
+            "key": "substack_address",
+            "type": "string",
+            "hidden": true,
+            "label": "Substack address",
+            "description": "The publication's example.substack.com address, where its latest posts are read. Signing in fills it."
+          }
+        ]
+      },
+      "syndication": {
+        "forms": [
+          "long"
+        ],
+        "host_setting": "publication"
+      }
+    }
+  }
+}

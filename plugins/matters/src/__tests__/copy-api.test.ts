@@ -75,6 +75,10 @@ describe("copy API boundary", () => {
     expect(await fetchRemoteCopy("a")).toBeNull();
     await expect(fetchRemoteCopy("a")).rejects.toThrow("timeout");
   });
+  it("a node Matters reports as ENTITY_NOT_FOUND is absent", async () => {
+    vi.mocked(httpPost).mockResolvedValue(response({ data: { node: null }, errors: [{ message: "target not found", extensions: { code: "ENTITY_NOT_FOUND" } }] }));
+    expect(await fetchRemoteCopy("a")).toBeNull();
+  });
   it.each([400, 408, 429, 502])("HTTP %s without an explicit GraphQL refusal remains uncertain", async (status) => {
     vi.mocked(httpPost).mockResolvedValue(response({ message: "proxy failure" }, status));
     const error = await publishArticle("d").catch(e => e);

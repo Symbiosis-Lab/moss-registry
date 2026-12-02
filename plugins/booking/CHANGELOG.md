@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.0
+
+- Pay pressed with something missing says what: "Choose a time." under the start times, "Fill this in." beside each empty field, and a line under Pay naming each one as a link, read out by screen readers; focus goes to the first. Pay is no longer greyed out before a time is chosen. moss checks the form before it is sent (the block declares `forms`, so the page loads moss's form script); with an older moss the browser checks the fields and a missing time is still said.
+- The word keys `pick_time`, `email_like`, `left` and `sep` are new; `fill_in` and `check_this` are shorter.
+
+## 0.5.2
+
+- The offer's `order = ["<id>", …]` sets the order of the services on the Choose screen, the first one chosen. Services it leaves out follow, those booked by the hour first, as before.
+
+## 0.5.1
+
+- A service whose shortest booking is more than an hour says so under its hour stepper ("5-hour minimum"), where the − button stops, and on its Choose card, including a service priced by its choice. A one-hour minimum goes unsaid. A stepper sign that has reached its limit is drawn in the muted ink. The word key `minimum` replaces `hour_minimum`; an offer that replaced `hour_minimum` in `words` replaces `minimum` instead.
+
+## 0.5.0
+
+- A Calendar section in Booking's settings in moss: paste the calendar's secret iCal address and its busy times close those slots. The address is kept in the computer's secret store, never in the site's folder; the row shows its host and the last read, with Replace and Disconnect. Needs moss 0.15.30; older moss leaves the row out.
+
+## 0.4.1
+
+- A logo for moss's plugin list: a calendar with a check.
+
 ## 0.4.0
 
 - A press that sends makes every control in the booking inert until its answer is drawn, and the pressed button turns; this covers Continue, the hours, Book, Pay, Move, Cancel and Decline, and a failed answer releases it. What the visitor types while it waits is kept. The move screen reads its times once.

@@ -35,6 +35,8 @@ export interface MattersArticle {
   shortHash: string;
   content: string; // HTML content
   summary: string;
+  /** False when Matters wrote the summary from the article's first lines. */
+  summaryCustomized?: boolean;
   createdAt: string;
   revisedAt?: string;
   tags: MattersTag[];
@@ -51,21 +53,6 @@ export interface MattersDraft {
   updatedAt?: string;
   tags?: string[];
   cover?: string;
-}
-
-export interface MattersCollectionArticle {
-  id: string;
-  shortHash: string;
-  title: string;
-  slug: string;
-}
-
-export interface MattersCollection {
-  id: string;
-  title: string;
-  description?: string;
-  cover?: string;
-  articles: MattersCollectionArticle[];
 }
 
 export interface MattersPinnedWork {
@@ -93,45 +80,6 @@ export interface MattersUserProfile {
 // Internal Types
 // ============================================================================
 
-export interface SyncResult {
-  created: number;
-  updated: number;
-  skipped: number;
-  errors: string[];
-}
-
-/**
- * Extended sync result that includes the article path map for link rewriting.
- * The articlePathMap maps Matters URLs and shortHashes to local file paths.
- * syncedCollectionIds lists collections confirmed locally present this run
- * (created, identity-marker match, known gate, or path-existing skip) — the
- * caller persists union(stored, these) as knownCollectionIds, so a failed
- * creation is retried next run instead of being gated forever.
- */
-export interface SyncResultWithMap {
-  result: SyncResult;
-  articlePathMap: Map<string, string>;
-  syncedCollectionIds: string[];
-}
-
-export interface MediaDownloadResult {
-  filesProcessed: number;
-  imagesDownloaded: number;
-  imagesSkipped: number;
-  errors: string[];
-}
-
-export interface DownloadAndRewriteResult {
-  content: string;
-  downloadedCount: number;
-  errors: string[];
-}
-
-export interface ExtractedMedia {
-  url: string;
-  localFilename: string;
-}
-
 export interface ParsedFrontmatter {
   frontmatter: Record<string, unknown>;
   body: string;
@@ -150,41 +98,6 @@ export interface ViewerArticlesResponse {
       pageInfo: PageInfo;
       edges: Array<{
         node: MattersArticle;
-      }>;
-    };
-  };
-}
-
-export interface ViewerDraftsResponse {
-  viewer: {
-    id: string;
-    drafts: {
-      pageInfo: PageInfo;
-      edges: Array<{
-        node: MattersDraft;
-      }>;
-    };
-  };
-}
-
-export interface ViewerCollectionsResponse {
-  viewer: {
-    id: string;
-    collections: {
-      totalCount: number;
-      pageInfo: PageInfo;
-      edges: Array<{
-        node: {
-          id: string;
-          title: string;
-          description?: string;
-          cover?: string;
-          articles: {
-            edges: Array<{
-              node: MattersCollectionArticle;
-            }>;
-          };
-        };
       }>;
     };
   };
@@ -218,20 +131,6 @@ export interface ViewerProfileResponse {
 // ============================================================================
 // Frontmatter Data Types
 // ============================================================================
-
-export interface FrontmatterData {
-  title: string;
-  /** Marks this file as its folder's home page (moss `home: true` marker). */
-  home?: boolean;
-  date?: string;
-  updated?: string;
-  tags?: string[];
-  cover?: string;
-  syndicated?: string[];
-  description?: string;
-  collections?: Record<string, number> | string[];
-  order?: string[]; // For ordered folders: list of article filenames
-}
 
 // ============================================================================
 // Social Data Types (for .moss/data/social/matters.json)
@@ -388,51 +287,6 @@ export interface ArticleCommentsResponse {
   };
 }
 
-export interface ArticleDonationsResponse {
-  article: {
-    id: string;
-    shortHash: string;
-    donations: {
-      totalCount: number;
-      pageInfo: PageInfo;
-      edges: Array<{
-        node: {
-          id: string;
-          sender: {
-            id: string;
-            userName: string;
-            displayName: string;
-            avatar?: string;
-          };
-        };
-      }>;
-    };
-  };
-}
-
-export interface ArticleAppreciationsResponse {
-  article: {
-    id: string;
-    shortHash: string;
-    appreciationsReceived: {
-      totalCount: number;
-      pageInfo: PageInfo;
-      edges: Array<{
-        node: {
-          amount: number;
-          createdAt: string;
-          sender: {
-            id: string;
-            userName: string;
-            displayName: string;
-            avatar?: string;
-          };
-        };
-      }>;
-    };
-  };
-}
-
 // ============================================================================
 // Draft/Syndication Types
 // ============================================================================
@@ -476,20 +330,5 @@ export interface PublishArticleResponse {
       shortHash: string;
       slug: string;
     };
-  };
-}
-
-export interface PutCollectionInput {
-  id?: string;
-  title?: string;
-  cover?: string;
-  description?: string;
-  pinned?: boolean;
-}
-
-export interface PutCollectionResponse {
-  putCollection: {
-    id: string;
-    title: string;
   };
 }

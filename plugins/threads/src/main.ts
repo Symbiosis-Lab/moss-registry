@@ -1,6 +1,8 @@
 import { account, call, id, ready, Refusal, refusal, remove, type Account } from "./api";
 import type { CopyJob, CopyResult } from "./types";
 export type { CopyJob, CopyResult } from "./types";
+import { login, logout } from "./sign-in";
+export { login, logout };
 
 interface Post { id: string; permalink: string; text: string; is_reply: boolean; replied_to?: { id: string } | null }
 const fields = "id,text,permalink,is_reply,replied_to";
@@ -26,9 +28,8 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
     a = await account(job);
     if (!job.form || !["short", "thread", "teaser"].includes(job.form) || !parts.length
       || (job.form !== "thread" && parts.length !== 1)
-      || parts.some((p) => !p.text.trim() || p.text.length > 500)
-      || (job.form === "teaser" && !job.teaser?.url)) {
-      throw new Refusal("content", "Threads needs nonempty shaped text within 500 UTF-16 units per part and a link for a teaser");
+      || parts.some((p) => !p.text.trim() || p.text.length > 500)) {
+      throw new Refusal("content", "Threads needs nonempty shaped text within 500 UTF-16 units per part");
     }
   } catch (e) { return refusal(e); }
 
@@ -39,7 +40,7 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
       container = id(await call(a, "POST", "/me/threads", {
         media_type: "TEXT", text: part.text,
         ...(posted.length ? { reply_to_id: posted[posted.length - 1] } : {}),
-        ...(job.form === "teaser" ? { link_attachment: job.teaser!.url } : {}),
+        ...(job.form === "teaser" ? { link_attachment: job.post.url } : {}),
       }));
       await ready(a, container);
     } catch (e) {
@@ -98,14 +99,16 @@ export async function delete_copy(job: CopyJob): Promise<CopyResult> {
   return { success: true };
 }
 
-/** The account moss keeps each copy with. */
+/** The account moss keeps each copy with, by its user id, shown as its @username. */
 export async function copy_account(query: { channel: string; config: Record<string, unknown> }): Promise<CopyResult> {
   try {
-    const a = await account(query);
-    return { success: true, copy: { account: id(await call(a, "GET", "/me?fields=id")) } };
-  } catch (e) { return refusal(e); }
+    const me = await call(await account(query), "GET", "/me?fields=id,username");
+    return { success: true, copy: { account: id(me), ...(typeof me.username === "string" && me.username && { name: `@${me.username}` }) } };
+  } catch (e) {
+    return e instanceof Refusal && e.cause === "auth" ? { success: true, copy: { signed_out: true } } : refusal(e);
+  }
 }
 
-const ThreadsPlugin = { publish_copy, find_copy, delete_copy, copy_account };
+const ThreadsPlugin = { publish_copy, find_copy, delete_copy, copy_account, login, logout };
 (globalThis as unknown as { ThreadsPlugin: typeof ThreadsPlugin }).ThreadsPlugin = ThreadsPlugin;
 export default ThreadsPlugin;

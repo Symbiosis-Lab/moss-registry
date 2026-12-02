@@ -19,6 +19,7 @@ function element(Element, page, handlers = {}) {
     addEventListener() {},
     querySelector: (selector) => ({ addEventListener: (_type, fn) => (handlers[selector] = fn), focus() {}, setAttribute() {}, removeAttribute() {} }),
     querySelectorAll: () => [],
+    contains: () => false,
     getBoundingClientRect: () => ({ top: 0 }),
   });
   return view;
@@ -34,6 +35,7 @@ function load(fetch, extra = {}) {
     URLSearchParams,
     document: { documentElement: {} },
     getComputedStyle: () => ({ scrollPaddingTop: "0px" }),
+    scrollX: 0, scrollY: 0, scrollTo() {},
     fetch,
     ...extra,
   });
@@ -100,11 +102,12 @@ function projected(table, keys = MANIFEST.contributes.public_data.keys) {
   return out;
 }
 
-test("the hour stepper stops at the longest booking the published offer allows", async () => {
+/** The booking page for one published service: its Choose screen, then its Book screen after Continue. */
+async function bookScreens(service, extra = { services: { only: service } }) {
   const offer = {
     endpoint: "https://booking.example", timezone: "America/Los_Angeles", currency: "usd",
     cancel: { full_before_hours: 24, late_percent: 50 }, pages: { book: "/book/" },
-    services: { guard: { name: "Guard", per_hour: 10000, hours: { min: 4, max: 4 } } },
+    ...extra,
   };
   const handlers = {};
   const Element = load(async (url) => ({ ok: true, status: 200, json: async () => (String(url).includes("/slots")
@@ -113,9 +116,64 @@ test("the hour stepper stops at the longest booking the published offer allows",
   const view = element(Element, "book", handlers);
   view.connectedCallback();
   for (let i = 0; i < 10 && !handlers["[data-go]"]; i++) await new Promise((r) => setTimeout(r, 0));
+  const choose = view.innerHTML;
   handlers["[data-go]"]();
   for (let i = 0; i < 10 && !view.innerHTML.includes("stepper"); i++) await new Promise((r) => setTimeout(r, 0));
-  assert.match(view.innerHTML, /aria-label="One hour more" disabled/);
+  return { choose, book: view.innerHTML, handlers, view };
+}
+
+test("the Book screen is a form moss checks before Pay: every required field has its line, the time picker its own words, and Pay is never disabled", async () => {
+  const { book } = await bookScreens({ name: "Guard", per_hour: 10000, hours: { min: 4, max: 6 }, fields: { where: "required" } });
+  assert.match(book, /<form class="form" data-moss-check>/);
+  assert.match(book, /data-field="start" data-required="true" data-missing="Choose a time\."/);
+  for (const name of ["start", "name", "email", "mobile", "where"]) assert.match(book, new RegExp(`id="err-${name}" hidden>`), name);
+  assert.match(book, /<button class="btn go wide" type="submit">Pay /);
+  assert.match(book, /<p class="moss-form__status" aria-live="polite"><\/p>/);
+  assert.match(book, /<span data-copy="required">Fill this in\.<\/span>.*<span data-copy="left">Still to fill in:<\/span>/);
+  assert.doesNotMatch(book, /<button class="chip"(?! type="button")/);
+});
+
+test("with a moss that does not check the form, Pay with no time chosen says to choose one and sends nothing", async () => {
+  const { handlers, view } = await bookScreens({ name: "Guard", per_hour: 10000, hours: { min: 4, max: 6 } });
+  handlers.form({ preventDefault() {}, target: { querySelector: () => ({}) } });
+  assert.match(view.innerHTML, /<span class="err moss-form__error" id="err-start">Choose a time\.<\/span>/);
+});
+
+test("the hour stepper stops at the longest booking the published offer allows", async () => {
+  const { book } = await bookScreens({ name: "Guard", per_hour: 10000, hours: { min: 4, max: 4 } });
+  assert.match(book, /aria-label="One hour more" disabled/);
+});
+
+test("a service with a minimum over an hour says it under the hour stepper, which cannot go below it", async () => {
+  const { book } = await bookScreens({ name: "Guard", per_hour: 10000, hours: { min: 4, max: 6 } });
+  assert.match(book, /aria-label="One hour fewer" aria-describedby="hours-min" disabled/);
+  assert.match(book, /<output class="num" aria-live="polite" aria-describedby="hours-min">4<\/output>/);
+  assert.match(book, /id="hours-min">4-hour minimum</);
+});
+
+test("Choose lists services in the offer's order, the unlisted ones after it, hourly first", async () => {
+  const services = {
+    bus: { name: "Bus", price: 5000 },
+    desk: { name: "Desk", minutes: 30 },
+    pickup: { name: "Pickup", price: 9000 },
+    walk: { name: "Walk", per_hour: 10000, hours: { min: 1, max: 4 } },
+  };
+  const { choose } = await bookScreens(null, { services, order: ["pickup", "nobody", "bus"] });
+  const names = [...choose.matchAll(/data-id="(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(names, ["pickup", "bus", "walk", "desk"]);
+  assert.match(choose, /data-id="pickup" aria-pressed="true"/);
+});
+
+test("a one-hour minimum goes unsaid", async () => {
+  const { choose, book } = await bookScreens({ name: "Guard", per_hour: 10000, hours: { min: 1, max: 6 } });
+  assert.doesNotMatch(book, /hours-min|minimum/);
+  assert.doesNotMatch(choose, /minimum/);
+});
+
+test("Choose states the minimum of a service priced by its choice, as of one with its own rate", async () => {
+  const boats = { name: "Boats", hours: { min: 3, max: 4 }, choice: { label: "Boat", options: { row: { name: "Row", per: "hour", price: 11000 } } } };
+  assert.match((await bookScreens(boats)).choose, /From \$110 an hour · 3-hour minimum/);
+  assert.match((await bookScreens({ name: "Guard", per_hour: 12000, hours: { min: 5, max: 6 } })).choose, /\$120 an hour · 5-hour minimum/);
 });
 
 const VECTORS = JSON.parse(readFileSync(new URL("./price-vectors.json", import.meta.url), "utf8"));

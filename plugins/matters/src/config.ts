@@ -22,26 +22,19 @@ import {
 export interface MattersPluginConfig {
   /** Matters username this project is bound to (guards auto-sync) */
   boundUserName?: string;
+  /**
+   * The person signed this folder out: the process hook neither binds it from
+   * its articles nor asks to sign in, until a sign-in from Settings.
+   */
+  signedOut?: boolean;
   /** Matters.town username (allows unauthenticated mode when cookie unavailable) */
   userName?: string;
   /** User's language preference (e.g., "zh_hans", "zh_hant", "en") */
   language?: string;
-  /** ISO timestamp of last successful sync completion (for incremental sync) */
+  /** ISO timestamp of the last comment sync, so the next one fetches only newer comments. */
   lastSyncedAt?: string;
-  /**
-   * Human-readable reason the last sync FAILED, persisted so the settings panel
-   * can surface it even if it was closed when the (often background) sync failed.
-   * Set on the process-hook failure branches; cleared on the next success.
-   */
-  lastSyncError?: string;
-  /** ISO timestamp when `lastSyncError` was recorded. */
-  lastSyncErrorAt?: string;
-  /** Explicit article folder name override (auto-detected if not set) */
-  articleFolder?: string;
   /** Override Matters domain (default: "matters.town", test: "matters.icu") */
   domain?: string;
-  /** Known collection IDs from previous syncs (collections lack createdAt, so we track IDs to detect new ones) */
-  knownCollectionIds?: string[];
 }
 
 // ============================================================================

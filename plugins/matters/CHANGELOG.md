@@ -1,5 +1,39 @@
 # Changelog
 
+## [1.8.2]
+
+### Changed
+
+- The manifest lists the hosts the plugin contacts, `server.matters.town` and `server.matters.icu`. moss refuses a plugin's request to any host it does not list.
+
+### Fixed
+
+- Retrying a Matters post you deleted there now posts it again, and a post Matters will no longer let you revise is left as it is, instead of failing on the edit.
+
+## [1.8.1]
+
+### Fixed
+
+- The Matters row in settings names the signed-in account by its @handle instead of an internal account id.
+
+## [1.8.0]
+
+### Removed
+
+- Import from Matters: the plugin no longer brings articles, drafts, collections or their pictures into the folder, and the Auto-Import Posts setting is gone. Content goes one way, from the site to Matters. Pages imported before stay in the folder as ordinary pages; nothing is deleted.
+
+## [1.7.3]
+
+### Changed
+
+- Comments left on the Matters copies of the site's pages still come back on every build, for each page whose `syndicated:` list holds its Matters article address.
+- Matters no longer declares a teaser form: a page too long for a moment is sent as an article or refused, never as a moment with a link.
+
+### Fixed
+
+- Signing out in moss forgets the folder's Matters token. A sign-out that cannot erase it says so, and the folder stops using it either way.
+- Opening a site with Matters copies no longer rebuilds it several times in a row: the comment file is saved only when a copy has new comments.
+
 ## [1.7.2]
 
 ### Fixed

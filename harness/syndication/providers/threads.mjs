@@ -35,6 +35,7 @@ export async function start() {
         ...(c.reply_to_id ? { replied_to: { id: c.reply_to_id } } : {}), link_attachment: c.link_attachment });
       return send(200, { id });
     }
+    if (req.method === "GET" && url.pathname === "/v1.0/me") return send(200, { id: "17841400000000001" });
     if (req.method === "GET" && url.pathname === "/v1.0/me/threads") {
       return send(200, { data: [...posts.values()].reverse().slice(0, 100) });
     }

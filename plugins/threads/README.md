@@ -1,6 +1,6 @@
 # Threads
 
-Posts short copies, reply threads and article teasers to your own Threads account, preserving moss's shaped text and links back to your site. This is a preview plugin for moss 0.15.19 or newer. It does not publish articles, upload images, or edit copies after publication.
+Posts short copies, reply threads and links to long articles to your own Threads account, preserving moss's shaped text and links back to your site. This is a preview plugin for moss 0.15.29 or newer. A long article is posted as its title, the `description` from its front matter and its link, with a link card; the description is left out when there is none or when it does not fit whole. It does not upload images, or edit copies after publication.
 
 ## Connect your account
 
@@ -21,7 +21,7 @@ Long-lived tokens are documented as lasting 60 days. Renewal is manual: obtain a
 
 ## Text and recovery
 
-The manifest declares a 500-character limit, conservatively measured as UTF-16 units with URLs counted in full. This is a shaping policy, **not a claim about Threads' official counting algorithm**. Exact URL and Unicode counting remain unverified. Every part is posted exactly as moss supplies it; a teaser also supplies `link_attachment` with the original's URL. Titles, descriptions and covers are not sent as separate page-display metadata.
+The manifest declares a 500-character limit, conservatively measured as UTF-16 units with URLs counted in full. This is a shaping policy, **not a claim about Threads' official counting algorithm**. Exact URL and Unicode counting remain unverified. Every part is posted exactly as moss supplies it; a link post also supplies `link_attachment` with the original's URL. Titles, descriptions and covers are not sent as separate page-display metadata.
 
 Each part gets an unpublished TEXT container, then up to five readiness checks one second apart. Only `FINISHED` is published. `IN_PROGRESS` waits; `ERROR` or `EXPIRED` refuses; unknown statuses and timeouts refuse before publication. The status vocabulary, cadence and reply lookup fields are provisional and require a live test. No quota number is assumed.
 

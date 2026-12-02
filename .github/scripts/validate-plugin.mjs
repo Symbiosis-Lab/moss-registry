@@ -27,6 +27,7 @@ import {
   buildScriptFor,
   derivationArtifacts,
   pluginKind,
+  networkProblems,
 } from "./registry-rules.mjs";
 import { ICON_ATTRS, ICON_EXEMPT, ICON_TAGS } from "./icon-allowlist.mjs";
 
@@ -114,6 +115,7 @@ if (manifest) {
   else validateJsPackage();
 
   validateIcon();
+  validateProvider();
 
   // Version must move forward relative to what has already been released.
   let tags = [];
@@ -238,6 +240,94 @@ function validateDeclared() {
   }
 }
 
+/**
+ * The rules moss applies when it reads contributes.account and
+ * contributes.provider, so a manifest moss would refuse is never listed: one
+ * account per plugin, and one provider entry per part it serves.
+ */
+function validateProvider() {
+  const { account, provider, channel } = manifest.contributes ?? {};
+  if (account === undefined && provider === undefined) return;
+  if (account !== undefined) {
+    if (channel !== undefined) fail(`${id}: contributes.account: a channel plugin signs in through its channel's \`login\`, so it declares no account`);
+    validateAccount(account);
+  }
+  if (provider === undefined) return;
+  if (!Array.isArray(provider)) return fail(`${id}: contributes.provider is a list, one entry per part the account serves`);
+  if (account === undefined) fail(`${id}: contributes.provider: a provider declares its \`account\`, or {"kind": "none"} when there is nothing to sign in to`);
+  const parts = ["newsletter", "address", "analytics"];
+  const known = new Set(["part", "addresses", "needs", "costs", ...parts]);
+  const seen = new Set();
+  const at = `${id}: contributes.provider`;
+  for (const entry of provider) {
+    if (!parts.includes(entry?.part)) {
+      fail(`${at}.part is one of ${parts.join(", ")}: a host is \`deploy_target\` and channels are \`channel\``);
+      continue;
+    }
+    if (seen.has(entry.part)) fail(`${at}: the ${entry.part} part is listed twice`);
+    seen.add(entry.part);
+    for (const key of Object.keys(entry)) if (!known.has(key)) fail(`${at}: the ${entry.part} entry has \`${key}\`, which moss does not read`);
+    for (const other of parts) if (other !== entry.part && entry[other] !== undefined) fail(`${at}: the ${entry.part} entry carries the ${other} body`);
+    const addresses = entry.addresses ?? [];
+    if (addresses.length > 16) fail(`${at}.addresses holds at most 16 entries`);
+    for (const address of addresses) https("provider.addresses", address);
+    for (const cost of entry.costs ?? []) {
+      https("provider.costs.price_url", cost.price_url);
+      if (typeof cost.amount !== "string" || !/^\d{1,9}(\.\d{1,6})?$/.test(cost.amount)) fail(`${at}.costs.amount is a decimal number such as "0.20"`);
+      if (cost.unit !== "credits" && !/^[A-Z]{3}$/.test(cost.unit ?? "")) fail(`${at}.costs.unit is a currency code such as USD, or credits`);
+    }
+    if (entry.part === "newsletter") {
+      const body = entry.newsletter;
+      if (account?.kind !== "key" || typeof entry.needs !== "string" || body === undefined) {
+        fail(`${at}: a newsletter provider signs in with a key and has \`needs\` and a \`newsletter\` body`);
+        continue;
+      }
+      for (const field of ["webhooks_url", "senders_url"]) {
+        if (body[field] !== undefined) https(`provider.newsletter.${field}`, body[field]);
+      }
+      const steps = body.steps;
+      if (!Array.isArray(steps) || steps.length < 1 || steps.length > 5 || !steps.every((s) => typeof s === "string")) {
+        fail(`${at}.newsletter.steps holds 1 to 5 steps`);
+      }
+    } else if (manifest.entry === undefined || entry[entry.part] === undefined) {
+      fail(`${at}: an ${entry.part} provider has code (\`entry\`) and an \`${entry.part}\` body`);
+    }
+  }
+}
+
+/** Moss refuses an address that is not https or is over 2048 bytes. */
+function https(field, address) {
+  let ok = false;
+  try {
+    const u = new URL(address);
+    ok = u.protocol === "https:" && u.host !== "" && Buffer.byteLength(address) <= 2048;
+  } catch {}
+  if (!ok) fail(`${id}: contributes.${field} ${JSON.stringify(address)} is not an https address`);
+}
+
+/** `contributes.account`: how the person signs in, once for every part. */
+function validateAccount(account) {
+  const at = `${id}: contributes.account`;
+  if (account?.kind === "none") return;
+  if (account?.kind !== "key") return fail(`${at}.kind is "key" or "none": a session or code sign-in is a channel's \`login\``);
+  for (const key of Object.keys(account)) {
+    if (!["kind", "env", "url", "prefix", "length"].includes(key)) {
+      fail(`${at}.${key} is not read${key === "name" ? ': moss names every key "moss"' : key === "permission" ? ": what a part needs from the key is that entry's `needs`" : ""}`);
+    }
+  }
+  https("account.url", account.url);
+  const prefix = account.prefix ?? "";
+  if (typeof prefix !== "string" || !/^[\x21-\x7e]{0,10}$/.test(prefix)) fail(`${at}.prefix is at most 10 printable ASCII characters`);
+  const [min, max] = Array.isArray(account.length) ? account.length : [account.length, account.length];
+  const sized = [min, max].every(Number.isInteger) && (!Array.isArray(account.length) || account.length.length === 2);
+  if (!sized || min > max || min <= String(prefix).length || max > 512) {
+    fail(`${at}.length is longer than the prefix and at most 512, and a range runs from the fewest to the most`);
+  }
+  if (account.env !== undefined && !/^[A-Z][A-Z0-9_]{0,63}$/.test(account.env)) {
+    fail(`${at}.env is an environment variable name such as SERVICE_API_KEY`);
+  }
+}
+
 /** The text of `version = "x"` in Cargo.toml's [package] table, or null. */
 function cargoPackageVersion(text) {
   const table = text.split(/^\[/m).find((t) => t.startsWith("package]"));
@@ -339,8 +429,11 @@ if (!existsSync(readmePath)) {
   fail(`${id}: missing README.md`);
 } else {
   const readme = readFileSync(readmePath, "utf8");
-  if (!/^##\s+Network access\s*$/im.test(readme)) {
+  const section = readme.match(/^##\s+Network access\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/im);
+  if (!section) {
     fail(`${id}: README.md needs a "## Network access" section listing every domain the plugin contacts (write "None" if it makes no requests)`);
+  } else if (manifest?.entry) {
+    for (const problem of networkProblems(manifest, section[1])) fail(`${id}: ${problem}`);
   }
 }
 

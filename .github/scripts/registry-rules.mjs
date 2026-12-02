@@ -226,3 +226,88 @@ export function classifyRequirement(entry) {
 
 /** The grammar, for an error message that tells a contributor what to write. */
 export const REQUIRES_GRAMMAR = 'execute_binary:<binary> (e.g. "execute_binary:git"), or the deprecated blanket execute_binary';
+
+const HOST_RE = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
+const NETWORK_KEYS = new Set(["hosts", "setting_hosts", "site"]);
+
+/**
+ * A `network.hosts` entry as moss reads it: a host name with an optional
+ * `:<port>`, or a bracketed IPv6 literal with one. Null when it is neither.
+ */
+function hostEntry(entry) {
+  if (typeof entry !== "string") return null;
+  const v6 = /^\[([0-9a-f:.]+)\]:(\d+)$/.exec(entry);
+  const [, host, port] = v6 ?? /^([^:]*)(?::(\d+))?$/.exec(entry) ?? [];
+  if (host === undefined || (v6 ? !URL.canParse(`http://[${host}]/`) : !HOST_RE.test(host))) return null;
+  if (port !== undefined && !(/^[1-9]\d*$/.test(port) && Number(port) <= 65535)) return null;
+  return { host, port };
+}
+
+/**
+ * Whether a host pattern names only loopback addresses, as moss decides it:
+ * localhost and names under it, 127.0.0.0/8 and 0.0.0.0, in any spelling the
+ * URL parser accepts. IPv6 needs no case: it is only written with a port.
+ */
+function isLoopback(host) {
+  const name = host.replace(/^\*\./, "");
+  if (!URL.canParse(`http://${name}/`)) return false;
+  const h = new URL(`http://${name}/`).hostname;
+  return h === "localhost" || h.endsWith(".localhost") || /^127\.\d+\.\d+\.\d+$/.test(h) || h === "0.0.0.0";
+}
+
+/** Every setting a manifest declares, by key: its type and whether it is hidden. */
+function declaredSettings(manifest) {
+  const settings = new Map();
+  for (const [key, type] of Object.entries(manifest.config_schema ?? {})) settings.set(key, { type, hidden: false });
+  const visit = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node.setup?.settings)) {
+      for (const s of node.setup.settings) if (s?.key) settings.set(s.key, { type: s.type, hidden: s.hidden === true });
+    }
+    for (const child of Object.values(node)) if (child && typeof child === "object" && !Array.isArray(child)) visit(child);
+  };
+  visit(manifest.contributes);
+  return settings;
+}
+
+/**
+ * What is wrong with a code plugin's `network` declaration, read against its
+ * README's "Network access" section. moss reaches only the hosts declared
+ * here, so a missing field means the plugin reaches nothing.
+ */
+export function networkProblems(manifest, readmeSection) {
+  const net = manifest.network;
+  if (net === undefined) {
+    return ['manifest needs a "network" field listing the hosts the plugin contacts, e.g. "network": { "hosts": ["api.example.com"] } (or { "hosts": [] } if it makes no requests); moss refuses every request to a host not listed']; 
+  }
+  if (!net || typeof net !== "object" || Array.isArray(net)) return ['manifest "network" must be an object: { "hosts": [...], "setting_hosts": [...], "site": true }'];
+  const problems = [];
+  for (const key of Object.keys(net)) if (!NETWORK_KEYS.has(key)) problems.push(`unknown key in "network": "${key}" (known: hosts, setting_hosts, site)`);
+  const hosts = net.hosts ?? [];
+  const settingHosts = net.setting_hosts ?? [];
+  if (!Array.isArray(hosts)) problems.push('"network.hosts" must be a list of host names');
+  if (!Array.isArray(settingHosts)) problems.push('"network.setting_hosts" must be a list of setting keys');
+  if (net.site !== undefined && typeof net.site !== "boolean") problems.push('"network.site" must be true or false');
+  const text = readmeSection.toLowerCase();
+  const entries = (Array.isArray(hosts) ? hosts : []).map((raw) => ({ raw, entry: hostEntry(raw) }));
+  for (const { raw, entry } of entries) {
+    if (!entry) {
+      problems.push(`"network.hosts" entry ${JSON.stringify(raw)} is not a host name: write "api.example.com", "*.example.com" or "127.0.0.1:5001", with no scheme or path`);
+      continue;
+    }
+    if (!entry.port && isLoopback(entry.host)) {
+      problems.push(`"network.hosts" entry "${raw}" is a loopback address with no port, which would reach every service on the person's computer: list it with the port the plugin uses, e.g. "${raw}:5001"`);
+    }
+    if (!text.includes(entry.host.replace(/^\*\./, ""))) {
+      problems.push(`README's "Network access" section does not mention ${entry.host}, which the manifest declares; say what the plugin does there`);
+    }
+  }
+  const settings = declaredSettings(manifest);
+  for (const key of Array.isArray(settingHosts) ? settingHosts : []) {
+    const setting = settings.get(key);
+    if (!setting) problems.push(`"network.setting_hosts" names "${key}", which is not a setting the manifest declares`);
+    else if (setting.type !== "string" || setting.hidden) problems.push(`"network.setting_hosts" names "${key}", but only a declared string setting that is neither hidden nor secret, one the person types (in settings or at sign-in), may name a host (it is ${setting.hidden ? "hidden" : setting.type})`);
+    else if (!text.includes(key.toLowerCase())) problems.push(`README's "Network access" section does not mention the "${key}" setting, whose host the plugin contacts`);
+  }
+  return problems;
+}

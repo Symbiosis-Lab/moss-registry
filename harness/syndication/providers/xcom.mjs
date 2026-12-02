@@ -1,98 +1,149 @@
-// X: a local stand-in for the v2 posting API, written from X's API reference
-// (X has no test environment, and every real post is billed). It checks each
-// request's OAuth 1.0a signature with Node's own HMAC, refuses a post over
-// 280 weighted characters or a reply to a post it does not hold, and answers
-// with the documented bodies, links shortened as X shortens them.
+// X: a local stand-in for the calls x.com's own article editor makes with the
+// signed-in session: picture upload (upload.x.com) and the article draft
+// mutations (api.x.com/graphql, Relay persisted ids). The answers are written
+// from X's web client code; replace them with live ones where they differ.
+// WEB_BEARER and TAKES are copied from web-draft.ts on purpose: the stand-in
+// is an independent oracle.
+//
+// X's article route runs only in the app's panel (it needs the panel's cookie
+// jar), so run.mjs skips this file; plugins/xcom's own tests start it. Every
+// request goes to http://127.0.0.1:<port>/<host><path>, as `local(url)` rewrites.
 
-import crypto from "node:crypto";
 import http from "node:http";
 
-const creds = { api_key: "harness-consumer", api_key_secret: "harness consumer secret", access_token: "1-harness-token", access_token_secret: "harness token secret" };
-const percent = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+export const SESSION = { auth_token: "harness-auth-token", ct0: "harness-ct0", twid: "u%3D1500000000000000001" };
+export const WEB_BEARER = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
 
-function signed(req, url) {
-  const header = req.headers.authorization ?? "";
-  if (!header.startsWith("OAuth ")) return false;
-  const oauth = Object.fromEntries([...header.slice(6).matchAll(/(\w+)="([^"]*)"/g)].map(([, k, v]) => [k, decodeURIComponent(v)]));
-  if (oauth.oauth_consumer_key !== creds.api_key || oauth.oauth_token !== creds.access_token) return false;
-  const params = [...url.searchParams, ...Object.entries(oauth).filter(([k]) => k !== "oauth_signature")]
-    .map(([k, v]) => [percent(k), percent(v)])
-    .sort((a, b) => (a[0] + "\0" + a[1] < b[0] + "\0" + b[1] ? -1 : 1))
-    .map(([k, v]) => `${k}=${v}`);
-  const base = `${req.method}&${percent(`http://${req.headers.host}${url.pathname}`)}&${percent(params.join("&"))}`;
-  const want = crypto.createHmac("sha1", `${percent(creds.api_key_secret)}&${percent(creds.access_token_secret)}`).update(base).digest("base64");
-  return oauth.oauth_signature === want;
-}
+/** The ids web-draft.ts ships. */
+export const IDS = {
+  articleComposerCreateDraftMutation: "8iSjPnFfMhHi9sz7g6SbYQ",
+  articleComposerUpdateTitleMutation: "KlPEixJDuJj8JAFJD15Mcw",
+  articleComposerUpdateContentMutation: "KLHFs_8K7jv6SlDGb3R6Aw",
+  articleComposerDeleteMutation: "L42P7cWvBM2zkmN8GHKaDg",
+};
 
-/** X's weighting: links 23, Latin and its punctuation 1 (the ranges moss's weighted counting names), everything else 2. */
-const light = /[\u0000-\u10ff\u2000-\u200d\u2010-\u201f\u2032-\u2037]/u;
-const weighted = (text) => text.split(/(\s+)/).reduce((n, w) => n + (/^https?:\/\//.test(w) ? 23 : [...w].reduce((m, c) => m + (light.test(c) ? 1 : 2), 0)), 0);
-/** A post as X shows it: `& < >` escaped and every link replaced with its own short one. */
-const shown = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/https?:\/\/\S+/g, () => `https://t.co/${crypto.randomBytes(5).toString("hex")}`);
+/** The article editor's picker: `.jpg,.jpeg,.png,.webp`. */
+const TAKES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", avif: "image/avif", svg: "image/svg+xml" };
 
-export async function start() {
-  const posts = new Map();
-  let next = 1850000000000000000n;
+/**
+ * Starts the stand-in. `ids`: the operation ids X answers to (a changed id is
+ * one the plugin did not ship, as after X edits a query). `answers`: a field's answer replaced, as X
+ * changing its shape. `hold`: INITs held until this many are open at once, so
+ * a test sees whether uploads run in parallel (released after `holdMs`).
+ */
+export async function start({ ids = IDS, answers = {}, hold = 0, holdMs = 1500, pictures = {} } = {}) {
+  const media = new Map();
+  const state = { inits: [], appends: [], finalizes: [], graphql: [], drafts: new Map(), media, open: 0, mostOpen: 0, refused: [] };
+  let nextMedia = 1900000000000000000n;
+  let nextDraft = 1990000000000000000n;
+  let held = [];
+  const release = () => { held.forEach((r) => r()); held = []; };
+
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url, `http://${req.headers.host}`);
-    let body = "";
-    for await (const chunk of req) body += chunk;
-    const send = (status, data) => {
-      res.writeHead(status, { "content-type": "application/json" });
-      res.end(data === undefined ? "" : JSON.stringify(data));
+    const [, host, ...rest] = req.url.split("/");
+    const url = new URL(`https://${host}/${rest.join("/")}`);
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = Buffer.concat(chunks);
+    const send = (status, data, type = "application/json") => {
+      res.writeHead(status, { "content-type": type });
+      res.end(typeof data === "string" || Buffer.isBuffer(data) ? data : JSON.stringify(data));
     };
-    const problem = (status, title, detail, type = "about:blank") => send(status, { title, detail, type, status });
-    if (!signed(req, url)) return problem(401, "Unauthorized", "Unauthorized");
-    if (req.method === "POST" && url.pathname === "/2/tweets") {
-      const { text, reply } = JSON.parse(body || "{}");
-      if (typeof text !== "string" || weighted(text) > 280) return problem(400, "Invalid Request", "Post text is too long.", "https://api.x.com/2/problems/invalid-request");
-      if ([...posts.values()].some((p) => p.text === text)) return problem(403, "Forbidden", "You are not allowed to create a Tweet with duplicate content.");
-      if (reply && !posts.has(reply.in_reply_to_tweet_id)) return problem(400, "Invalid Request", "The post being replied to does not exist.", "https://api.x.com/2/problems/invalid-request");
-      const id = String(next++);
-      posts.set(id, { id, text, shown: shown(text), reply: reply?.in_reply_to_tweet_id });
-      return send(201, { data: { id, text: posts.get(id).shown, edit_history_tweet_ids: [id] } });
-    }
-    const del = url.pathname.match(/^\/2\/tweets\/(\d+)$/);
-    if (req.method === "DELETE" && del) {
-      if (!posts.delete(del[1])) return problem(404, "Not Found Error", "Could not find post.", "https://api.x.com/2/problems/resource-not-found");
-      return send(200, { data: { deleted: true } });
-    }
-    if (url.pathname === "/2/users/me") return send(200, { data: { id: "42", name: "Alex", username: "alex" } });
-    if (url.pathname === "/2/users/42/tweets") {
-      const refs = (url.searchParams.get("tweet.fields") ?? "").includes("referenced_tweets");
-      const own = [...posts.values()].reverse();
-      return send(200, { data: own.map((p) => ({ id: p.id, text: p.shown, ...(refs && p.reply ? { referenced_tweets: [{ type: "replied_to", id: p.reply }] } : {}) })), meta: { result_count: own.length } });
-    }
-    problem(404, "Not Found Error", `${req.method} ${url.pathname}`);
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const base = `http://127.0.0.1:${server.address().port}`;
+    const refuse = (status, data) => (state.refused.push({ host, path: url.pathname, status }), send(status, data));
 
-  return {
-    config: { api: base },
-    secrets: creds,
-    // After a lost answer: its copy kept the words the edit step changed, so the lookup cannot match it.
-    recovers: "ask",
-    edits: false,
-    owns: (page) => /syndicated:[\s\S]*https:\/\/x\.com\/i\/status\/\d+/.test(page),
-    count: async () => posts.size,
-    async verify(copies, check) {
-      const all = [...posts.values()];
-      for (const copy of copies) {
-        const texts = copy.parts.map((p) => p.text);
-        const first = all.find((p) => p.text === texts[0] && !p.reply);
-        check(Boolean(first), `${copy.source_path}: a ${copy.form} post with the planned text is on the account`);
-        if (!first) continue;
-        let parent = first;
-        for (const text of texts.slice(1)) {
-          const next = all.find((p) => p.text === text && p.reply === parent.id);
-          check(Boolean(next), `${copy.source_path}: "${text}" replies to the part before it`);
-          if (next) parent = next;
+    if (host === "site.example") {
+      const bytes = pictures[url.pathname];
+      if (!bytes) return send(404, "not found", "text/plain");
+      return send(200, bytes, TYPES[url.pathname.split(".").pop()] ?? "application/octet-stream");
+    }
+    // Everything below is the signed-in session's.
+    const h = req.headers;
+    const cookie = h.cookie ?? "";
+    if (!cookie.includes(`auth_token=${SESSION.auth_token}`) || h.authorization !== `Bearer ${WEB_BEARER}`) return refuse(401, { errors: [{ code: 32, message: "Could not authenticate you." }] });
+    // X refuses a stale or missing ct0 on a live session with 403, not 401.
+    if (!cookie.includes(`ct0=${SESSION.ct0}`) || h["x-csrf-token"] !== SESSION.ct0) return refuse(403, { errors: [{ code: 353, message: "This request requires a matching csrf cookie and header." }] });
+
+    if (host === "upload.x.com" && url.pathname === "/i/media/upload.json") {
+      const q = Object.fromEntries(url.searchParams);
+      if (q.command === "INIT") {
+        state.inits.push(q);
+        if (q.media_category !== "tweet_image" || !TAKES.has(q.media_type)) return refuse(400, { errors: [{ code: 324, message: "Invalid media type." }] });
+        state.open++;
+        state.mostOpen = Math.max(state.mostOpen, state.open);
+        if (hold) {
+          if (state.open >= hold) release();
+          else await new Promise((r) => { held.push(r); setTimeout(r, holdMs); });
         }
-        // X makes the card from a link in the text.
-        if (copy.form === "teaser") check(Boolean(copy.link_card) && first.text.includes(copy.link_card.url), `${copy.source_path}: the teaser carries the original's address, for X's card`);
+        state.open--;
+        const id = String(nextMedia++);
+        media.set(id, { type: q.media_type, total: Number(q.total_bytes), got: 0, done: false });
+        return send(202, { media_id: Number(id), media_id_string: id, media_key: `3_${id}`, expires_after_secs: 86399 });
       }
-    },
-    stop: () => new Promise((resolve) => server.close(resolve)),
+      const m = media.get(q.media_id);
+      if (!m) return refuse(400, { errors: [{ code: 324, message: "Invalid media_id." }] });
+      if (q.command === "APPEND") {
+        const type = h["content-type"] ?? "";
+        if (req.method !== "POST" || !type.startsWith("multipart/form-data") || !/name="media"/.test(body.toString("latin1"))) return refuse(400, { errors: [{ code: 38, message: "media parameter is missing." }] });
+        const boundary = /boundary=(.+)$/.exec(type)[1];
+        const part = body.toString("latin1").split(`--${boundary}`).find((p) => /name="media"/.test(p));
+        m.got += Buffer.byteLength(part.slice(part.indexOf("\r\n\r\n") + 4).replace(/\r\n$/, ""), "latin1");
+        state.appends.push({ media_id: q.media_id, segment_index: q.segment_index });
+        return send(204, "");
+      }
+      if (q.command === "FINALIZE") {
+        state.finalizes.push(q.media_id);
+        if (m.got !== m.total) return refuse(400, { errors: [{ code: 324, message: "Segments do not add up to provided total file size." }] });
+        m.done = true;
+        return send(201, { media_id: Number(q.media_id), media_id_string: q.media_id, size: m.total, expires_after_secs: 86400, image: { image_type: m.type, w: 640, h: 480 } });
+      }
+      return refuse(400, { errors: [{ code: 214, message: "Bad request." }] });
+    }
+
+    const op = /^\/graphql\/([A-Za-z0-9_-]+)\/(\w+)$/.exec(url.pathname);
+    if (host === "api.x.com" && op && req.method === "POST") {
+      const [, id, name] = op;
+      const { queryId, variables } = JSON.parse(body.toString("utf8") || "{}");
+      state.graphql.push({ id, name, variables, transaction: h["x-client-transaction-id"] ?? null });
+      // Modelled: how X answers an id it no longer holds is unrecorded.
+      if (ids[name] !== id || queryId !== id) return refuse(404, { errors: [{ message: "PersistedQueryNotFound" }] });
+      const article = (rest_id) => ({ article_entity_results: { result: { rest_id, id: Buffer.from(`ArticleEntity:${rest_id}`).toString("base64") } } });
+      const answer = (field, value) => send(200, { data: { [field]: field in answers ? answers[field] : value } });
+      if (name === "articleComposerCreateDraftMutation") {
+        const rest_id = String(nextDraft++);
+        state.drafts.set(rest_id, { title: variables.title, content_state: variables.content_state });
+        return answer("articleentity_create_draft", article(rest_id));
+      }
+      const draft = state.drafts.get(variables.articleEntityId ?? variables.article_entity);
+      if (!draft) return refuse(200, { errors: [{ message: "ArticleEntity not found", path: [name] }] });
+      if (name === "articleComposerUpdateTitleMutation") {
+        draft.title = variables.title;
+        return answer("articleentity_update_title", article(variables.articleEntityId));
+      }
+      if (name === "articleComposerUpdateContentMutation") {
+        const { blocks = [], entity_map = [] } = variables.content_state ?? {};
+        const entities = new Map(entity_map.map((e) => [String(e.key), e.value]));
+        for (const b of blocks.filter((b) => b.type === "atomic")) {
+          const e = entities.get(String(b.entity_ranges?.[0]?.key));
+          const ok = e?.type === "MEDIA" && e.data?.media_items?.every((i) => media.get(i.media_id)?.done && i.media_category === "DraftTweetImage");
+          if (!ok) return refuse(200, { errors: [{ message: "Invalid media in content_state", path: [name] }] });
+        }
+        draft.content_state = variables.content_state;
+        return answer("articleentity_update_content_state", article(variables.article_entity));
+      }
+      if (name === "articleComposerDeleteMutation") {
+        state.drafts.delete(variables.articleEntityId);
+        return answer("articleentity_delete", "Done");
+      }
+    }
+    return refuse(404, { errors: [{ code: 34, message: "Sorry, that page does not exist." }] });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  return {
+    state,
+    /** An https address X's client would call, as this stand-in serves it. */
+    local: (address) => { const u = new URL(address); return `${origin}/${u.host}${u.pathname}${u.search}`; },
+    stop: () => new Promise((r) => { release(); server.close(r); }),
   };
 }

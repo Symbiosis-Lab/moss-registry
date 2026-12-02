@@ -1,7 +1,7 @@
 /**
- * Matters.town plugin: imports a Matters account's articles into the folder,
- * and posts copies of the site's posts to Matters through moss's syndication
- * contract (moments for short posts, published articles for long posts).
+ * Matters.town plugin: posts copies of the site's posts to Matters through
+ * moss's syndication contract (moments for short posts, published articles
+ * for long posts), and brings back the comments left on those copies.
  * Requires authentication via webview (domain: matters.town)
  */
 
@@ -9,23 +9,9 @@ import type {
   ProcessContext,
   HookResult,
 } from "./types";
-import {
-  reportError,
-  setCurrentHookName,
-  sleep,
-  formatArticleSyncSummary,
-} from "./utils";
-import { startTask } from "@symbiosis-lab/moss-api";
-import {
-  fetchAllArticlesSince,
-  fetchAllDraftsSince,
-  fetchAllCollections,
-  fetchUserProfile,
-  fetchArticleComments,
-  fetchAllArticleCommentCounts,
-  apiConfig,
-  MattersAuthError,
-} from "./api";
+import { reportError, setCurrentHookName, sleep } from "./utils";
+import { startTask, showToast, getPluginEnvVar } from "@symbiosis-lab/moss-api";
+import { fetchUserProfile, apiConfig, MattersAuthError } from "./api";
 import {
   clearTokenCache,
   getSessionState,
@@ -35,67 +21,14 @@ import {
   bindStoredToken,
 } from "./credential";
 import { resolveAuthRoute, isUserPresent } from "./auth-route";
-import { syncToLocalFiles, scanLocalArticles, detectBoundUser, nextKnownCollectionIds } from "./sync";
-import { downloadMediaAndUpdate, rewriteAllInternalLinks } from "./downloader";
+import { detectBoundUser } from "./pages";
+import { syncComments } from "./comments";
 import { getConfig, saveConfig } from "./config";
-import { overallProgress, type ProgressReporter } from "./progress";
-import { loadSocialData, saveSocialData, mergeSocialData, reconcileLegacySocialData } from "./social";
-import {
-  showToast,
-  getPluginEnvVar,
-} from "@symbiosis-lab/moss-api";
 import {
   initializeDomain,
   getDomain,
   loginUrl,
 } from "./domain";
-
-// ============================================================================
-// Social-fetch predicates (exported for unit tests — used in Phase 8 below)
-// ============================================================================
-
-/**
- * Should the social fetch for this article be SKIPPED?
- *
- * Skip only when:
- * - remoteCounts discovery succeeded (remoteCount defined)
- * - we've synced before with this code path (storedCount defined)
- * - remote count matches what we last recorded
- * - AND we genuinely have data: either zero comments everywhere, or we have
- *   stored comments to prove the count was accurate on last sync.
- *
- * A poisoned entry (storedCount=57, existingComments=[]) must NOT skip —
- * the count was recorded without actually fetching the data.
- */
-export function shouldSkipSocialFetch(
-  remoteCount: number | undefined,
-  storedCount: number | undefined,
-  existingCommentsLength: number,
-): boolean {
-  return (
-    remoteCount !== undefined &&
-    storedCount !== undefined &&
-    remoteCount === storedCount &&
-    (remoteCount === 0 || existingCommentsLength > 0)
-  );
-}
-
-/**
- * What sinceTimestamp should be passed to fetchArticleComments?
- *
- * Pass lastSyncedAt only when we already have local comments AND the stored
- * count is defined. An entry whose count was cleared by reconcile (poisoned
- * entry) but which still has a FEW stored comments must do a FULL refetch —
- * giving it lastSyncedAt would drop all older comments via the since-filter,
- * re-recording a near-empty count and re-locking the skip permanently.
- */
-export function resolveSinceTimestamp(
-  existingCommentsLength: number,
-  storedCount: number | undefined,
-  lastSyncedAt: string | undefined,
-): string | undefined {
-  return existingCommentsLength > 0 && storedCount !== undefined ? lastSyncedAt : undefined;
-}
 
 // ============================================================================
 // Browser Utilities (via SDK)
@@ -247,7 +180,7 @@ async function waitForToken(
 //
 //  2. (UI layer) skips `promptLogin()` outright. The auth webview never
 //     opens — without this, the harness still observes the matters.news/
-//     login page load and can't assert "import starts immediately".
+//     login page load and can't run without a person signing in.
 //
 // Both flips are required for end-to-end harness coverage; an API-only
 // flip leaves the auth webview visible. The env var is read via the
@@ -297,25 +230,6 @@ async function applyTestProfileEscapeHatch(): Promise<string | null> {
 }
 
 /**
- * Persist the reason the last sync FAILED into config.json so the settings panel
- * can surface it even when it was closed at failure time (most syncs are
- * background). Cleared on the next successful sync. Best-effort — a config-write
- * failure must not mask the original sync error.
- */
-async function persistSyncError(reason: string): Promise<void> {
-  try {
-    const cfg = await getConfig();
-    await saveConfig({
-      ...cfg,
-      lastSyncError: reason,
-      lastSyncErrorAt: new Date().toISOString(),
-    });
-  } catch (e) {
-    console.warn(`Failed to persist lastSyncError: ${e}`);
-  }
-}
-
-/**
  * Bind the current folder to the just-authenticated Matters account. Login is
  * the single authoritative binding event (per-folder isolation spec): this runs
  * on EVERY successful login, so all three promptLogin call sites re-bind without
@@ -330,11 +244,12 @@ async function affirmBindingFromProfile(): Promise<void> {
     // app-global store by account, not by folder).
     await bindStoredToken(profile.userName);
     const config = await getConfig();
-    if (config.boundUserName !== profile.userName || config.userName !== profile.userName) {
+    if (config.boundUserName !== profile.userName || config.userName !== profile.userName || config.signedOut) {
       // Persist the profile language too, so the login-success toast localizes
       // correctly on the FIRST login (before the process hook's Phase-5 save).
       await saveConfig({
         ...config,
+        signedOut: undefined,
         boundUserName: profile.userName,
         userName: profile.userName,
         language: profile.language,
@@ -346,6 +261,10 @@ async function affirmBindingFromProfile(): Promise<void> {
   }
 }
 
+/**
+ * A successful sign-in leaves its page open: after the `login` hook moss counts
+ * down and closes it, and a process hook's caller closes it itself.
+ */
 async function promptLogin(): Promise<boolean> {
   // UI-layer escape hatch: when MOSS_MATTERS_TEST_PROFILE is set, skip
   // the login webview entirely and pretend authentication succeeded.
@@ -393,11 +312,6 @@ async function promptLogin(): Promise<boolean> {
         });
       } catch {
         // Toast failure must not fail the login flow
-      }
-      try {
-        await closeBrowser();
-      } catch {
-        // Browser might already be closed
       }
       return true;
     } else {
@@ -494,42 +408,19 @@ export async function login(context: ProcessContext): Promise<HookResult> {
 export async function process(context: ProcessContext): Promise<HookResult> {
   setCurrentHookName("process");
 
-  // Auto-Import Posts off: this build has no reason to touch Matters at
-  // all — no binding check, no auth routing, no task. A setting the user
-  // chose is not an event of this build, so it gets no panel row (not even
-  // a bare "Matters auto-import off" line next to "Publish failed").
-  // Checked before any of clearTokenCache/initializeDomain/startTask so the
-  // deletion is real: no task means no receipt to word carefully. The
-  // standalone `login()` export (Connect to Matters in Settings) and the
-  // copy hooks are unaffected — none reads this setting.
-  const syncOnBuild = context.config?.sync_on_build ?? true;
-  if (!syncOnBuild) {
-    console.log("ℹ️  Sync on build is disabled, skipping...");
-    return { success: true, message: "Matters auto-import off" };
-  }
-
   clearTokenCache();
   await initializeDomain();
 
-  // T8a escape hatch: if MOSS_MATTERS_TEST_PROFILE is set, flip apiConfig
-  // to public-fetch mode BEFORE any auth/binding logic runs. The promptLogin
-  // helper also checks the env var and skips its UI — together these two
-  // flips give the e2e harness a no-auth-webview import path. Idempotent;
-  // no-op in production.
+  // MOSS_MATTERS_TEST_PROFILE flips apiConfig to public-fetch mode before any
+  // auth or binding logic, and promptLogin skips its UI under it, so the e2e
+  // harness runs without a sign-in page. No-op in production.
   const testProfile = await applyTestProfileEscapeHatch();
 
-  // Start a PanelTask so the breadcrumb hairline animates during import.
-  // trigger — moss owns this context (ADR-015): it stamps `context.trigger` when
-  //   it invokes the hook. The onboarding card path → "onboarding_flow". Onboarding
-  //   tasks take the default process hook, which places them on the workspace
-  //   surface, not the ActionPanel. Every build/preview rebuild → "background"
-  //   (quiet). The plugin must NOT guess this from its own
-  //   state (e.g. the test-profile env var) — that conflated "test mode" with
-  //   "user-initiated onboarding" and left the hairline dead in production.
-  //   Absent (older moss) ⇒ "background", the safe quiet default.
-  const task = await startTask("Importing from Matters", {
+  // moss stamps `context.trigger`: "onboarding_flow" after an install or a
+  // sign-in, "background" for every build. Absent (older moss) is background.
+  const task = await startTask("Matters comments", {
     trigger: context.trigger ?? "background",
-    hasProgress: true,
+    hasProgress: false,
     cancellable: false,
   });
 
@@ -539,9 +430,7 @@ export async function process(context: ProcessContext): Promise<HookResult> {
     // Binding guard: only sync if project is bound to a Matters account
     {
       const bindingConfig = await getConfig();
-      // Under the test-profile escape hatch the project is "bound" to the
-      // test user implicitly — skip the binding detection / login prompt
-      // since the harness already picked the profile.
+      // Under the test profile the folder is bound to the test user.
       if (testProfile) {
         if (bindingConfig.boundUserName !== testProfile) {
           await saveConfig({
@@ -552,453 +441,116 @@ export async function process(context: ProcessContext): Promise<HookResult> {
           console.log(`🧪 Matters: auto-bound to @${testProfile} (test profile)`);
         }
       } else if (!bindingConfig.boundUserName) {
-        const detectedUser = await detectBoundUser();
+        // A folder the person signed out is not bound from its pages.
+        const detectedUser = bindingConfig.signedOut ? null : await detectBoundUser();
         if (detectedUser) {
-          // Auto-bind from existing articles
           await saveConfig({ ...bindingConfig, boundUserName: detectedUser, userName: detectedUser });
           await bindStoredToken(detectedUser);
-          console.log(`🔗 Auto-bound to @${detectedUser} from existing articles`);
+          console.log(`🔗 Auto-bound to @${detectedUser} from the folder's Matters copies`);
         } else {
-          // Fresh project — binding requires login, which only a present
-          // user can do. Background rebuilds exit quietly (spec §3.3:
-          // background never opens a login window).
+          // Binding requires a sign-in, which only a present person can do:
+          // a build never opens a sign-in window.
           if (!isUserPresent(context.trigger)) {
-            console.log("🔗 Not bound and no user present; skipping sync quietly");
+            console.log("🔗 Not bound and no user present; skipping quietly");
             await task.succeeded("No Matters account bound");
-            return {
-              success: true,
-              message: "No Matters account bound. Skipping sync.",
-            };
+            return { success: true, message: "No Matters account bound." };
           }
-          // Suspend the Rust 60s inactivity watchdog (task.awaiting sets the
-          // hook as awaiting permanently until hook teardown — the watchdog
-          // skips it while waiting for the user). Immediately follow with a
-          // quiet progress label so the UI shows "Connect to Matters" rather
-          // than the Awaiting amber pulse (spec: in-band login must not use
-          // the Awaiting tone).
+          // task.awaiting suspends the 60 s inactivity watchdog while the
+          // person signs in; the quiet label replaces the Awaiting tone.
           await task.awaiting("Connect to Matters", "", "cancel");
           await task.progress(undefined, "Connect to Matters");
           const loginSuccess = await promptLogin();
+          if (loginSuccess) await closeBrowser().catch(() => { /* already closed */ });
           if (!loginSuccess) {
-            // Terminate the task before returning, or it stays Running in the
-            // registry forever. Not bound ⇒ nothing to import; a clean success.
             await task.succeeded("No Matters account bound");
-            // Return to the editor so the user isn't left with an empty panel.
             void returnToEditor().catch(() => { /* best-effort */ });
-            return {
-              success: true,
-              message: "No Matters account bound. Skipping sync.",
-            };
+            return { success: true, message: "No Matters account bound." };
           }
-          // promptLogin() now affirms the binding (affirmBindingFromProfile) on
-          // success — the folder is bound to the just-authenticated account.
         }
       }
     }
 
-    // Phase 1: Authentication — tri-state session check + trigger routing.
-    // Background must never open a login window (spec §3.3).
-    await task.progress(overallProgress("authentication", 0, 1) / 100, "Checking authentication...");
+    // Authentication: a build never opens a sign-in window.
     const sessionState = await getSessionState();
     const authConfig = await getConfig();
-    // queryMode may be stale from a previous fallback run: public_fallback
-    // flips it to "user" and module state persists across hook invocations
-    // in the webview runtime. Reset to "viewer" here; the test profile owns
-    // the flip when set (applied before this phase).
+    // queryMode persists across hook runs in the webview runtime, and a
+    // public fallback flips it: reset unless the test profile owns it.
     if (!testProfile) {
       apiConfig.queryMode = "viewer";
     }
     const route = testProfile
       ? "proceed"
       : resolveAuthRoute(sessionState, context.trigger, Boolean(authConfig.userName));
-    let isAuthenticated = sessionState === "valid";
-    let usingUnauthenticatedMode = false;
 
     switch (route) {
       case "proceed":
-        await task.progress(overallProgress("authentication", 1, 1) / 100, "Authenticated");
         console.log("✅ Matters: session usable, proceeding");
         break;
 
       case "public_fallback":
-        console.log(`🔓 Session ${sessionState}, importing public articles for @${authConfig.userName}`);
-        console.log("   Note: Drafts will not be available in unauthenticated mode");
+        // Comments on published articles are public.
+        console.log(`🔓 Session ${sessionState}, reading public comments for @${authConfig.userName}`);
         apiConfig.queryMode = "user";
         apiConfig.testUserName = authConfig.userName!;
-        usingUnauthenticatedMode = true;
-        isAuthenticated = false;
         if (sessionState === "expired") await notifySessionExpired(context.trigger);
-        await task.progress(overallProgress("authentication", 1, 1) / 100, `Using saved user: @${authConfig.userName}`);
         break;
 
       case "prompt_login": {
         console.log(`🔐 Session ${sessionState}, prompting login (trigger: ${context.trigger})...`);
-        // Suspend the Rust 60s inactivity watchdog before showing the login
-        // panel (same rationale as the binding path above). Follow immediately
-        // with a quiet progress label (spec: no Awaiting amber pulse for
-        // in-panel login).
         await task.awaiting("Connect to Matters", "", "cancel");
         await task.progress(undefined, "Connect to Matters");
         const loginSuccess = await promptLogin();
+        if (loginSuccess) await closeBrowser().catch(() => { /* already closed */ });
         if (!loginSuccess) {
           await task.failed("Login failed or timeout", true);
           await reportError("Login failed or timeout", "authentication", true);
-          // Return to the editor so the user isn't left with an empty panel.
           void returnToEditor().catch(() => { /* best-effort */ });
-          return {
-            success: false,
-            message: "Login failed or timeout. Please try again.",
-          };
+          return { success: false, message: "Login failed or timeout. Please try again." };
         }
-        isAuthenticated = true;
-        await task.progress(overallProgress("authentication", 1, 1) / 100, "Authenticated");
         console.log("✅ Matters: Authenticated");
         break;
       }
 
       case "soft_fail": {
-        // soft_fail is ONLY reached on background/non-user-present triggers
-        // (resolveAuthRoute returns soft_fail only when !isUserPresent). A
-        // background build showing a persistent error badge on every preview
-        // rebuild would be noise. Report as success (a quiet "not connected"
-        // / "session expired" receipt) so there is no badge. The auto-open
-        // trigger (Phase 4b) and the settings
-        // "Connect to Matters" affordance (Phase 4b) carry the actual prompt.
-        //
-        // 'expired' still logs (notifySessionExpired), but on this
-        // background-only branch isUserPresent(trigger) is always false, so
-        // the toast itself stays quiet too — the overall task is succeeded,
-        // not failed.
-        const message =
-          sessionState === "expired"
-            ? "session expired, log in again to import."
-            : "not connected — log in to import.";
+        // Only reached when no person is present: a quiet success, so a
+        // build shows no error badge. Settings carries the sign-in.
         if (sessionState === "expired") await notifySessionExpired(context.trigger);
-        // Phase 4a B2: background "needs connection" → silent success (no
-        // error badge on every rebuild). NOT task.failed().
-        // The receipt renders bare in the panel — it must name Matters, and
-        // it must reflect the real session state rather than always reading
-        // "not connected": an expired login and a never-connected one are
-        // different facts. This receipt is reachable only when Auto-Import
-        // Posts is on (the setting is checked at the top of the hook,
-        // before this whole auth phase runs) — it fires on every background
-        // rebuild for a bound-but-unauthenticated project until the user
-        // connects.
-        await task.succeeded(sessionState === "expired" ? "Matters session expired" : "Matters not connected");
-        return { success: true, message };
+        const receipt = sessionState === "expired" ? "Matters session expired" : "Matters not connected";
+        await task.succeeded(receipt);
+        return { success: true, message: receipt };
       }
     }
 
-    // Get config for incremental sync
-    const pluginConfig = await getConfig();
-    const lastSyncedAt = pluginConfig.lastSyncedAt;
-    if (lastSyncedAt) {
-      console.log(`📅 Last synced at: ${lastSyncedAt}`);
-    } else {
-      console.log("📅 No previous sync - will fetch all articles");
-    }
-
-    // Phase 2: Fetch articles (with incremental sync)
-    await task.progress(overallProgress("fetching_articles", 0, 1) / 100, "Fetching articles from Matters.town...");
-    const { articles, userName } = await fetchAllArticlesSince(lastSyncedAt);
-    await task.progress(overallProgress("fetching_articles", 1, 1) / 100, `Found ${articles.length} article(s) to sync`);
-    console.log(`   Found ${articles.length} article(s) to sync`);
-
-    // Phase 3: Fetch drafts
-    await task.progress(overallProgress("fetching_drafts", 0, 1) / 100, "Fetching drafts from Matters.town...");
-    const drafts = await fetchAllDraftsSince(lastSyncedAt);
-    await task.progress(overallProgress("fetching_drafts", 1, 1) / 100, `Found ${drafts.length} draft(s)`);
-    console.log(`   Found ${drafts.length} draft(s)`);
-
-    // Phase 4: Fetch collections
-    await task.progress(overallProgress("fetching_collections", 0, 1) / 100, "Fetching collections from Matters.town...");
-    const allCollections = await fetchAllCollections();
-    const knownCollectionIds = new Set(pluginConfig.knownCollectionIds || []);
-    const newCollections = allCollections.filter(c => !knownCollectionIds.has(c.id));
-    await task.progress(overallProgress("fetching_collections", 1, 1) / 100, `Found ${newCollections.length} new collection(s) (${allCollections.length} total)`);
-    console.log(`   Found ${newCollections.length} new collection(s) (${allCollections.length} total)`);
-
-    // Phase 5: Fetch user profile (for homepage and language detection)
-    await task.progress(overallProgress("fetching_profile", 0, 1) / 100, "Fetching user profile...");
-    const profile = await fetchUserProfile();
-    await task.progress(overallProgress("fetching_profile", 1, 1) / 100, `Profile: ${profile.displayName}`);
-    console.log(`   Profile: ${profile.displayName} (language: ${profile.language || "default"})`);
-
-    // Save userName to config for future unauthenticated fallback (only when authenticated)
-    if (isAuthenticated && !usingUnauthenticatedMode) {
-      try {
-        const existingConfig = await getConfig();
-        if (existingConfig.userName !== profile.userName || existingConfig.language !== profile.language) {
-          await saveConfig({
-            ...existingConfig,
-            userName: profile.userName,
-            language: profile.language,
-          });
-          console.log(`   Saved username @${profile.userName} to config for future unauthenticated access`);
-        }
-      } catch (error) {
-        // Non-fatal: just log the error
-        console.warn(`   Failed to save config: ${error}`);
-      }
-    }
-
-    // Phase 6: Sync to local files
-    // Route sub-phase progress (per-item sync, per-image media download) to the
-    // unified import task so the hairline advances THROUGH the long phases
-    // instead of stalling. Takes the (phase, absolute-0-100, total=100) shape
-    // the sub-phases emit and converts to the task's 0-1 fraction; fire-and-
-    // forget so a slow IPC never blocks the import worker. Replaces the legacy
-    // `reportProgress` SDK path, which the progress panel drops for `process`.
-    const reportToTask: ProgressReporter = (_phase, current, total, message) => {
-      void task.progress(total > 0 ? current / total : 0, message).catch(() => {});
-    };
-
-    const syncTotal = articles.length + drafts.length + allCollections.length + 1;
-    await task.progress(overallProgress("syncing", 0, syncTotal) / 100, "Starting sync...");
-    const { result: syncResult, articlePathMap, syncedCollectionIds } = await syncToLocalFiles(
-      articles,
-      drafts,
-      allCollections,
-      userName,
-      context.config || {},
-      profile,
-      context.project_info.homepage_file,
-      context.project_info.folder_name,
-      reportToTask,
-      knownCollectionIds,
-    );
-
-    // Build the NOUN-LED article summary ("12 articles already up to date"),
-    // not a bare "12 unchanged". One headline fact for the progress surface.
-    const summary = formatArticleSyncSummary({
-      created: syncResult.created,
-      updated: syncResult.updated,
-      skipped: syncResult.skipped,
-      failed: syncResult.errors.length,
-    });
-    await task.progress(overallProgress("syncing", syncTotal, syncTotal) / 100, `Sync complete: ${summary}`);
-    console.log(`✅ Sync complete: ${summary}`);
-
-    // Phase 7: Post-sync processing (run SEQUENTIALLY to avoid race conditions)
-    // Both operations read/write the same markdown files, so they must not run in parallel.
-    // Order: Media download first (updates image references), then link rewriting
-    await downloadMediaAndUpdate(reportToTask);
-    await task.progress(overallProgress("rewriting_links", 0, 1) / 100, "Rewriting internal links...");
-    const linkResult = await rewriteAllInternalLinks(articlePathMap, userName);
-    await task.progress(overallProgress("rewriting_links", 1, 1) / 100, `Rewrote ${linkResult.linksRewritten} internal links`);
-
-    // Permanently-failed image downloads are persisted to failed-media.json by
-    // downloadMediaAndUpdate and surfaced in the Matters settings page as an
-    // informational list. No per-URL advisory is filed here: dead CDN URLs are
-    // non-actionable and repetitive; the settings page is the right surface for
-    // an inventory the user can review at leisure.
-
-    const linkSummary =
-      linkResult.linksRewritten > 0
-        ? `, ${linkResult.linksRewritten} internal links rewritten`
-        : "";
-
-    // Phase 8: Fetch social data (comments only)
-    // First, ask Matters once for `commentCount` per article (one paginated
-    // pass). For each local article, skip the per-article comments query
-    // entirely when the remote count matches what we recorded last sync.
-    // Inside the per-article fetch, the existing `knownIds` + `lastSyncedAt`
-    // short-circuits still apply to bound page-level work.
-    let socialSummary = "";
-    const articlesForSocialFetch = await scanLocalArticles();
-    console.log(`📊 Checking social data for ${articlesForSocialFetch.length} local articles`);
-
-    // Build shortHash → uid map for the legacy reconcile (issue #793).
-    // scanLocalArticles() returns both fields; a null uid means the file
-    // hasn't been built yet — those entries stay keyed by shortHash.
-    const shortHashToUid = new Map<string, string>();
-    for (const a of articlesForSocialFetch) {
-      if (a.uid) shortHashToUid.set(a.shortHash, a.uid);
-    }
-
-    // One-time migration: if .moss/social/matters.json (legacy path) still
-    // exists, merge it into .moss/data/social/matters.json and retire it.
-    // loadSocialData() loads from the new canonical path; reconcile is called
-    // on the initial load result so the merge happens before any fetch below.
-    //
-    // We call reconcile here (after scanLocalArticles) because the uid↔shortHash
-    // mapping is needed to remap legacy shortHash-keyed entries to uid keys.
-    {
-      const preReconcile = await loadSocialData();
-      const migrated = await reconcileLegacySocialData(preReconcile, shortHashToUid);
-      if (migrated) {
-        console.log("[matters] Legacy social data reconciled — reloading canonical store");
-      }
-    }
-
-    if (articlesForSocialFetch.length > 0) {
-      await task.progress(overallProgress("fetching_social", 0, articlesForSocialFetch.length) / 100, "Checking for new comments...");
-
-      // One paginated query that returns {shortHash, commentCount} for the
-      // user's whole library. ~4 queries per 200 articles vs. the previous
-      // 200+ per-article queries. If this fails (network, etc.) we fall back
-      // to checking every article so we don't silently drop new comments.
-      let remoteCounts: Map<string, number> | null = null;
-      try {
-        remoteCounts = await fetchAllArticleCommentCounts();
-        console.log(`📊 Got commentCount for ${remoteCounts.size} remote articles`);
-      } catch (error) {
-        console.warn(`   commentCount discovery failed (${error}); falling back to per-article fetch`);
-      }
-
-      const socialData = await loadSocialData();
-      let totalComments = 0;
-      let fetched = 0;
-      let skipped = 0;
-      // saveSocialData runs once per article (see the comment at the call
-      // site below); a single bad run can fail every one of those saves, and
-      // logging each at ERROR floods the build log without adding
-      // information after the first. Count failures here and report once,
-      // after the loop, with the last error as the representative sample.
-      let socialSaveFailures = 0;
-      let lastSocialSaveError: unknown;
-
-      for (let i = 0; i < articlesForSocialFetch.length; i++) {
-        const article = articlesForSocialFetch[i];
-        await task.progress(
-          overallProgress("fetching_social", i + 1, articlesForSocialFetch.length) / 100,
-          `Social data: ${article.title}`
-        );
-
-        try {
-          // Compute social key: uid when available, fall back to path
-          const socialKey = article.uid || article.path;
-          if (!article.uid) {
-            console.warn(`   Article "${article.title}" has no uid, falling back to path as social data key`);
-          }
-
-          // Skip the comments fetch when the remote count exactly matches
-          // what we saw last sync. See shouldSkipSocialFetch (above) for the
-          // full predicate rationale and known soft-correctness gap.
-          const remoteCount = remoteCounts?.get(article.shortHash);
-          const storedCount = socialData.articles[socialKey]?.lastKnownCommentCount;
-
-          // Pass known comment IDs for early-exit pagination optimization
-          const existingComments = socialData.articles[socialKey]?.comments || [];
-          if (shouldSkipSocialFetch(remoteCount, storedCount, existingComments.length)) {
-            skipped++;
-            continue;
-          }
-
-          const knownIds = new Set(existingComments.map(c => c.id));
-          // See resolveSinceTimestamp (above) for the full rationale.
-          const sinceTimestamp = resolveSinceTimestamp(existingComments.length, storedCount, lastSyncedAt);
-          const comments = await fetchArticleComments(article.shortHash, knownIds, sinceTimestamp);
-
-          mergeSocialData(socialData, socialKey, comments, [], [], remoteCount);
-
-          totalComments += comments.length;
-          fetched++;
-
-          // Save after each article to avoid losing data if later fetches hang.
-          // Its own failure is tracked separately from a fetch failure (below)
-          // so it can be reported once, after the loop, instead of per article.
-          try {
-            await saveSocialData(socialData);
-          } catch (saveError) {
-            socialSaveFailures++;
-            lastSocialSaveError = saveError;
-          }
-        } catch (error) {
-          console.warn(`   Failed to fetch social data for ${article.title}: ${error}`);
-        }
-      }
-
-      // Only announce comments when there ARE new ones — "0 new comments" is
-      // noise that bloated the receipt and pushed the real outcome past the
-      // truncation edge.
-      if (totalComments > 0) {
-        socialSummary = `, ${totalComments} new comment${totalComments === 1 ? "" : "s"}`;
-      }
-      console.log(`✅ Social data: ${fetched} fetched, ${skipped} skipped (no change), ${totalComments} new comments`);
-      if (socialSaveFailures > 0) {
-        console.error(
-          `[matters] saveSocialData failed ${socialSaveFailures}/${fetched} time(s) this build — comments were fetched but not persisted. Last error: ${lastSocialSaveError}`
-        );
-      }
-    }
-
-    // Phase 9: Update lastSyncedAt timestamp
-    const syncEndTime = new Date().toISOString();
+    const { lastSyncedAt } = await getConfig();
+    const syncStart = new Date().toISOString();
+    const newComments = await syncComments(lastSyncedAt);
     try {
-      const currentConfig = await getConfig();
-      await saveConfig({
-        ...currentConfig,
-        lastSyncedAt: syncEndTime,
-        // Union, never overwrite: a collection missing from one remote fetch
-        // keeps its identity, and a collection whose creation failed this run
-        // (absent from syncedCollectionIds) is retried next run instead of
-        // being gated forever.
-        knownCollectionIds: nextKnownCollectionIds(
-          currentConfig.knownCollectionIds,
-          syncedCollectionIds,
-        ),
-        // Clear any prior failure now that a sync has succeeded, so the settings
-        // panel stops showing a stale "Last sync failed" once things recover.
-        lastSyncError: undefined,
-        lastSyncErrorAt: undefined,
-      });
-      console.log(`📅 Updated lastSyncedAt to ${syncEndTime}`);
+      await saveConfig({ ...(await getConfig()), lastSyncedAt: syncStart });
     } catch (error) {
       console.warn(`Failed to save lastSyncedAt: ${error}`);
     }
 
-    // Only core sync errors are critical; media/link errors are non-critical (nice-to-have)
-    // This allows partial success (e.g., all articles synced but some images failed to download)
-    const criticalErrors = syncResult.errors;
-    const finalMessage = `Synced from Matters: ${summary}${linkSummary}${socialSummary}`;
-
-    // Honest receipt for EVERY unauthenticated-mode run (spec §3.3),
-    // state-aware: expired session vs never-logged-in route differently.
-    // Leading ". " closes the unpunctuated summary before it (otherwise
-    // the receipt reads "no changes Matters session expired; ...").
-    const unauthNote = usingUnauthenticatedMode
-      ? sessionState === "expired"
-        ? ". Matters session expired; log in to resume drafts and syndication."
-        : ". Not logged in; log in to also import drafts."
-      : "";
-
-    if (criticalErrors.length === 0) {
-      await task.succeeded(`${summary}${linkSummary}${socialSummary}${unauthNote}`);
-    } else {
-      await task.failed(`${criticalErrors.length} sync error(s)`, true);
-      await persistSyncError(`${criticalErrors.length} sync error(s)`);
-    }
-
-    return {
-      success: criticalErrors.length === 0,
-      message: finalMessage,
-    };
+    const receipt = newComments > 0 ? `${newComments} new comment${newComments === 1 ? "" : "s"}` : "No new comments";
+    await task.succeeded(receipt);
+    return { success: true, message: receipt };
   } catch (error) {
     if (error instanceof MattersAuthError) {
-      // Pre-flight passed but the server revoked the token mid-run (rare).
-      // graphqlQuery already stamped invalidatedAt, so the NEXT run routes
-      // through the expired-session table; here we fail with honest copy.
-      const message = "session expired, log in again to import.";
+      // The server revoked the token mid-run; the next run routes through
+      // the expired-session path.
+      const message = "Matters session expired";
       await notifySessionExpired(context.trigger);
       await task.failed(message, true);
-      await persistSyncError(message);
-      console.error("❌ Matters: sync aborted, session rejected by server");
+      console.error("❌ Matters: comment sync stopped, session rejected by server");
       return { success: false, message };
     }
     const cause = error instanceof Error ? error.message : String(error);
-    // recoverable=true → NeedsAction severity → no persistent blocking toast
-    // (the PanelTask badge is the self-reported failure surface for login-capable
-    // plugins; a separate Blocking toast would be a double-signal).
-    await task.failed(`Sync failed: ${cause}`, true);
-    await reportError(`Sync failed: ${cause}`, "process", true);
-    await persistSyncError(`Sync failed: ${cause}`);
-    console.error(`❌ Matters: Sync failed: ${cause}`);
-    return {
-      success: false,
-      message: `Sync failed: ${cause}`,
-    };
+    // Recoverable: the task badge is the failure surface, not a toast.
+    await task.failed(`Comment sync failed: ${cause}`, true);
+    await reportError(`Comment sync failed: ${cause}`, "process", true);
+    console.error(`❌ Matters: comment sync failed: ${cause}`);
+    return { success: false, message: `Comment sync failed: ${cause}` };
   }
 }
 
 export { publish_copy, find_copy, update_copy, copy_account } from "./copies";
+export { logout } from "./credential";
