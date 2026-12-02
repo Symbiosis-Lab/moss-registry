@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0
+
+- Pay pressed with something missing says what: "Choose a time." under the start times, "Fill this in." beside each empty field, and a line under Pay naming each one as a link, read out by screen readers; focus goes to the first. Pay is no longer greyed out before a time is chosen. moss checks the form before it is sent (the block declares `forms`, so the page loads moss's form script); with an older moss the browser checks the fields and a missing time is still said.
+- The word keys `pick_time`, `email_like`, `left` and `sep` are new; `fill_in` and `check_this` are shorter.
+
 ## 0.5.2
 
 - The offer's `order = ["<id>", …]` sets the order of the services on the Choose screen, the first one chosen. Services it leaves out follow, those booked by the hour first, as before.
