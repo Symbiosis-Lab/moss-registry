@@ -268,6 +268,17 @@ describe("delete_copy", () => {
 });
 
 describe("an article", () => {
+  it("published again fills its draft in the editor again, without the API", async () => {
+    const li = fakeLinkedin();
+    secrets.access_token = null;
+    const previous = { id: "75", url: "https://www.linkedin.com/article/edit/75/", parts: [] };
+    const titles: unknown[] = [];
+    site.fill = async (f) => { titles.push((f as { title?: string }).title); return { result: "filled", placed: 1, missing: [], url: previous.url }; };
+    const r = await update_copy(job({ op: "update", form: "long", parts: [], article: { title: "On rivers", html: "<p>New.</p>" }, previous }));
+    expect(r).toEqual({ success: true, copy: { handoff: { text: "", open_url: previous.url, id: "75" } } });
+    expect([panel.opened, titles, li.calls]).toEqual([[previous.url], ["On rivers"], []]);
+  });
+
   it("is shown to copy, then LinkedIn's article editor opens; the API is not called", async () => {
     const li = fakeLinkedin();
     const sent = publish_copy(job({ form: "long", parts: [], article: { title: "On rivers", html: "<p>Long.</p>" } }));

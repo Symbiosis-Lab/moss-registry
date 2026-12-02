@@ -7,7 +7,7 @@
  */
 
 import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, httpPost, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
-import { handoffResult, writeArticle, type Article } from "../../article-handoff";
+import { handoffResult, listedByAddress, updateArticle, writeArticle, type Article } from "../../article-handoff";
 import { panelAccount, panelSignIn, panelSignOut, SessionEnded, SignInRefused, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface CopyJob {
@@ -27,8 +27,8 @@ export interface CopyResult {
   copy?: {
     id?: string;
     url?: string;
-    refused?: { cause: "auth" | "content" | "rate" | "network" | "unknown"; message?: string };
-    handoff?: { text: string; open_url?: string };
+    refused?: { cause: "auth" | "content" | "rate" | "network" | "locked" | "unknown"; message?: string };
+    handoff?: { text: string; open_url?: string; id?: string };
   } | null;
 }
 
@@ -83,6 +83,20 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
   const url = editor(job);
   if (typeof url !== "string") return url;
   return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, { name: "Substack", url, fill: FILL }, { previous: job.previous, draft: () => makeDraft(job, url), signIn });
+}
+
+/**
+ * Fill the draft an earlier send left again. A post known by its address is
+ * published, and moss does not edit it. A draft published long ago, past the
+ * posts find_copy reads, is filled in its editor, where nothing reaches readers
+ * until the author presses Update. No `gone`: Substack's answer for a deleted
+ * draft is not known, so a draft that cannot be filled is a failure.
+ */
+export async function update_copy(job: CopyJob): Promise<CopyResult> {
+  const url = editor(job);
+  if (typeof url !== "string") return url;
+  if (job.previous && listedByAddress(job.previous)) return { success: false, copy: { refused: { cause: "locked" } } };
+  return updateArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, { name: "Substack", url, fill: FILL }, job.previous);
 }
 
 const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&");
@@ -189,6 +203,6 @@ export const copy_account = (query: { channel: string; config: Record<string, un
 /** The publication is the signed-in account's; the next account's sign-in finds its own. */
 export const logout = () => panelSignOut(api, ["publication", "substack_address"]);
 
-const SubstackPlugin = { publish_copy, find_copy, copy_account, login, logout };
+const SubstackPlugin = { publish_copy, update_copy, find_copy, copy_account, login, logout };
 (globalThis as unknown as { SubstackPlugin: typeof SubstackPlugin }).SubstackPlugin = SubstackPlugin;
 export default SubstackPlugin;

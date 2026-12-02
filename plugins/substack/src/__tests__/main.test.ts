@@ -10,11 +10,12 @@ const site = {
   files: {} as Record<string, string>,
   tasks: [] as string[],
   draft: { status: 200, body: { id: 225658577 } as unknown },
+  /** moss's fill; undefined is an app without it: the copy page. */
+  fill: undefined as undefined | ((job: { title?: string }) => Promise<{ result: string; placed: number; missing: string[]; url: string }>),
   posted: [] as { url: string; body: unknown; cookie: string }[],
 };
 vi.mock("@symbiosis-lab/moss-api", () => ({
-  // An app without moss's fill: the copy page.
-  fillEditor: undefined,
+  get fillEditor() { return site.fill; },
   fetchUrl: undefined,
   httpPost: vi.fn(async (url: string, body: unknown, opts: { headers: Record<string, string> }) => {
     site.posted.push({ url, body, cookie: opts.headers.cookie });
@@ -47,7 +48,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   writePluginFile: vi.fn(async (path: string, content: string) => { site.files[path] = content; }),
 }));
 
-import SubstackPlugin, { copy_account, find_copy, login, makeDraft, publish_copy, type CopyJob } from "../main";
+import SubstackPlugin, { copy_account, find_copy, login, makeDraft, publish_copy, update_copy, type CopyJob } from "../main";
 
 const SIGN_IN = "https://substack.com/sign-in";
 const PROFILE = "https://substack.com/api/v1/user/profile/self";
@@ -68,11 +69,27 @@ const serve = (status: number, body = "") => vi.stubGlobal("fetch", vi.fn(async 
 beforeEach(() => {
   vi.unstubAllGlobals();
   Object.assign(panel, { pages: [], on: {}, opened: [], closes: 0, closed: Promise.resolve(), waits: [] });
-  Object.assign(site, { jar: () => [], profile: { status: 200, body: { id: 7, handle: "ada", name: "Ada", primaryPublication: { subdomain: "rivers", custom_domain: null } } }, asked: [], files: {}, tasks: [] });
+  Object.assign(site, { jar: () => [], profile: { status: 200, body: { id: 7, handle: "ada", name: "Ada", primaryPublication: { subdomain: "rivers", custom_domain: null } } }, asked: [], files: {}, tasks: [], fill: undefined });
 });
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("update_copy", () => {
+  it("fills the draft an earlier send left in the editor again, and makes no second draft", async () => {
+    const previous = { id: "225", url: `${HOME}/publish/post/225` };
+    const titles: unknown[] = [];
+    site.fill = async (f) => { titles.push(f.title); return { result: "filled", placed: 1, missing: [], url: previous.url }; };
+    expect(await update_copy(job({ op: "update", previous }))).toEqual({ success: true, copy: { handoff: { text: "", open_url: previous.url, id: "225" } } });
+    expect([panel.opened, titles]).toEqual([[previous.url], ["On rivers"]]);
+  });
+
+  it("leaves a published post as it is", async () => {
+    const r = await update_copy(job({ op: "update", previous: { id: PAGE, url: PAGE } }));
+    expect(r).toMatchObject({ success: false, copy: { refused: { cause: "locked" } } });
+    expect(panel.opened).toEqual([]);
+  });
 });
 
 describe("publish_copy", () => {

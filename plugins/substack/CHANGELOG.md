@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+
+- Publishing an article again opens its Substack draft, filled with the page as it is now.
+
 ## 0.2.2
 
 - When Substack's editor can't open, the send says so and why, instead of "Draft saved in Substack". A draft already on Substack still counts as saved.

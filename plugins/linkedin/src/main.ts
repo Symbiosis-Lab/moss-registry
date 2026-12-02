@@ -7,7 +7,7 @@
  */
 
 import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, getSecret, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, showToast, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
-import { notShown, listedByAddress, openAndWait, refusedContent, writeArticle, type Article } from "../../article-handoff";
+import { notShown, listedByAddress, openAndWait, refusedContent, updateArticle, writeArticle, type Article } from "../../article-handoff";
 import { panelAccount, panelSignIn, panelSignOut, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface Part {
@@ -223,11 +223,17 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
   }
 }
 
-/** Edit the copy's text in place. Its card cannot change, since LinkedIn edits only a post's text. */
+/**
+ * Fill an article's draft again, or edit a post's text in place. A post's card
+ * cannot change, since LinkedIn edits only a post's text. No `gone` for a
+ * draft: the editor does not say one was deleted, so a draft that cannot be
+ * filled is a failure.
+ */
 export async function update_copy(job: CopyJob): Promise<CopyResult> {
   const previous = job.previous;
   if (!previous) return { success: false, message: "no copy to edit", copy: { refused: { cause: "unknown", message: "no copy to edit" } } };
   if (listedByAddress(previous)) return refusedContent(`edit it on LinkedIn: ${previous.url}`);
+  if (job.form === "long") return updateArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, ARTICLES, previous);
   try {
     const a = await account(job);
     await call(a, "POST", postPath(previous.id), { patch: { $set: { commentary: littleText(job.parts?.[0]?.text ?? "") } } }, { "X-RestLi-Method": "PARTIAL_UPDATE" });

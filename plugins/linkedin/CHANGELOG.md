@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+- Publishing an article again fills its LinkedIn draft with the page as it is now. Before, it was refused for want of an access token.
+
 ## 0.4.0
 
 - Pictures arrive in a LinkedIn article. They go in as part of the article, which LinkedIn copies from your site, so there are no more 15-second waits per picture.
