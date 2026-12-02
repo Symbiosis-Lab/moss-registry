@@ -54,16 +54,18 @@ const check = (ok, what) => {
 };
 
 // Async, so the local network in this process can answer while moss-contract runs.
-async function run(id, dist, person, hooks = ["login", "logout"], timeout = 120_000) {
+// `asked` is what the person typed in the sign-in row, kept where moss keeps it.
+async function run(id, dist, person, { asked = {}, timeout = 120_000 } = {}) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), `sign-in-${id}-`));
   const folder = path.join(scratch, "site");
   if (!fs.existsSync(path.join(dist, "manifest.json"))) throw new Error(`${dist} is not built: run npm run build in plugins/${id}`);
   fs.cpSync(dist, path.join(folder, ".moss/plugins", id), { recursive: true });
   fs.writeFileSync(path.join(folder, "index.md"), "# Test\n");
+  fs.writeFileSync(path.join(folder, ".moss/plugins", id, "config.toml"), Object.entries(asked).map(([k, v]) => `${k} = ${JSON.stringify(v)}\n`).join(""));
   const script = path.join(scratch, "person.json");
   fs.writeFileSync(script, JSON.stringify(person));
   try {
-    const { stdout: out } = await promisify(execFile)(contract, [folder, id, ...hooks, "--person", script, "--watchdog-secs", String(WATCHDOG_SECS)], {
+    const { stdout: out } = await promisify(execFile)(contract, [folder, id, "login", "logout", "--person", script, "--watchdog-secs", String(WATCHDOG_SECS)], {
       env: { ...process.env, HOME: path.join(scratch, "home") },
       encoding: "utf8",
       timeout,
@@ -116,18 +118,12 @@ const channels = {
     const net = await (await import("./providers/mastodon.mjs")).start({ scratch });
     const person = await personAt(net.approve);
     try {
-      const script = (after_ms) => ({
-        steps: [
-          // Plain http is a server address only on a loopback IP, not "localhost".
-          { on: "page", matching: "mastodon:server", after_ms, do: "emit", event: "mastodon:server", payload: { typed: net.config.server.replace("localhost", "127.0.0.1") } },
-          // A refused address leaves the picker open; the person gives up.
-          { on: "event", matching: "mastodon:server-refused", do: "emit", event: "browser-closed", payload: { reason: "user" } },
-          { on: "browser", matching: "/oauth/authorize", do: "follow", via: person.via },
-        ],
-      });
-      signsInAndOut("mastodon", await run("mastodon", dist, script(200)), { name: "alex", quick: true });
+      const script = (after_ms) => ({ steps: [{ on: "browser", matching: "/oauth/authorize", after_ms, do: "follow", via: person.via }] });
+      // Plain http is a server address only on a loopback IP, not "localhost".
+      const asked = { server: net.config.server.replace("localhost", "127.0.0.1") };
+      signsInAndOut("mastodon", await run("mastodon", dist, script(200), { asked }), { name: "alex", quick: true });
       const before = (await net.appTokens()).length;
-      signsInAndOut("mastodon", await run("mastodon", dist, script(PERSON_MS)), { name: "alex" });
+      signsInAndOut("mastodon", await run("mastodon", dist, script(PERSON_MS), { asked }), { name: "alex" });
       const after = (await net.appTokens()).length;
       check(after === before, `mastodon: logout revokes the token login got from its server (${before} → ${after} app tokens)`);
     } finally {
@@ -146,7 +142,7 @@ async function sweep(site) {
     const m = JSON.parse(fs.readFileSync(manifest, "utf8"));
     if (!m.contributes?.channel?.login) continue;
     try {
-      const [login, logout] = await run(id, path.join(plugins, id), { steps: [closes("page"), closes("panel")] }, ["login", "logout"], SWEEP_MS);
+      const [login, logout] = await run(id, path.join(plugins, id), { steps: [closes("page"), closes("panel")] }, { timeout: SWEEP_MS });
       const opened = login.seen.filter((s) => /opened|shown|asked/.test(s.what)).map((s) => s.what);
       const timedOut = /timed out - no progress/.test(login.answer.error ?? "");
       const logs = login.seen.concat(logout.seen).filter((s) => s.what === "log").map((s) => `${s.detail.level} ${s.detail.message}`);
