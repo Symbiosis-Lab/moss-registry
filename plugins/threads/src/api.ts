@@ -54,7 +54,7 @@ export async function call(a: Account, method: string, path: string, body?: unkn
 }
 
 export function refusal(e: unknown): CopyResult {
-  const reason = e instanceof Refusal ? e : new Refusal("network", e instanceof Error ? e.message : "Threads could not be reached");
+  const reason = e instanceof Refusal ? e : new Refusal("network", "Threads could not be reached");
   return { success: false, message: reason.message, copy: { refused: { cause: reason.cause, message: reason.message } } };
 }
 

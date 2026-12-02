@@ -209,6 +209,5 @@ it("binds the signed-in account by its user id, shows its @username, and is sign
   vi.mocked(getSecret).mockResolvedValue("token");
   vi.stubGlobal("fetch", async () => { throw new TypeError("Load failed"); });
   const unreached = await copy_account({ channel: "threads", config: job().config });
-  expect(unreached).toMatchObject({ success: false, copy: { refused: { cause: "network" } } });
-  expect(unreached.message).not.toContain("publication");
+  expect(unreached).toMatchObject({ success: false, message: "Threads could not be reached", copy: { refused: { cause: "network" } } });
 });
