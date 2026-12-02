@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- A long page always goes to LinkedIn as an article, in its own editor, filled. The Articles setting is gone.
+
 ## 0.4.1
 
 - Publishing an article again fills its LinkedIn draft with the page as it is now. Before, it was refused for want of an access token.

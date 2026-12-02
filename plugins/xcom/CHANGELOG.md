@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- Names the signed-in account when it is not the one the folder signed in with.
+
 ## 0.5.1
 
 - When X's editor can't open, the send says so and why, instead of "Draft saved in X". A draft already on X still counts as saved.

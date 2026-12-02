@@ -206,4 +206,9 @@ it("binds the signed-in account by its user id, shows its @username, and is sign
   expect(await copy_account({ channel: "threads", config: job().config })).toEqual({ success: true, copy: { signed_out: true } });
   vi.mocked(getSecret).mockRejectedValue(new Error("keychain locked"));
   expect(await copy_account({ channel: "threads", config: job().config })).toMatchObject({ success: false, copy: { refused: { cause: "unknown" } } });
+  vi.mocked(getSecret).mockResolvedValue("token");
+  vi.stubGlobal("fetch", async () => { throw new TypeError("Load failed"); });
+  const unreached = await copy_account({ channel: "threads", config: job().config });
+  expect(unreached).toMatchObject({ success: false, copy: { refused: { cause: "network" } } });
+  expect(unreached.message).not.toContain("publication");
 });

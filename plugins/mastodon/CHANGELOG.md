@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+- Signing in is all it asks: the Account setting is gone, and your profile links come from the signed-in account. One you wrote in `.moss/config.toml` still wins.
+
 ## 0.3.1
 
 - Signing out revokes the token on GoToSocial servers too. If you signed out of one on 0.3.0, remove moss from the authorized apps there.

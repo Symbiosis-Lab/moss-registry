@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+
+- A failed check no longer talks about publication.
+
 ## 0.2.2
 
 - The Threads row in settings names the signed-in account by its @username, and before sign-in shows only the Sign in action, not an error.

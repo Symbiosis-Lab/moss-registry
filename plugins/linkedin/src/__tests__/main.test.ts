@@ -431,7 +431,7 @@ describe("login", () => {
   }
 
   it("opens LinkedIn's own sign-in page in the panel, and shows the member once signed in, with one request", async () => {
-    site.files["config.json"] = JSON.stringify({ articles: true });
+    site.files["config.json"] = JSON.stringify({ kept: 1 });
     const r = await signIn(async (tick) => {
       expect(panel.opened).toEqual([SIGN_IN]);
       expect(panel.waits).toEqual(["Sign in to LinkedIn in "]);
@@ -441,7 +441,7 @@ describe("login", () => {
       await tick();
     });
     expect(r).toEqual({ success: true, message: "Signed in to LinkedIn as @ada-lovelace" });
-    expect(config()).toEqual({ articles: true, boundUserName: "ada-lovelace", boundUserId: "123456", boundUserHandle: "ada-lovelace" });
+    expect(config()).toEqual({ kept: 1, boundUserName: "ada-lovelace", boundUserId: "123456", boundUserHandle: "ada-lovelace" });
     expect(site.asked).toEqual([{ url: ME, headers: expect.objectContaining({ cookie: 'li_at=AQEDAT; JSESSIONID="ajax:42"', "csrf-token": "ajax:42" }) }]);
     expect(panel.closes).toBe(1);
     expect(site.tasks).toEqual(["Sign in to LinkedIn", "succeeded: Signed in to LinkedIn as @ada-lovelace"]);

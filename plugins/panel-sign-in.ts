@@ -113,7 +113,7 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
   await task.awaiting(`Sign in to ${site.name}`, "");
   const done = async (fields: Record<string, string>) => {
     // A new sign-in whose name went unread must not keep the last account's.
-    await bind(api, { boundUserName: undefined, nameTriedAt: undefined, ...fields });
+    await bind(api, { boundUserName: undefined, nameTriedAt: undefined, sessionUserId: undefined, sessionUserName: undefined, ...fields });
     const message = `Signed in to ${site.name} as ${named(fields)}`;
     await task.succeeded(message);
     return { success: true, message };
@@ -210,9 +210,14 @@ export async function panelAccount<S extends { key: string; id?: string }>(
   const recorded = config.boundUserId;
   const id = s.id || (typeof recorded === "string" ? recorded : "");
   if (!id) return { success: true, copy: {} };
+  const later = async (other?: string) => (site.readName ? readLater(api, site.name, () => site.readName!(s), other) : undefined);
   // The recorded name is another account's when the session names one the sign-in did not record.
-  if (id !== recorded) return { success: true, copy: { account: id } };
-  const name = nameIn(config) ?? (site.readName ? await readLater(api, site.name, () => site.readName!(s)) : undefined);
+  if (id !== recorded) {
+    const kept = config.sessionUserId === id && typeof config.sessionUserName === "string" ? config.sessionUserName : undefined;
+    const name = kept ?? (await later(id));
+    return { success: true, copy: { account: id, ...(name && { name: `@${name}` }) } };
+  }
+  const name = nameIn(config) ?? (await later());
   return { success: true, copy: { account: id, name: named({ ...config, boundUserName: name }) } };
 }
 
@@ -223,27 +228,29 @@ const nameReads = new Map<string, Promise<string | undefined>>();
 /**
  * The name a sign-in could not read, asked once more and kept. One read at a
  * time per channel, and none within NAME_RETRY_MS of the last: the stamp is
- * written before the network is asked.
+ * written before the network is asked. The name of an account `other` than the
+ * recorded one is kept apart: the copies stay tied to the recorded one.
  */
-function readLater(api: ConfigFiles, channel: string, read: () => Promise<string | null>): Promise<string | undefined> {
-  const running = nameReads.get(channel);
+function readLater(api: ConfigFiles, channel: string, read: () => Promise<string | null>, other?: string): Promise<string | undefined> {
+  const asking = `${channel} ${other ?? ""}`;
+  const running = nameReads.get(asking);
   if (running) return running;
   const reading = (async () => {
     try {
       const config = await savedConfig(api);
       const tried = typeof config.nameTriedAt === "string" ? Date.parse(config.nameTriedAt) : NaN;
-      if (Date.now() - tried < NAME_RETRY_MS) return undefined;
+      if (Date.now() - tried < NAME_RETRY_MS && config.sessionUserId === other) return undefined;
       // Clears a name equal to the id that an earlier version stored.
-      await bind(api, { nameTriedAt: new Date().toISOString(), ...(nameIn(config) ? {} : { boundUserName: undefined }) });
+      await bind(api, { nameTriedAt: new Date().toISOString(), sessionUserId: other, sessionUserName: undefined, ...(nameIn(config) ? {} : { boundUserName: undefined }) });
       const name = await read().catch(() => null);
-      if (name) await bind(api, { boundUserName: name, nameTriedAt: undefined });
+      if (name) await bind(api, { [other ? "sessionUserName" : "boundUserName"]: name, nameTriedAt: undefined });
       return name ?? undefined;
     } catch {
       return undefined;
     } finally {
-      nameReads.delete(channel);
+      nameReads.delete(asking);
     }
   })();
-  nameReads.set(channel, reading);
+  nameReads.set(asking, reading);
   return reading;
 }

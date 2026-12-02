@@ -507,10 +507,21 @@ describe("copy_account", () => {
     expect(config()).toMatchObject({ boundUserName: "alex", boundUserId: "42" });
   });
 
-  it("answers the account twid names, without the recorded name, once another is signed in in the panel", async () => {
+  it("names the account twid names, never the recorded one, once another is signed in in the panel", async () => {
     x.jar = () => signedIn();
-    expect(await copy_account(query({ boundUserName: "ada", boundUserId: "7" }))).toEqual({ success: true, copy: { account: "42" } });
-    expect(x.asked).toEqual([]);
+    const ada = { boundUserName: "ada", boundUserId: "7" };
+    x.files["config.json"] = JSON.stringify(ada);
+    for (let i = 0; i < 2; i++) expect(await copy_account(query(config()))).toEqual({ success: true, copy: { account: "42", name: "@alex" } });
+    expect(config()).toMatchObject(ada);
+    expect(x.asked).toHaveLength(1);
+  });
+
+  it("asks at most once in ten minutes for another account's name", async () => {
+    x.jar = () => signedIn();
+    x.settings = { status: 500, body: {} };
+    x.files["config.json"] = JSON.stringify({ boundUserName: "ada", boundUserId: "7" });
+    for (let i = 0; i < 2; i++) expect(await copy_account(query(config()))).toEqual({ success: true, copy: { account: "42" } });
+    expect(x.asked).toHaveLength(1);
   });
 });
 

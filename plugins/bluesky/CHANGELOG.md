@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- Signing in is all it asks: the Account ID setting is gone, and your domain handle comes from the signed-in account. One already set still wins.
+
 ## 0.3.0
 
 - A page too long for one post and its thread is refused; moss no longer sends an opening with a link card.

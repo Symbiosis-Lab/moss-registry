@@ -1,10 +1,10 @@
 {
   "name": "bluesky",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "display_name": "Bluesky",
   "description": "Post a copy of each new post to your Bluesky account, linked back to your site",
   "author": "Symbiosis Lab",
-  "min_moss_version": "0.15.29",
+  "min_moss_version": "0.15.40",
   "preview": true,
   "entry": "main.bundle.js",
   "network": {
@@ -35,7 +35,7 @@
     },
     "site_settings": {
       "settings": [
-        { "key": "did", "type": "string", "label": "Account ID", "placeholder": "did:plc:…", "pattern": "^did:(plc|web):\\S+$", "pattern_message": "Starts with did:plc: or did:web:", "description": "Shown in Bluesky under Settings, Account, Handle, I have my own domain." }
+        { "key": "did", "type": "string", "label": "Account ID", "placeholder": "did:plc:…", "pattern": "^did:(plc|web):\\S+$", "pattern_message": "Starts with did:plc: or did:web:", "from": "account" }
       ]
     },
     "identity": [
