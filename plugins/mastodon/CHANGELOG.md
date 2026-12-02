@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- Signing out revokes the token on GoToSocial servers too. If you signed out of one on 0.3.0, remove moss from the authorized apps there.
+
 ## 0.3.0
 
 - A page too long for one post and its thread is posted as its title, its own description and its link; a description that does not fit whole is left out, and moss never quotes the page in its place.

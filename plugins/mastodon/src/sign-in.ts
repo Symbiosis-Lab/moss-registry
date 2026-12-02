@@ -186,6 +186,6 @@ export async function logout(ctx: HookContext = {}): Promise<{ success: boolean;
   const s = await session(ctx.config);
   const app = s?.app;
   if (!s || !app) return { success: true };
-  const r = await fetch(`${s.server}/oauth/revoke`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_id: app.client_id, client_secret: app.client_secret, token: s.token }) });
+  const r = await fetch(`${s.server}/oauth/revoke`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: app.client_id, client_secret: app.client_secret, token: s.token }).toString() });
   return r.ok ? { success: true } : { success: false, message: `${hostOf(s.server)} did not revoke the sign-in (${r.status})` };
 }
