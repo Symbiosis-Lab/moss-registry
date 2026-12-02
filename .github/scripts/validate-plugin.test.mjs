@@ -382,6 +382,26 @@ test("a declared plugin needs at least one contributes key", () => {
   expectDeclaredFail(({ manifest }) => (manifest.contributes = {}), /declares nothing/);
 });
 
+test("a map of named objects says its ids come from the name, at any depth", () => {
+  const rooms = (more = {}) => ({
+    key: "rooms", type: "map", label: "Rooms", ...more,
+    items: { type: "object", fields: [{ key: "name", type: "string", label: "Name" }] },
+  });
+  const settings = (manifest, field) => (manifest.contributes.site_settings.settings = [field]);
+  expectDeclaredFail(({ manifest }) => settings(manifest, rooms()), /"rooms" is a map of named objects with no "key_from"/);
+  expectDeclaredFail(
+    ({ manifest }) => settings(manifest, { key: "house", type: "object", label: "House", fields: [rooms()] }),
+    /"house\.rooms" is a map of named objects/,
+  );
+  const p = declaredPlugin(({ manifest }) => settings(manifest, rooms({ key_from: "name" })));
+  try {
+    const r = validate(p.dir);
+    assert.equal(r.ok, true, r.out);
+  } finally {
+    p.cleanup();
+  }
+});
+
 test("a declared plugin has nothing that builds, and no derivations", () => {
   expectDeclaredFail(({ dir }) => mkdirSync(join(dir, "native")), /native\/ directory/);
   expectDeclaredFail(({ dir }) => writeFileSync(join(dir, "package.json"), "{}"), /package\.json/);

@@ -116,6 +116,7 @@ if (manifest) {
 
   validateIcon();
   validateProvider();
+  validateSiteSettings();
 
   // Version must move forward relative to what has already been released.
   let tags = [];
@@ -303,6 +304,21 @@ function https(field, address) {
     ok = u.protocol === "https:" && u.host !== "" && Buffer.byteLength(address) <= 2048;
   } catch {}
   if (!ok) fail(`${id}: contributes.${field} ${JSON.stringify(address)} is not an https address`);
+}
+
+/** A list of named things asks the person for the name alone; without `key_from` it asks for an id. */
+function validateSiteSettings() {
+  const check = (field, path) => {
+    const at = [...path, field.key ?? "items"];
+    const fields = Array.isArray(field.fields) ? field.fields : [];
+    const members = field.type === "map" && field.items?.type === "object" ? field.items.fields ?? [] : [];
+    if (members.some((member) => member.key === "name") && field.key_from === undefined) {
+      fail(`${id}: contributes.site_settings: "${at.join(".")}" is a map of named objects with no "key_from", so its entries need a typed id; add "key_from": "name"`);
+    }
+    for (const inner of fields) check(inner, at);
+    if (field.items && typeof field.items === "object") check(field.items, at);
+  };
+  for (const field of manifest.contributes?.site_settings?.settings ?? []) check(field, []);
 }
 
 /** `contributes.account`: how the person signs in, once for every part. */

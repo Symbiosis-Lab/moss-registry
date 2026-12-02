@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- Booking's settings in moss are drawn with moss's own controls: the time zone, the currency and the opening hours are chosen, a price is typed in the currency's own decimals, a service's id comes from its name, and a service's questions are one list with their wording.
+- Currency offers the currencies Stripe charges in two decimals or none. A value already in the offer stays as it is.
+- Every word a visitor reads has its field, with the script's own text as the placeholder, in English and Simplified Chinese.
+- A moss before this one opens the same settings, with the older controls, and still divides every price by 100: in yen, won or dong, a price of 4000 reads as 40 there and typing 4000 stores 400000. Enter prices in those currencies with the newer moss. A price typed in an older moss keeps its stored value; check it once.
+
 ## 0.6.0
 
 - Pay pressed with something missing says what: "Choose a time." under the start times, "Fill this in." beside each empty field, and a line under Pay naming each one as a link, read out by screen readers; focus goes to the first. Pay is no longer greyed out before a time is chosen. moss checks the form before it is sent (the block declares `forms`, so the page loads moss's form script); with an older moss the browser checks the fields and a missing time is still said.

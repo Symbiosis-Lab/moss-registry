@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { withWords } from "../words.mjs";
 
 const SOURCE = readFileSync(new URL("../assets/moss-booking.js", import.meta.url), "utf8");
 
@@ -230,4 +231,18 @@ test("the manifest publishes every key the booking service reads from an offer",
 const VECTORS_SHA256 = "ea4e76c04a39b96c24255f7efa7470c3cb2623763a930dee1b5adf1d357a667b";
 test("the vectors are the copy of commerce's file that the checksum names", () => {
   assert.equal(createHash("sha256").update(readFileSync(new URL("./price-vectors.json", import.meta.url))).digest("hex"), VECTORS_SHA256);
+});
+
+test("the manifest holds the words words.mjs writes", () => {
+  const manifest = readFileSync(new URL("../assets/manifest.json", import.meta.url), "utf8");
+  assert.equal(manifest, withWords(manifest), "run node plugins/booking/words.mjs");
+});
+
+test("every offered currency has the decimals Stripe charges in, which the page and moss's form both take from Intl", () => {
+  const noDecimals = new Set(["jpy", "krw", "vnd"]);
+  const { options } = MANIFEST.contributes.site_settings.settings.find((field) => field.key === "currency");
+  for (const { value } of options) {
+    const digits = new Intl.NumberFormat("en", { style: "currency", currency: value }).resolvedOptions().maximumFractionDigits;
+    assert.equal(digits, noDecimals.has(value) ? 0 : 2, value);
+  }
 });
