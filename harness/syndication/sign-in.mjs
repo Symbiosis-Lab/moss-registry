@@ -144,12 +144,14 @@ const channels = {
 };
 
 async function sweep(site) {
+  let ran = 0;
   const plugins = path.join(site, ".moss/plugins");
   for (const id of fs.readdirSync(plugins).sort()) {
     const manifest = path.join(plugins, id, "manifest.json");
     if (!fs.existsSync(manifest)) continue;
     const m = JSON.parse(fs.readFileSync(manifest, "utf8"));
     if (!signsIn(m)) continue;
+    ran++;
     try {
       const [login, logout] = await run(id, path.join(plugins, id), { steps: [closes("page"), closes("panel")] }, { timeout: SWEEP_MS });
       const opened = login.seen.filter((s) => /opened|shown|asked/.test(s.what)).map((s) => s.what);
@@ -165,6 +167,7 @@ async function sweep(site) {
       else check(false, `${id}: ${e.message.slice(0, 400)}`);
     }
   }
+  check(ran > 0, `${site}: has a built plugin that signs in`);
 }
 
 if (args.includes("--networks")) {

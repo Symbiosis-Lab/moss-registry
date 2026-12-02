@@ -40,7 +40,6 @@ skip() {
   if [ -n "${CI:-}" ]; then echo "::error::$dir: contract skipped: $1"; exit 1; fi
 }
 dist=$dir/dist
-[ -f "$dist/manifest.json" ] || dist=$dir
 id=$(basename "$dir")
 if [ -n "$(node "$root/.github/scripts/signs-in.mjs" "$dir")" ]; then
   harness=$root/harness/syndication/sign-in.mjs
