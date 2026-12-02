@@ -177,15 +177,17 @@ describe("writeArticle into the editor", () => {
   });
 
   it("fills the title first where the editor makes its draft from it, then the body at the draft's address", async () => {
-    const p = panel([filled("https://net.example/new"), filled("https://net.example/edit/5")]);
+    const p = panel([filled("https://net.example/new"), filled("https://net.example/new"), filled("https://net.example/edit/5"), filled("https://net.example/edit/5")]);
     const twoStep = { ...editor, fill: { ...shape, draftAddress: /\/edit\/\d+/ } };
     const run = writeArticle(p.api, article, twoStep);
-    await until(() => p.fills.length === 1);
+    await until(() => p.fills.length >= 1);
     expect(p.fills[0]).toMatchObject({ title: "T", parts: [] });
-    p.on["browser-url-changed"]({ url: "https://net.example/edit/5" });
-    await until(() => p.fills.length === 2);
-    expect(p.fills[1].title).toBeUndefined();
-    expect(p.fills[1].parts).toHaveLength(3);
+    // The address is asked for until the editor has moved, with no event from the page.
+    await new Promise((r) => setTimeout(r, 2200));
+    await until(() => p.fills.length === 4);
+    expect(p.fills.slice(1, 3).map((f) => f.parts)).toEqual([[], []]);
+    expect(p.fills[3].title).toBeUndefined();
+    expect(p.fills[3].parts).toHaveLength(3);
     p.closePanel();
     expect((await run).copy.handoff?.open_url).toBe("https://net.example/edit/5");
   }, 10000);

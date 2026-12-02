@@ -15,14 +15,16 @@ const x = {
   fill: undefined as undefined | ((job: { editor: { body: string; ready?: string } }) => Promise<{ result: string; placed: number; missing: string[]; url: string }>),
 };
 vi.mock("@symbiosis-lab/moss-api", () => ({
-  get fillEditor() { return x.fill; },
+  get fillEditor() {
+    const { fill } = x;
+    return fill && (async (f: { editor: { body: string; ready?: string } }) => (f.editor.body === "body" ? { result: "filled", placed: 0, missing: [], url: panel.landed ?? panel.opened.at(-1) ?? "about:blank" } : fill(f)));
+  },
   fetchUrl: undefined,
   showToast: vi.fn(async () => {}),
   httpPostMultipart: vi.fn(async () => { throw new Error("no upload in these tests"); }),
   openBrowser: vi.fn(async (url: string) => {
     if (!panel.app) throw new Error("open_action_panel needs the moss app");
     panel.opened.push(url);
-    if (panel.landed && url.includes("/i/user/")) (panel.on["browser-url-changed"] as unknown as (p: { url: string }) => void)?.({ url: panel.landed });
     return { closed: panel.closed };
   }),
   closeBrowser: vi.fn(async () => { panel.closes++; }),

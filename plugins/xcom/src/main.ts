@@ -5,7 +5,7 @@
  */
 
 import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, showToast, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
-import { handoffResult, notShown, openAndWait, refusedContent, updateArticle, writeArticle, type Article, type HandoffResult } from "../../article-handoff";
+import { handoffResult, look, notShown, openAndWait, refusedContent, updateArticle, writeArticle, type Article, type HandoffResult } from "../../article-handoff";
 import { makeDraft, TAKES, webHeaders } from "./web-draft";
 import { panelAccount, panelSignIn, panelSignOut, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
@@ -184,22 +184,19 @@ const HANDLE_WAIT_MS = 15000;
  */
 async function handleFromPage(id: string): Promise<string | undefined> {
   if (!fillEditor) return undefined;
-  let at = "";
-  const stop = await onEvent<{ url: string }>("browser-url-changed", (p) => (at = p.url));
   try {
     await openBrowser(`https://x.com/i/user/${id}`);
     for (let waited = 0; waited < HANDLE_WAIT_MS; waited += 500) {
       await new Promise((r) => setTimeout(r, 500));
-      const handle = HANDLE_PATH.exec(new URL(at || "about:blank", "https://x.com").pathname)?.[1];
+      const at = (await look({ fillEditor }, "body"))?.url || "about:blank";
+      const handle = HANDLE_PATH.exec(new URL(at, "https://x.com").pathname)?.[1];
       if (!handle) continue;
       const link = `[data-testid="AppTabBar_Profile_Link"][href="/${handle}" i]`;
-      const seen = await fillEditor({ editor: { body: link }, parts: [], timeout_ms: 1 }).catch(() => null);
-      if (seen?.result === "filled") return handle;
+      if ((await look({ fillEditor }, link))?.result === "filled") return handle;
     }
   } catch {
     // No name rather than a wrong one.
   } finally {
-    stop();
     await closeBrowser().catch(() => {});
   }
   return undefined;

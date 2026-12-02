@@ -12,11 +12,16 @@ const site = {
   asked: [] as { url: string; headers: Record<string, string> }[],
   files: {} as Record<string, string>,
   tasks: [] as string[],
+  /** The panel's own address. */
+  at: "https://www.linkedin.com/article/new/",
   /** moss's fill; undefined is an app without it. */
   fill: undefined as undefined | ((job: { editor: { body: string } }) => Promise<{ result: string; placed: number; missing: string[]; url: string }>),
 };
 vi.mock("@symbiosis-lab/moss-api", () => ({
-  get fillEditor() { return site.fill; },
+  get fillEditor() {
+    const { fill } = site;
+    return fill && (async (f: { editor: { body: string } }) => (f.editor.body === "body" ? { result: "filled", placed: 0, missing: [], url: site.at } : fill(f)));
+  },
   fetchUrl: vi.fn(async (url: string) => (url in pictures ? { ok: true, contentType: pictures[url], body: new Uint8Array([1, 2, 3]) } : { ok: false, contentType: null, body: new Uint8Array() })),
   showToast: vi.fn(async () => {}),
   getSecret: vi.fn(async (k: string) => secrets[k] ?? null),
@@ -313,7 +318,7 @@ describe("an article", () => {
     site.fill = async (f) => {
       jobs.push(f as never);
       // The title makes the draft, and the editor moves to its address.
-      if (jobs.length === 1) panel.on["browser-url-changed"]?.({ url: draft } as never);
+      if (jobs.length === 1) site.at = draft;
       return { result: "filled", placed: 0, missing: [], url: draft };
     };
     const article = {
@@ -334,7 +339,7 @@ describe("an article", () => {
     const gif = "https://notes.example.org/loop.gif";
     let fills = 0;
     site.fill = async () => {
-      if (++fills === 1) panel.on["browser-url-changed"]?.({ url: draft } as never);
+      if (++fills === 1) site.at = draft;
       return { result: "filled", placed: 1, missing: fills === 1 ? [] : [gif], url: draft };
     };
     const article = {
@@ -356,7 +361,7 @@ describe("an article", () => {
       const jobs: { title?: string; more?: boolean; cover?: { open: string; field: string; picture: { name: string; base64: string } } }[] = [];
       site.fill = async (f) => {
         jobs.push(f as never);
-        if (jobs.length === 1) panel.on["browser-url-changed"]?.({ url: draft } as never);
+        if (jobs.length === 1) site.at = draft;
         return { result: "filled", placed: 0, missing: [], url: draft, ...answer(f as never) };
       };
       return { jobs, r: await publish_copy(job({ form: "long", parts: [], article })) };

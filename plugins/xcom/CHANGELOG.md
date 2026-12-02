@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4
+
+- Where X's settings call gives no name, the name is read from X's page again.
+
 ## 0.5.3
 
 - An article with italic, bold, code or links is made as X's own draft again, pictures in place. X had refused it.

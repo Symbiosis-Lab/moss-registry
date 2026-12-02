@@ -377,7 +377,7 @@ const READ_WIDTH = 4;
  * Open the editor and fill it. The panel may still be on the page before, so
  * the first fill that cannot reach the editor is tried once more.
  */
-async function fillIn(api: PanelApi, at: string, shape: EditorShape, article: Article, seen: { url: string }): Promise<{ answer: FillAnswer; closed: Promise<unknown> }> {
+async function fillIn(api: PanelApi, at: string, shape: EditorShape, article: Article): Promise<{ answer: FillAnswer; closed: Promise<unknown> }> {
   // Read while the editor loads.
   const reading = Promise.all([fillParts(api, article, shape), coverPicture(api, article, shape)]);
   // Only for an openBrowser that throws first, leaving the reading unawaited.
@@ -403,7 +403,8 @@ async function fillIn(api: PanelApi, at: string, shape: EditorShape, article: Ar
   if (!shape.draftAddress) return { answer: await withCover({ title: article.title, parts }), closed };
   const titled = await fill({ title: article.title, parts: [], more: true });
   if (titled.result !== "filled") return { answer: titled, closed };
-  for (let waited = 0; !shape.draftAddress.test(seen.url) && waited < 15000; waited += 250) await sleep(250);
+  // Asked, not awaited: a network's page cannot send moss an event.
+  for (let waited = 0; !shape.draftAddress.test((await look(api, "body"))?.url ?? "") && waited < 15000; waited += 250) await sleep(250);
   // The editor is built again at the draft's address.
   await sleep(1500);
   const body = await withCover({ parts });
@@ -425,11 +426,13 @@ function coverLeft(article: Article, shape: EditorShape, draft: Draft | null): s
   return cover ? [cover] : [];
 }
 
-/** Whether the panel's page shows `selector` now: a fill of nothing answers "filled" where it is there. */
+/** A fill of nothing: "filled" where the panel's page shows `selector` now, with that page's address. Null while the page cannot answer. */
+export async function look(api: Pick<PanelApi, "fillEditor">, selector: string): Promise<FillAnswer | null> {
+  return api.fillEditor!({ editor: { body: selector }, parts: [], timeout_ms: 1 }).catch(() => null);
+}
+
 async function shows(api: PanelApi, selector: string | undefined): Promise<boolean> {
-  if (!selector) return false;
-  const answer = await api.fillEditor!({ editor: { body: selector }, parts: [], timeout_ms: 1 }).catch(() => null);
-  return answer?.result === "filled";
+  return !!selector && (await look(api, selector))?.result === "filled";
 }
 
 /**
@@ -458,8 +461,8 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
     console.warn(`${editor.name}: no draft made: ${e instanceof Error ? e.message : e}`);
   }
   if (draft?.complete) return reopen(api, editor.name, draft);
-  const seen = { url: draft?.url ?? editor.url };
-  let open = { url: seen.url, id: draft?.id };
+  const start = draft?.url ?? editor.url;
+  let open = { url: start, id: draft?.id };
   let fell = false;
   let instead: HandoffResult | null = null;
   let missing: string[] = [];
@@ -469,17 +472,16 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
     whileAuthor(api, "check and publish the article", editor.name, async () => {
       // The author closing the panel cancels: nothing more is opened.
       let gone = false;
-      stops.push(await api.onEvent<{ url: string }>("browser-url-changed", (p) => (seen.url = p.url)));
       stops.push(await api.onEvent("browser-closed", () => (gone = true)));
       // An app without moss's fill answers with an error: the copy page then.
       const attempt = (at: string) => {
         gone = false;
-        return fillIn(api, at, shape, article, seen).catch((e) => {
+        return fillIn(api, at, shape, article).catch((e) => {
           console.warn(`${editor.name}: not filled: ${e instanceof Error ? e.message : e}`);
           return null;
         });
       };
-      let filled = await attempt(seen.url);
+      let filled = await attempt(start);
       if (filled?.answer.result === "no-editor" && !gone && ways.without && (await shows(api, shape.absent))) {
         instead = await ways.without();
         return true;
@@ -499,7 +501,7 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
       if (shape.probe && ways.missed) {
         const found: string[] = [];
         for (const selector of shape.probe) if (await shows(api, selector)) found.push(selector);
-        await ways.missed(found, seen.url).catch(() => {});
+        await ways.missed(found, start).catch(() => {});
       }
       fell = true;
       const page = await copyPage(api, article, editor);
@@ -600,7 +602,7 @@ export async function updateArticle(
     editor.name,
     whileAuthor(api, "check and publish the article", editor.name, async () => {
       // The draft is already at its own address: no title-first step.
-      const filled = await fillIn(api, previous.url, { ...shape, draftAddress: undefined }, article, { url: previous.url }).catch((e) => {
+      const filled = await fillIn(api, previous.url, { ...shape, draftAddress: undefined }, article).catch((e) => {
         console.warn(`${editor.name}: draft not filled again: ${e instanceof Error ? e.message : e}`);
         return null;
       });
