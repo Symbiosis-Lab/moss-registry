@@ -566,7 +566,11 @@ export async function updateArticle(
   editor: Editor,
   previous: { id: string; url: string } | null | undefined,
   gone?: (previous: { id: string; url: string }) => Promise<boolean>,
-  /** Writes the whole article into the draft again through the network's calls; the editor fill takes over where it cannot. */
+  /**
+   * Writes the whole article into the draft again through the network's calls;
+   * the editor fill finishes a draft answered without `complete`. Null or a throw:
+   * it may be published, so it is opened and nothing is put into it.
+   */
   rewrite?: (previous: { id: string; url: string }) => Promise<Draft | null>,
 ): Promise<HandoffResult> {
   if (!article) return refusedContent("the copy has no article");
@@ -583,10 +587,12 @@ export async function updateArticle(
     return reopen(api, editor.name, previous);
   }
   await nameRefused(api, article, editor);
+  const asItWas: HandoffResult = { success: false, message: `${editor.name}: the draft could not be filled again and is as it was`, copy: {} };
   const draft = (await rewrite?.(previous).catch((e) => {
     console.warn(`${editor.name}: draft not written again: ${e instanceof Error ? e.message : e}`);
     return null;
   })) ?? null;
+  if (rewrite && !draft) return (await notShown(editor.name, openAndWait(api, "check and publish the article", editor.name, previous.url))) ?? asItWas;
   if (draft?.complete) return reopen(api, editor.name, draft);
   let missing: string[] = [];
   let refilled = false;
@@ -606,6 +612,6 @@ export async function updateArticle(
     }),
   );
   if (failed) return failed;
-  if (!refilled) return { success: false, message: `${editor.name}: the draft could not be filled again and is as it was`, copy: {} };
+  if (!refilled) return asItWas;
   return handoffResult(previous.url, previous.id, missing);
 }

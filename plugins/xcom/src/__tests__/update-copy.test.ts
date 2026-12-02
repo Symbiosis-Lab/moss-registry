@@ -17,8 +17,12 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   writePluginFile: vi.fn(),
 }));
 
+// X answers that the draft is unpublished, and takes none of it through its calls.
+vi.mock("../web-draft", async (original) => ({ ...(await original<typeof import("../web-draft")>()), makeDraft: vi.fn(async () => previous) }));
+
 import { startTask } from "@symbiosis-lab/moss-api";
 import { update_copy, type CopyJob } from "../main";
+import { makeDraft } from "../web-draft";
 
 const previous = { id: "55", url: "https://x.com/compose/articles/edit/55" };
 const job = (over: Partial<CopyJob> = {}): CopyJob => ({ op: "update", channel: "x", idempotency_key: "k", post: { url: "https://example.org/p/", source_path: "p.md", title: "On rivers" }, form: "long", article: { title: "On rivers", html: "<p>New.</p>" }, previous, config: {}, ...over });
@@ -43,6 +47,13 @@ describe("X update_copy", () => {
     vi.mocked(startTask).mockRejectedValueOnce(new Error("another task holds the panel"));
     expect(await update_copy(job())).toEqual({ success: false, message: "X's editor did not open: another task holds the panel", copy: {} });
     expect(net.fills).toEqual([]);
+  });
+
+  it("only opens the draft when there is no session to ask X whether it is published", async () => {
+    vi.mocked(makeDraft).mockResolvedValueOnce(null);
+    expect((await update_copy(job())).success).toBe(false);
+    expect(net.fills).toEqual([]);
+    expect(net.opened).toEqual([previous.url]);
   });
 
   it("names the pictures the refilled draft did not take", async () => {

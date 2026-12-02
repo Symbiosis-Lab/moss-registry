@@ -186,9 +186,29 @@ describe("an X article made through X's web calls", () => {
   });
 
   it("writes nothing into an article X already published", async () => {
-    await rewrite(["a.png"], { lifecycle: "Published" });
+    const result = await rewrite(["a.png"], { lifecycle: "Published" });
     expect(x.state.drafts.get(HELD).title).toBe("Old");
     expect(x.state.inits).toEqual([]);
+    expect(seen.fills).toEqual([]);
+    expect(seen.opened).toEqual([draftAddress(HELD)]);
+    expect(result.success).toBe(false);
+  });
+
+  it.each([
+    ["an id X changed", { ids: { ...IDS, articleComposerQuery: "Changed000000000000000" } }],
+    ["a lifecycle moss does not know", { lifecycle: "Scheduled" }],
+  ])("only opens a draft it cannot tell is unpublished: %s", async (_, over) => {
+    const result = await rewrite(["a.png"], over);
+    expect(x.state.drafts.get(HELD).title).toBe("Old");
+    expect(seen.fills).toEqual([]);
+    expect(seen.opened).toEqual([draftAddress(HELD)]);
+    expect(result.success).toBe(false);
+  });
+
+  it("finishes in the editor a draft X says is unpublished but will not take", async () => {
+    await rewrite(["a.png"], { answers: { articleentity_update_content_state: null } });
+    expect(seen.fills.length).toBeGreaterThan(0);
+    expect(seen.opened).toEqual([draftAddress(HELD)]);
   });
 
   it("hands a session whose ct0 X no longer accepts to the editor fill, making no draft", async () => {

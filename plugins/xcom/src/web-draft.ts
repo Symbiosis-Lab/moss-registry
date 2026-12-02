@@ -13,8 +13,10 @@ import { base64, coverTaken, pictures, pool, readPicture, type Article, type Dra
 export const TAKES = ["image/jpeg", "image/png", "image/webp"];
 
 /**
- * Relay persisted ids, as X's bundle carries them. They change when X edits a
- * query: an old one is refused, the fill takes over, and a plugin release
+ * Relay persisted ids, read from X's public bundle of 2026-11-25 (`C9k5HXwl.js`
+ * for `cover` and `read`, `CcdxCDEp.js` for the rest). X has answered `create`,
+ * `title` and `content` (2026-12-02); `cover` and `read` are from the bundle
+ * alone. They change when X edits a query: an old one is refused, the fill takes over, and a plugin release
  * carries the new id.
  */
 export const OPS = {
@@ -232,10 +234,10 @@ async function probe(e: unknown, made?: string): Promise<void> {
   await writePluginFile("web-draft-probe.json", JSON.stringify({ at: new Date().toISOString(), ...answer, draft: made ?? null, ids }, null, 2)).catch(() => {});
 }
 
-/** A draft X no longer holds, or holds published, is not written over. */
-async function unpublished(s: WebSession, id: string): Promise<void> {
+/** Throws unless X answers that it holds this article as a draft, in its bundle's own word (`CcdxCDEp.js`). */
+async function isDraft(s: WebSession, id: string): Promise<void> {
   const { result } = (await mutate(s, OPS.read, { articleEntityId: id, includeReader: false })) as { result?: { rest_id?: unknown; lifecycle_state?: { lifecycle?: unknown } } };
-  if (result?.rest_id !== id || typeof result.lifecycle_state?.lifecycle !== "string" || result.lifecycle_state.lifecycle === "Published") throw new WebDraftRefused(OPS.read.name, 200, JSON.stringify(result ?? null));
+  if (result?.rest_id !== id || result.lifecycle_state?.lifecycle !== "Draft") throw new WebDraftRefused(OPS.read.name, 200, JSON.stringify(result ?? null));
 }
 
 /**
@@ -243,15 +245,18 @@ async function unpublished(s: WebSession, id: string): Promise<void> {
  * article, less the pictures it names `missing`. `existing` is a draft an
  * earlier send made, written again in place. A draft X made but would not fill
  * comes back without `complete`, for the editor fill to finish in place. Null
- * when the session has ended; a refusal before the draft exists throws, and
- * the fill starts afresh.
+ * when the session has ended; a refusal before the draft exists throws, and so
+ * does an `existing` one X does not answer is still a draft.
  */
 export async function makeDraft(s: WebSession | null, article: Article, existing?: string): Promise<Draft | null> {
   if (!s) return null;
   let made: string | undefined;
   let coverPlaced = false;
   try {
-    if (existing) await unpublished(s, existing);
+    if (existing) {
+      await isDraft(s, existing);
+      made = existing;
+    }
     const cover = coverTaken(article, TAKES);
     const read = await pool(pictures(article, TAKES).taken, WIDTH, (url) => readPicture({ fetchUrl }, url));
     const coverRead = cover ? await readPicture({ fetchUrl }, cover) : null;

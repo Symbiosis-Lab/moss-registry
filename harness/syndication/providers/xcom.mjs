@@ -15,7 +15,7 @@ import http from "node:http";
 export const SESSION = { auth_token: "harness-auth-token", ct0: "harness-ct0", twid: "u%3D1500000000000000001" };
 export const WEB_BEARER = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
 
-/** The ids web-draft.ts ships. */
+/** The ids of X's public bundle of 2026-11-25; X has answered the first three (2026-12-02). */
 export const IDS = {
   articleComposerCreateDraftMutation: "8iSjPnFfMhHi9sz7g6SbYQ",
   articleComposerUpdateTitleMutation: "KlPEixJDuJj8JAFJD15Mcw",
@@ -29,7 +29,11 @@ export const IDS = {
 const TAKES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", avif: "image/avif", svg: "image/svg+xml" };
 
-/** What X's editor writes into a content state; null when `content` holds nothing else, or the path of the first value it never writes. */
+/**
+ * What X's editor writes into a content state, read from the serializer in X's
+ * public bundle of 2026-11-25 (`DFBXVttY.js`); the refusal of any other style is
+ * X's recorded answer of 2026-12-02, the rest is not observed live. Null when `content` holds nothing else, or the path of the first value it never writes.
+ */
 const BLOCKS = new Set(["unstyled", "header-one", "header-two", "blockquote", "ordered-list-item", "unordered-list-item", "atomic"]);
 const STYLES = new Set(["Bold", "Italic", "Strikethrough"]);
 const ENTITIES = { LINK: "Mutable", MEDIA: "Immutable", DIVIDER: "Immutable", MARKDOWN: "Immutable", TWEET: "Immutable", LATEX: "Immutable" };
