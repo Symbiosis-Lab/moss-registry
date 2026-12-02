@@ -47,7 +47,8 @@ function fakeServer() {
   const reply = (status: number, body: unknown) => ({ ok: status < 400, status, text: async () => JSON.stringify(body), json: async () => body });
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: any = {}) => {
     const u = new URL(url);
-    const body = init.body ? JSON.parse(init.body) : {};
+    const form = init.headers?.["content-type"] === "application/x-www-form-urlencoded";
+    const body = !init.body ? {} : form ? Object.fromEntries(new URLSearchParams(init.body)) : JSON.parse(init.body);
     calls.push({ path: `${u.host}${u.pathname}`, body });
     if (u.host !== "example.social") return reply(200, { title: "a blog" });
     if (u.pathname === "/api/v1/instance") return reply(200, { version: "4.3.0" });
@@ -64,7 +65,8 @@ function fakeServer() {
       return ok ? reply(200, { access_token: "tok-1" }) : reply(400, { error: "invalid_grant" });
     }
     if (u.pathname === "/api/v1/accounts/verify_credentials") return init.headers?.authorization === "Bearer tok-1" ? reply(200, { id: "7", username: "guo" }) : reply(401, {});
-    if (u.pathname === "/oauth/revoke") return reply(200, {});
+    // RFC 7009: GoToSocial answers a JSON body with 400.
+    if (u.pathname === "/oauth/revoke") return form ? reply(200, {}) : reply(400, { error: "invalid_request" });
     return reply(404, {});
   }));
   moss.answer = (url) => {
