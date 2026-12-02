@@ -63,6 +63,7 @@ const ARTICLES = {
     rules: { headings: "two-levels" as const, tables: "rows" as const, code: "paragraphs" as const },
     pictures: "files" as const,
     takes: TAKES,
+    draftCover: { takes: TAKES },
     // What X shows for the editor's address to an account without Articles.
     absent: '[data-testid="error-detail"]',
   },
@@ -123,7 +124,7 @@ export async function find_copy(job: CopyJob): Promise<CopyResult> {
  */
 export async function update_copy(job: CopyJob): Promise<CopyResult> {
   if (job.form !== "long") return { success: false, message: "X edits only an article's draft" };
-  return updateArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, ARTICLES, job.previous);
+  return updateArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, showToast }, job.article, ARTICLES, job.previous, undefined, async (p) => makeDraft(webSession(await getPluginCookie()), job.article!, p.id));
 }
 
 const LOGIN = "https://x.com/i/flow/login";

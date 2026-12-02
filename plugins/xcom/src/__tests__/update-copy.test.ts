@@ -9,6 +9,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   onEvent: vi.fn(async () => () => {}),
   startTask: vi.fn(async () => ({ awaiting: async () => {}, succeeded: async () => {}, cancelled: async () => {} })),
   closeBrowser: vi.fn(),
+  showToast: vi.fn(async () => {}),
   getPluginCookie: vi.fn(),
   httpGet: vi.fn(),
   pluginFileExists: vi.fn(),

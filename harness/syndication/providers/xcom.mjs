@@ -1,7 +1,8 @@
 // X: a local stand-in for the calls x.com's own article editor makes with the
 // signed-in session: picture upload (upload.x.com) and the article draft
 // mutations (api.x.com/graphql, Relay persisted ids). The answers are written
-// from X's web client code; replace them with live ones where they differ.
+// from X's web client code, and the content check is X's own: a value its
+// editor's serializer never writes is refused with X's recorded answer.
 // WEB_BEARER and TAKES are copied from web-draft.ts on purpose: the stand-in
 // is an independent oracle.
 //
@@ -19,6 +20,8 @@ export const IDS = {
   articleComposerCreateDraftMutation: "8iSjPnFfMhHi9sz7g6SbYQ",
   articleComposerUpdateTitleMutation: "KlPEixJDuJj8JAFJD15Mcw",
   articleComposerUpdateContentMutation: "KLHFs_8K7jv6SlDGb3R6Aw",
+  articleComposerUpdateCoverMutation: "1tKzCCYuFyCkJ4BS56HhPg",
+  articleComposerQuery: "PUZDS6I5qlWeOqaNfAhO_w",
   articleComposerDeleteMutation: "L42P7cWvBM2zkmN8GHKaDg",
 };
 
@@ -26,15 +29,31 @@ export const IDS = {
 const TAKES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", avif: "image/avif", svg: "image/svg+xml" };
 
+/** What X's editor writes into a content state; null when `content` holds nothing else, or the path of the first value it never writes. */
+const BLOCKS = new Set(["unstyled", "header-one", "header-two", "blockquote", "ordered-list-item", "unordered-list-item", "atomic"]);
+const STYLES = new Set(["Bold", "Italic", "Strikethrough"]);
+const ENTITIES = { LINK: "Mutable", MEDIA: "Immutable", DIVIDER: "Immutable", MARKDOWN: "Immutable", TWEET: "Immutable", LATEX: "Immutable" };
+const FIELDS = new Set(["key", "text", "type", "entity_ranges", "inline_style_ranges"]);
+function unknownValue({ blocks = [], entity_map = [] }) {
+  for (const [i, b] of blocks.entries()) {
+    const extra = Object.keys(b).find((k) => !FIELDS.has(k));
+    if (extra) return ["blocks", i, extra];
+    if (!BLOCKS.has(b.type)) return ["blocks", i, "type"];
+    for (const [j, r] of b.inline_style_ranges.entries()) if (!STYLES.has(r.style)) return ["blocks", i, "inline_style_ranges", j, "style"];
+  }
+  for (const [i, e] of entity_map.entries()) if (ENTITIES[e.value.type] !== e.value.mutability) return ["entity_map", i, "value", "mutability"];
+  return null;
+}
+
 /**
  * Starts the stand-in. `ids`: the operation ids X answers to (a changed id is
  * one the plugin did not ship, as after X edits a query). `answers`: a field's answer replaced, as X
- * changing its shape. `hold`: INITs held until this many are open at once, so
+ * changing its shape. `existing`: drafts X already holds. `hold`: INITs held until this many are open at once, so
  * a test sees whether uploads run in parallel (released after `holdMs`).
  */
-export async function start({ ids = IDS, answers = {}, hold = 0, holdMs = 1500, pictures = {} } = {}) {
+export async function start({ ids = IDS, answers = {}, hold = 0, holdMs = 1500, pictures = {}, existing = {} } = {}) {
   const media = new Map();
-  const state = { inits: [], appends: [], finalizes: [], graphql: [], drafts: new Map(), media, open: 0, mostOpen: 0, refused: [] };
+  const state = { inits: [], appends: [], finalizes: [], graphql: [], drafts: new Map(Object.entries(existing)), media, open: 0, mostOpen: 0, refused: [] };
   let nextMedia = 1900000000000000000n;
   let nextDraft = 1990000000000000000n;
   let held = [];
@@ -122,15 +141,26 @@ export async function start({ ids = IDS, answers = {}, hold = 0, holdMs = 1500, 
       }
       if (name === "articleComposerUpdateContentMutation") {
         const { blocks = [], entity_map = [] } = variables.content_state ?? {};
+        const unknown = unknownValue({ blocks, entity_map });
+        // Recorded 2026-12-02, style "ITALIC" in the tenth block.
+        if (unknown) return refuse(200, { data: {}, errors: [{ message: "Internal server error", path: ["articleentity_update_content_state", "content_state", ...unknown] }] });
         const entities = new Map(entity_map.map((e) => [String(e.key), e.value]));
         for (const b of blocks.filter((b) => b.type === "atomic")) {
           const e = entities.get(String(b.entity_ranges?.[0]?.key));
+          if (e && e.type !== "MEDIA") continue;
           const ok = e?.type === "MEDIA" && e.data?.media_items?.every((i) => media.get(i.media_id)?.done && i.media_category === "DraftTweetImage");
           if (!ok) return refuse(200, { errors: [{ message: "Invalid media in content_state", path: [name] }] });
         }
         draft.content_state = variables.content_state;
         return answer("articleentity_update_content_state", article(variables.article_entity));
       }
+      if (name === "articleComposerUpdateCoverMutation") {
+        const { media_id, media_category } = variables.coverMedia ?? {};
+        if (!media.get(media_id)?.done || media_category !== "DraftTweetImage") return refuse(200, { errors: [{ message: "Invalid cover", path: [name] }] });
+        draft.cover = media_id;
+        return answer("articleentity_update_cover_media", article(variables.articleEntityId));
+      }
+      if (name === "articleComposerQuery") return answer("article_result_by_rest_id", { result: { __typename: "ArticleEntity", rest_id: variables.articleEntityId, lifecycle_state: { lifecycle: draft.lifecycle ?? "Draft" } } });
       if (name === "articleComposerDeleteMutation") {
         state.drafts.delete(variables.articleEntityId);
         return answer("articleentity_delete", "Done");

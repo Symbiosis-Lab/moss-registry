@@ -36,7 +36,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   openBrowserWithHtml: async () => {},
   closeBrowser: async () => {},
   onEvent: async () => () => {},
-  startTask: async () => ({ awaiting: async () => {}, cancelled: async () => {} }),
+  startTask: async () => ({ awaiting: async () => {}, succeeded: async () => {}, cancelled: async () => {} }),
   fillEditor: async (job: { parts: unknown[] }) => {
     seen.fills.push(job);
     return { result: "filled", placed: job.parts.length, missing: [], url: seen.opened.at(-1) ?? "" };
@@ -49,7 +49,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   httpGet: async () => ({ status: 500, ok: false, text: () => "" }),
 }));
 
-const { publish_copy } = await import("../main");
+const { publish_copy, update_copy } = await import("../main");
 const { contentState, htmlBlocks, draftAddress } = await import("../web-draft");
 
 const PICTURES = {
@@ -57,15 +57,22 @@ const PICTURES = {
   "/p/big.png": Buffer.alloc(4 * 1024 * 1024 + 1000, 7),
 };
 
-function job(names: string[]) {
+function job(names: string[], cover?: string) {
   const blocks = [{ html: '<h2>Autumn</h2><p>A <strong>walk</strong> by <a href="https://example.org/river">the river</a>.</p>' }, ...names.flatMap((n) => [{ picture: { url: `https://site.example/p/${n}`, alt: n } }, { html: `<p>After ${n}.</p>` }])];
-  return { op: "publish" as const, channel: "xcom", idempotency_key: "k", post: { url: "https://site.example/river", source_path: "river.md", title: "River walk" }, form: "long" as const, article: { title: "River walk", html: "", blocks }, config: {} };
+  return { op: "publish" as const, channel: "xcom", idempotency_key: "k", post: { url: "https://site.example/river", source_path: "river.md", title: "River walk" }, form: "long" as const, article: { title: "River walk", html: "", blocks, ...(cover ? { cover: `https://site.example/p/${cover}` } : {}) }, config: {} };
 }
 
 async function run(names: string[], options: Record<string, unknown> = {}) {
   x = await start({ pictures: PICTURES, ...options });
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => realFetch(x.local(url), init));
-  return publish_copy(job(names));
+  return publish_copy(job(names, options.cover as string | undefined));
+}
+
+const HELD = "2128165220023414784";
+async function rewrite(names: string[], options: Record<string, unknown> = {}) {
+  x = await start({ pictures: PICTURES, existing: { [HELD]: { title: "Old", content_state: { blocks: [], entity_map: [] }, lifecycle: options.lifecycle } }, ...options });
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => realFetch(x.local(url), init));
+  return update_copy({ ...job(names, "b.jpg"), op: "update", previous: { id: HELD, url: draftAddress(HELD) } });
 }
 
 const pictureTypes = (draft: { content_state: ReturnType<typeof contentState> }) => {
@@ -124,6 +131,66 @@ describe("an X article made through X's web calls", () => {
     expect(JSON.parse(seen.files["web-draft-probe.json"])).toMatchObject({ op: "articleComposerUpdateContentMutation", draft: id });
   });
 
+  // The owner's build 34 send: the first style was italic, and X refused the body for it.
+  it("writes italic, links, code and rules as X's own editor does, so X takes the body", async () => {
+    x = await start({ pictures: PICTURES });
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => realFetch(x.local(url), init));
+    const base = job(["a.png"]);
+    base.article.blocks.unshift({ html: '<p><em>TIME</em> <u>and</u> <code>x()</code> <a href="https://example.org/">link</a> <del>gone</del></p><pre><code>a ``` b\n  c\n</code></pre><hr><p>End.</p>' });
+    await publish_copy(base);
+    expect(x.state.refused).toEqual([]);
+    expect(seen.fills).toEqual([]);
+    const [[, draft]] = [...x.state.drafts];
+    expect(draft.content_state.blocks[0].inline_style_ranges.map((r: { style: string }) => r.style)).toEqual(["Italic", "Strikethrough"]);
+    expect(draft.content_state.entity_map.map((e: { value: { type: string } }) => e.value.type)).toEqual(["LINK", "MARKDOWN", "DIVIDER", "LINK", "MEDIA"]);
+    expect(draft.content_state.entity_map[1].value.data.markdown).toBe("````\na ``` b\n  c\n````");
+  });
+
+  it("sets the cover, in a draft that has it as a picture too", async () => {
+    const result = await run(["a.png"], { cover: "a.png" });
+    const [[, draft]] = [...x.state.drafts];
+    expect(x.state.media.get(draft.cover).type).toBe("image/png");
+    expect(result.copy?.handoff?.missing).toBeUndefined();
+  });
+
+  it("names the pictures and the cover it could not read, and makes the rest of the draft", async () => {
+    const result = await run(["a.png", "gone.png"], { cover: "lost.jpg" });
+    const [[, draft]] = [...x.state.drafts];
+    expect(pictureTypes(draft)).toEqual(["image/png"]);
+    expect(result.copy?.handoff?.missing).toEqual(["https://site.example/p/gone.png", "https://site.example/p/lost.jpg"]);
+  });
+
+  it("names a cover X refuses, and keeps the draft", async () => {
+    const result = await run(["a.png"], { cover: "b.jpg", answers: { articleentity_update_cover_media: null } });
+    expect(x.state.drafts.size).toBe(1);
+    expect(seen.fills).toEqual([]);
+    expect(result.copy?.handoff?.missing).toEqual(["https://site.example/p/b.jpg"]);
+  });
+
+  it("names the cover missing when the editor fill takes over before X has it", async () => {
+    const result = await run(["a.png"], { cover: "b.jpg", ids: { ...IDS, articleComposerCreateDraftMutation: "Changed000000000000000" } });
+    expect(seen.fills.length).toBeGreaterThan(0);
+    expect(result.copy?.handoff?.missing).toEqual(["https://site.example/p/b.jpg"]);
+  });
+
+  it("writes a waiting draft again in place, pictures and cover too", async () => {
+    const result = await rewrite(["a.png", "c.webp"]);
+    expect([...x.state.drafts.keys()]).toEqual([HELD]);
+    const draft = x.state.drafts.get(HELD);
+    expect(draft.title).toBe("River walk");
+    expect(pictureTypes(draft)).toEqual(["image/png", "image/webp"]);
+    expect(x.state.media.get(draft.cover).type).toBe("image/jpeg");
+    expect(seen.fills).toEqual([]);
+    expect(seen.opened).toEqual([draftAddress(HELD)]);
+    expect(result.copy?.handoff).toMatchObject({ id: HELD });
+  });
+
+  it("writes nothing into an article X already published", async () => {
+    await rewrite(["a.png"], { lifecycle: "Published" });
+    expect(x.state.drafts.get(HELD).title).toBe("Old");
+    expect(x.state.inits).toEqual([]);
+  });
+
   it("hands a session whose ct0 X no longer accepts to the editor fill, making no draft", async () => {
     seen.ct0 = "stale-ct0";
     await run(["a.png"]);
@@ -160,26 +227,26 @@ describe("an X article made through X's web calls", () => {
 describe("moss's article HTML as X's blocks", () => {
   it("keeps styles and links at their offsets, counted in code points", () => {
     expect(htmlBlocks('<p>🌊 <em>a</em> <a href="https://e.org/?a=1&amp;b=2"><strong>bc</strong></a></p>')).toEqual([
-      { type: "unstyled", text: "🌊 a bc", styles: [{ style: "ITALIC", offset: 2, length: 1 }, { style: "BOLD", offset: 4, length: 2 }], links: [{ url: "https://e.org/?a=1&b=2", offset: 4, length: 2 }] },
+      { type: "unstyled", text: "🌊 a bc", styles: [{ style: "Italic", offset: 2, length: 1 }, { style: "Bold", offset: 4, length: 2 }], links: [{ url: "https://e.org/?a=1&b=2", offset: 4, length: 2 }] },
     ]);
   });
 
   it("counts CJK text in code points, so a style after it lands on its characters", () => {
     expect(htmlBlocks("<p>河流向东，<strong>不回头</strong>。</p>")).toEqual([
-      { type: "unstyled", text: "河流向东，不回头。", styles: [{ style: "BOLD", offset: 5, length: 3 }], links: [] },
+      { type: "unstyled", text: "河流向东，不回头。", styles: [{ style: "Bold", offset: 5, length: 3 }], links: [] },
     ]);
   });
 
   it("maps headings to two levels, lists, quotes, code and table rows", () => {
     const html = "<h1>One</h1><h3>Three</h3><ul><li>a</li><li>b</li></ul><ol><li>c</li></ol><blockquote><p>q</p></blockquote><pre><code>x = 1\ny = 2</code></pre><table><tr><th>k</th><th>v</th></tr><tr><td>1</td><td>2</td></tr></table><p>&lt;tag&gt; &#x4e2d;</p>";
     expect(htmlBlocks(html).map((b) => [b.type, b.text])).toEqual([
-      ["header-one", "One"], ["header-two", "Three"], ["unordered-list-item", "a"], ["unordered-list-item", "b"], ["ordered-list-item", "c"], ["blockquote", "q"], ["code-block", "x = 1"], ["code-block", "y = 2"], ["unstyled", "k | v"], ["unstyled", "1 | 2"], ["unstyled", "<tag> 中"],
+      ["header-one", "One"], ["header-two", "Three"], ["unordered-list-item", "a"], ["unordered-list-item", "b"], ["ordered-list-item", "c"], ["blockquote", "q"], ["code", "x = 1\ny = 2"], ["unstyled", "k | v"], ["unstyled", "1 | 2"], ["unstyled", "<tag> 中"],
     ]);
   });
 
   it("gives each link its own entity", () => {
     const state = contentState({ title: "t", html: '<p><a href="https://a.org">a</a> <a href="https://b.org">b</a></p>' }, new Map());
-    expect(state.entity_map.map((e) => e.value)).toEqual([{ type: "LINK", mutability: "MUTABLE", data: { url: "https://a.org" } }, { type: "LINK", mutability: "MUTABLE", data: { url: "https://b.org" } }]);
+    expect(state.entity_map.map((e) => e.value)).toEqual([{ type: "LINK", mutability: "Mutable", data: { url: "https://a.org" } }, { type: "LINK", mutability: "Mutable", data: { url: "https://b.org" } }]);
     expect(state.blocks[0].entity_ranges).toEqual([{ key: 0, offset: 0, length: 1 }, { key: 1, offset: 2, length: 1 }]);
   });
 });

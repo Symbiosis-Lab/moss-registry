@@ -8,7 +8,7 @@
  */
 
 import { fetchUrl, httpPostMultipart, writePluginFile } from "@symbiosis-lab/moss-api";
-import { base64, pictures, pool, readPicture, type Article, type Picture } from "../../article-handoff";
+import { base64, coverTaken, pictures, pool, readPicture, type Article, type Draft, type Picture } from "../../article-handoff";
 
 export const TAKES = ["image/jpeg", "image/png", "image/webp"];
 
@@ -21,6 +21,8 @@ export const OPS = {
   create: { name: "articleComposerCreateDraftMutation", id: "8iSjPnFfMhHi9sz7g6SbYQ", field: "articleentity_create_draft" },
   title: { name: "articleComposerUpdateTitleMutation", id: "KlPEixJDuJj8JAFJD15Mcw", field: "articleentity_update_title" },
   content: { name: "articleComposerUpdateContentMutation", id: "KLHFs_8K7jv6SlDGb3R6Aw", field: "articleentity_update_content_state" },
+  cover: { name: "articleComposerUpdateCoverMutation", id: "1tKzCCYuFyCkJ4BS56HhPg", field: "articleentity_update_cover_media" },
+  read: { name: "articleComposerQuery", id: "PUZDS6I5qlWeOqaNfAhO_w", field: "article_result_by_rest_id" },
 };
 
 const UPLOAD = "https://upload.x.com/i/media/upload.json";
@@ -108,16 +110,18 @@ async function mutate(s: WebSession, op: (typeof OPS)[keyof typeof OPS], variabl
 }
 
 type Range = { offset: number; length: number };
-type XBlock = { key: string; text: string; type: string; entity_ranges: (Range & { key: number })[]; inline_style_ranges: (Range & { style: string })[]; data: Record<string, never> };
+type XBlock = { key: string; text: string; type: string; entity_ranges: (Range & { key: number })[]; inline_style_ranges: (Range & { style: string })[] };
 type XEntity = { key: string; value: { type: string; mutability: string; data: Record<string, unknown> } };
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 const decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: string) => (e[0] === "#" ? String.fromCodePoint(e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : ENTITIES[e.toLowerCase()] ?? m));
-const STYLE: Record<string, string> = { strong: "BOLD", b: "BOLD", em: "ITALIC", i: "ITALIC", code: "CODE", u: "UNDERLINE" };
+/** X refuses the whole body for a style outside its three; code and underline have none. */
+const STYLE: Record<string, string> = { strong: "Bold", b: "Bold", em: "Italic", i: "Italic", s: "Strikethrough", del: "Strikethrough" };
 /** X's editor has two heading levels. */
 const HEADING: Record<string, string> = { h1: "header-one", h2: "header-one", h3: "header-two", h4: "header-two", h5: "header-two", h6: "header-two" };
 const length = (s: string) => [...s].length;
 
+/** `type` "code" and "divider" are atomic in X's editor: code is its own Markdown block. */
 type XText = { type: string; text: string; styles: (Range & { style: string })[]; links: (Range & { url: string })[] };
 
 /** Blocks of moss's article HTML as X's editor holds them; links in `links` until entities are numbered. */
@@ -134,7 +138,7 @@ export function htmlBlocks(html: string): XText[] {
     const b = cur.block;
     cur.block = null;
     if (!b) return;
-    const text = pre ? b.text : b.text.trim();
+    const text = pre ? b.text.replace(/\n$/, "") : b.text.trim();
     if (!text) return;
     const shift = pre ? 0 : length(b.text.slice(0, b.text.length - b.text.trimStart().length));
     const end = length(text);
@@ -159,8 +163,7 @@ export function htmlBlocks(html: string): XText[] {
   };
   for (const [, end, rawTag, attrs, text] of html.matchAll(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)([^>]*)>|([^<]+)/g)) {
     if (text !== undefined) {
-      if (pre) for (const [i, line] of text.split("\n").entries()) { if (i) open("code-block"); put(line); }
-      else put(text);
+      put(text);
       continue;
     }
     const tag = rawTag.toLowerCase();
@@ -170,8 +173,9 @@ export function htmlBlocks(html: string): XText[] {
       else if (tag === "li") open(lists.at(-1) === "ol" ? "ordered-list-item" : "unordered-list-item");
       else if (tag === "ul" || tag === "ol") (close(), lists.push(tag));
       else if (tag === "blockquote") (close(), quote++);
-      else if (tag === "pre") (open("code-block"), (pre = true));
-      else if (tag === "br") put("\n");
+      else if (tag === "pre") (open("code"), (pre = true));
+      else if (tag === "hr") (close(), out.push({ type: "divider", text: " ", styles: [], links: [] }));
+      else if (tag === "br") { if (cur.block) cur.block.text += "\n"; }
       else if ((tag === "td" || tag === "th") && cur.block?.text.trim()) put(" | ");
       else if (tag in STYLE && !pre) styles.push({ style: STYLE[tag], at: here() });
       else if (tag === "a") links.push({ url: decode(/href\s*=\s*"([^"]*)"/i.exec(attrs)?.[1] ?? ""), at: here() });
@@ -196,22 +200,27 @@ export function htmlBlocks(html: string): XText[] {
 
 const key = (i: number) => `m${i.toString(36)}`;
 
+/** A fence longer than any run of backticks in the code. */
+const fence = (code: string) => "`".repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+
 /** The article as X's `content_state`, each picture its media id in place. */
 export function contentState(article: Article, media: Map<string, string>): { blocks: XBlock[]; entity_map: XEntity[] } {
   const blocks: XBlock[] = [];
   const entity_map: XEntity[] = [];
+  const atomic = (type: string, data: Record<string, unknown>) => blocks.push({ key: key(blocks.length), text: " ", type: "atomic", entity_ranges: [{ key: entity(type, "Immutable", data), offset: 0, length: 1 }], inline_style_ranges: [] });
   const entity = (type: string, mutability: string, data: Record<string, unknown>) => (entity_map.push({ key: String(entity_map.length), value: { type, mutability, data } }), entity_map.length - 1);
   for (const b of article.blocks ?? [{ html: article.html }]) {
     if ("picture" in b) {
       const id = media.get(b.picture.url);
       if (!id) continue;
-      const k = entity("MEDIA", "Immutable", { media_items: [{ media_id: id, media_category: "DraftTweetImage" }] });
-      blocks.push({ key: key(blocks.length), text: " ", type: "atomic", entity_ranges: [{ key: k, offset: 0, length: 1 }], inline_style_ranges: [], data: {} });
+      atomic("MEDIA", { media_items: [{ media_id: id, media_category: "DraftTweetImage" }] });
       continue;
     }
     for (const h of htmlBlocks(b.html)) {
-      const entity_ranges = h.links.map((l) => ({ key: entity("LINK", "MUTABLE", { url: l.url }), offset: l.offset, length: l.length }));
-      blocks.push({ key: key(blocks.length), text: h.text, type: h.type, entity_ranges, inline_style_ranges: h.styles, data: {} });
+      if (h.type === "divider") { atomic("DIVIDER", {}); continue; }
+      if (h.type === "code") { atomic("MARKDOWN", { markdown: `${fence(h.text)}\n${h.text}\n${fence(h.text)}` }); continue; }
+      const entity_ranges = h.links.map((l) => ({ key: entity("LINK", "Mutable", { url: l.url }), offset: l.offset, length: l.length }));
+      blocks.push({ key: key(blocks.length), text: h.text, type: h.type, entity_ranges, inline_style_ranges: h.styles });
     }
   }
   return { blocks, entity_map };
@@ -223,33 +232,66 @@ async function probe(e: unknown, made?: string): Promise<void> {
   await writePluginFile("web-draft-probe.json", JSON.stringify({ at: new Date().toISOString(), ...answer, draft: made ?? null, ids }, null, 2)).catch(() => {});
 }
 
+/** A draft X no longer holds, or holds published, is not written over. */
+async function unpublished(s: WebSession, id: string): Promise<void> {
+  const { result } = (await mutate(s, OPS.read, { articleEntityId: id, includeReader: false })) as { result?: { rest_id?: unknown; lifecycle_state?: { lifecycle?: unknown } } };
+  if (result?.rest_id !== id || typeof result.lifecycle_state?.lifecycle !== "string" || result.lifecycle_state.lifecycle === "Published") throw new WebDraftRefused(OPS.read.name, 200, JSON.stringify(result ?? null));
+}
+
 /**
  * The whole draft, made before the panel opens: `complete` when it holds the
- * article. A draft X made but would not fill comes back without `complete`,
- * for the editor fill to finish in place. Null when the session has ended;
- * a refusal before the draft exists throws, and the fill starts afresh.
+ * article, less the pictures it names `missing`. `existing` is a draft an
+ * earlier send made, written again in place. A draft X made but would not fill
+ * comes back without `complete`, for the editor fill to finish in place. Null
+ * when the session has ended; a refusal before the draft exists throws, and
+ * the fill starts afresh.
  */
-export async function makeDraft(s: WebSession | null, article: Article): Promise<{ id: string; url: string; complete?: true } | null> {
+export async function makeDraft(s: WebSession | null, article: Article, existing?: string): Promise<Draft | null> {
   if (!s) return null;
   let made: string | undefined;
+  let coverPlaced = false;
   try {
-    // A picture that cannot be read is left out here; the fill, if it runs, names it.
+    if (existing) await unpublished(s, existing);
+    const cover = coverTaken(article, TAKES);
     const read = await pool(pictures(article, TAKES).taken, WIDTH, (url) => readPicture({ fetchUrl }, url));
+    const coverRead = cover ? await readPicture({ fetchUrl }, cover) : null;
     const ready = read.filter((p): p is Picture & { bytes: Uint8Array } => !!p.bytes);
+    const missing = read.filter((p) => !p.bytes).map((p) => p.url);
     const ids = await pool(ready, WIDTH, (p) => upload(s, p));
     const media = new Map(ready.map((p, i) => [p.url, ids[i]]));
-    const created = await mutate(s, OPS.create, { content_state: { blocks: [], entity_map: [] }, title: "" });
-    const id = (created.article_entity_results as { result?: { rest_id?: unknown } } | undefined)?.result?.rest_id;
-    if (typeof id !== "string" || !id) throw new WebDraftRefused(OPS.create.name, 200, JSON.stringify(created));
+    let id = existing;
+    if (!id) {
+      const created = await mutate(s, OPS.create, { content_state: { blocks: [], entity_map: [] }, title: "" });
+      const answered = (created.article_entity_results as { result?: { rest_id?: unknown } } | undefined)?.result?.rest_id;
+      if (typeof answered !== "string" || !answered) throw new WebDraftRefused(OPS.create.name, 200, JSON.stringify(created));
+      id = answered;
+    }
     made = id;
     await mutate(s, OPS.title, { articleEntityId: id, title: article.title });
+    if (coverRead) coverPlaced = await setCover(s, id, coverRead);
+    if (cover && !coverPlaced) missing.push(cover);
     await mutate(s, OPS.content, { article_entity: id, content_state: contentState(article, media) });
-    return { id, url: draftAddress(id), complete: true };
+    return { id, url: draftAddress(id), complete: true, coverPlaced, missing: [...new Set(missing)] };
   } catch (e) {
     if (e instanceof WebSessionEnded && !made) return null;
-    console.warn(`X: draft not made through X's web calls: ${e instanceof Error ? e.message : e}`);
-    await probe(e, made);
-    if (made) return { id: made, url: draftAddress(made) };
+    console.warn(`X: draft not ${existing ? "written again" : "made"} through X's web calls: ${e instanceof Error ? e.message : e}`);
+    await probe(e, made ?? existing);
+    if (made) return { id: made, url: draftAddress(made), coverPlaced };
     throw e;
+  }
+}
+
+/** Whether X took the cover; a refused one leaves the rest of the draft to be made. */
+async function setCover(s: WebSession, id: string, p: Picture): Promise<boolean> {
+  if (!p.bytes) return false;
+  try {
+    const media_id = await upload(s, { ...p, bytes: p.bytes });
+    await mutate(s, OPS.cover, { articleEntityId: id, coverMedia: { media_id, media_category: "DraftTweetImage" } });
+    return true;
+  } catch (e) {
+    if (e instanceof WebSessionEnded) throw e;
+    console.warn(`X: cover not set: ${e instanceof Error ? e.message : e}`);
+    await probe(e, id);
+    return false;
   }
 }

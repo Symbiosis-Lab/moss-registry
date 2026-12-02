@@ -100,14 +100,25 @@ export interface EditorShape {
   takes?: string[];
   /** How the editor takes the article's cover; without it no cover is sent. */
   cover?: CoverControl & { takes: string[] };
+  /** The network takes a cover only as the draft is made (`Ways.draft`): a fill names it missing. */
+  draftCover?: { takes: string[] };
+}
+
+/** A draft made or written through the network's calls. `complete`: it already holds the whole article but for `missing`, so the panel only opens it. */
+export interface Draft {
+  id: string;
+  url: string;
+  complete?: boolean;
+  coverPlaced?: boolean;
+  missing?: string[];
 }
 
 /** What a channel adds to an article's hand-off. */
 export interface Ways {
   /** The draft an earlier send left on the network: reopened, never filled twice. */
   previous?: { id: string; url: string } | null;
-  /** Makes the draft before the panel opens, for a network whose API can; null when signed out. `complete`: it already holds the whole article, so the panel only opens it. */
-  draft?: () => Promise<{ id: string; url: string; complete?: boolean } | null>;
+  /** Makes the draft before the panel opens, for a network whose API can; null when signed out. */
+  draft?: () => Promise<Draft | null>;
   /** Runs the channel's sign-in; answers whether a session is there afterwards. */
   signIn?: () => Promise<boolean>;
   /** What the channel sends in the panel instead, where the network shows `absent` for the editor. */
@@ -286,10 +297,14 @@ export async function readPicture(api: Pick<PanelApi, "fetchUrl">, url: string):
   let type = nameType(name) ?? "image/jpeg";
   try {
     const r = await api.fetchUrl!(url);
-    if (!r.ok) return { url, name, type };
+    if (!r.ok) {
+      console.warn(`${url} not read: the site answered no picture`);
+      return { url, name, type };
+    }
     if (r.contentType?.startsWith("image/")) type = r.contentType.split(";")[0];
     return { url, name, type, bytes: r.body };
-  } catch {
+  } catch (e) {
+    console.warn(`${url} not read: ${e instanceof Error ? e.message : e}`);
     return { url, name, type };
   }
 }
@@ -322,9 +337,13 @@ export function pictures(article: Article, takes?: string[]): { taken: string[];
   return split;
 }
 
+/** The article's cover, when it is of a kind the editor takes. */
+export const coverTaken = (article: Article, takes: string[]): string | null => (article.cover && taken(takes, pictureName(article.cover)) ? article.cover : null);
+
 /** Names the pictures the editor does not take, before anything opens. */
 async function nameRefused(api: PanelApi, article: Article, editor: Editor): Promise<void> {
-  const cover = editor.fill?.cover && article.cover && !taken(editor.fill.cover.takes, pictureName(article.cover)) ? [article.cover] : [];
+  const takes = (editor.fill?.cover ?? editor.fill?.draftCover)?.takes;
+  const cover = takes && article.cover && !coverTaken(article, takes) ? [article.cover] : [];
   const names = [...pictures(article, editor.fill?.takes).refused, ...cover].map(pictureName);
   if (!names.length) return;
   const kinds = [...new Set(names.map((n) => n.split(".").pop()!.toUpperCase()))].join(" or ");
@@ -400,6 +419,12 @@ async function coverPicture(api: Pick<PanelApi, "fetchUrl">, article: Article, s
   return { ...control, picture: { url: p.url, name: p.name, type: p.type, base64: p.bytes ? base64(p.bytes) : "" } };
 }
 
+/** The cover a fill cannot place and the draft does not hold. */
+function coverLeft(article: Article, shape: EditorShape, draft: Draft | null): string[] {
+  const cover = shape.draftCover && !draft?.coverPlaced && coverTaken(article, shape.draftCover.takes);
+  return cover ? [cover] : [];
+}
+
 /** Whether the panel's page shows `selector` now: a fill of nothing answers "filled" where it is there. */
 async function shows(api: PanelApi, selector: string | undefined): Promise<boolean> {
   if (!selector) return false;
@@ -424,7 +449,7 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
   // Asked at most once a send: a dismissed sign-in is an answer.
   let asked: Promise<boolean> | null = null;
   const signIn = ways.signIn && (() => (asked ??= ways.signIn!()));
-  let draft: { id: string; url: string; complete?: boolean } | null = null;
+  let draft: Draft | null = null;
   try {
     draft = (await ways.draft?.()) ?? null;
     if (ways.draft && !draft && (await signIn?.())) draft = await ways.draft();
@@ -432,9 +457,7 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
     // The editor's own new page makes the draft instead.
     console.warn(`${editor.name}: no draft made: ${e instanceof Error ? e.message : e}`);
   }
-  if (draft?.complete) {
-    return reopen(api, editor.name, draft);
-  }
+  if (draft?.complete) return reopen(api, editor.name, draft);
   const seen = { url: draft?.url ?? editor.url };
   let open = { url: seen.url, id: draft?.id };
   let fell = false;
@@ -468,7 +491,7 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
         // The draft's own address, once the editor has moved to it.
         // Its id is the address's last segment, never the address, which would read as one the author listed.
         if (!draft && answer.url !== editor.url) open = { url: answer.url, id: draftId(answer.url) };
-        missing = answer.missing;
+        missing = [...answer.missing, ...coverLeft(article, shape, draft)];
         await closed;
         return true;
       }
@@ -507,9 +530,9 @@ export async function openAndWait(api: Pick<PanelApi, "openBrowser" | "startTask
 }
 
 /** A draft already on the network, opened for the author: it is there whether or not the panel shows it. */
-async function reopen(api: PanelApi, network: string, draft: { id: string; url: string }): Promise<HandoffResult> {
+async function reopen(api: PanelApi, network: string, draft: Draft): Promise<HandoffResult> {
   await notShown(network, openAndWait(api, "check and publish the article", network, draft.url));
-  return handoffResult(draft.url, draft.id);
+  return handoffResult(draft.url, draft.id, draft.missing);
 }
 
 /**
@@ -543,6 +566,8 @@ export async function updateArticle(
   editor: Editor,
   previous: { id: string; url: string } | null | undefined,
   gone?: (previous: { id: string; url: string }) => Promise<boolean>,
+  /** Writes the whole article into the draft again through the network's calls; the editor fill takes over where it cannot. */
+  rewrite?: (previous: { id: string; url: string }) => Promise<Draft | null>,
 ): Promise<HandoffResult> {
   if (!article) return refusedContent("the copy has no article");
   if (!previous) return { success: false, message: `${editor.name}: no draft is recorded for this copy`, copy: {} };
@@ -557,6 +582,12 @@ export async function updateArticle(
   if (listedByAddress(previous) || !shape || !api.fillEditor) {
     return reopen(api, editor.name, previous);
   }
+  await nameRefused(api, article, editor);
+  const draft = (await rewrite?.(previous).catch((e) => {
+    console.warn(`${editor.name}: draft not written again: ${e instanceof Error ? e.message : e}`);
+    return null;
+  })) ?? null;
+  if (draft?.complete) return reopen(api, editor.name, draft);
   let missing: string[] = [];
   let refilled = false;
   const failed = await notShown(
@@ -569,7 +600,7 @@ export async function updateArticle(
       });
       if (filled?.answer.result !== "filled") return false;
       refilled = true;
-      missing = filled.answer.missing;
+      missing = [...filled.answer.missing, ...coverLeft(article, shape, draft)];
       await filled.closed;
       return true;
     }),

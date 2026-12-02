@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.3
+
+- An article with italic, bold, code or links is made as X's own draft again, pictures in place. X had refused it.
+- The article's cover goes with it. A picture or cover X did not get is listed with the send.
+- Publishing again writes a waiting draft again, pictures and cover included.
+
 ## 0.5.2
 
 - Names the signed-in account when it is not the one the folder signed in with.
