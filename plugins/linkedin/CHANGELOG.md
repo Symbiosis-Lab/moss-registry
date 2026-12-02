@@ -2,7 +2,7 @@
 
 ## 0.4.2
 
-- A long page always goes to LinkedIn as an article, in its own editor, filled. The Articles setting is gone.
+- A long page always goes to LinkedIn as an article, in its own editor, filled. The Articles setting is gone. Sent where moss has no panel (`moss deploy`), a long page is not posted, token or not.
 
 ## 0.4.1
 
