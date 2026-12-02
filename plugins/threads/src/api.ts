@@ -1,5 +1,6 @@
 import { getSecret } from "@symbiosis-lab/moss-api";
-import type { Cause, CopyJob, CopyResult } from "./types";
+import { causeOf, refusal as answer, type Cause } from "../../refused";
+import type { CopyJob, CopyResult } from "./types";
 
 export class Refusal extends Error {
   constructor(readonly cause: Cause, message: string) { super(message); }
@@ -42,11 +43,8 @@ export async function call(a: Account, method: string, path: string, body?: unkn
   if (!r.ok) {
     const code = data?.error?.code;
     const message = `Threads API refused the request (HTTP ${r.status})`;
-    if ([400, 401, 403, 422, 429].includes(r.status)) {
-      const cause: Cause = r.status === 401 || r.status === 403 || code === 190 ? "auth"
-        : r.status === 429 || [4, 17, 32, 613].includes(code) ? "rate" : "content";
-      throw new Refusal(cause, message);
-    }
+    const cause = causeOf(r.status);
+    if (cause) throw new Refusal(code === 190 ? "auth" : cause === "content" && [4, 17, 32, 613].includes(code) ? "rate" : cause, message);
     throw new Error(`Threads request did not confirm success (HTTP ${r.status})`);
   }
   if (data?.error) throw new Error("Threads returned an unexpected error envelope");
@@ -54,8 +52,7 @@ export async function call(a: Account, method: string, path: string, body?: unkn
 }
 
 export function refusal(e: unknown): CopyResult {
-  const reason = e instanceof Refusal ? e : new Refusal("network", "Threads could not be reached");
-  return { success: false, message: reason.message, copy: { refused: { cause: reason.cause, message: reason.message } } };
+  return e instanceof Refusal ? answer(e.cause, e.message) : answer("network", "Threads could not be reached");
 }
 
 export function id(data: any): string {

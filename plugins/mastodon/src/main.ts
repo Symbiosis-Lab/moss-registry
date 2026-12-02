@@ -6,6 +6,7 @@
  */
 
 import { accountOf, login, logout, session, type Session } from "./sign-in";
+import { ApiError, refused as sharedRefused, stated, type Cause } from "../../refused";
 
 // moss calls each hook by name on the bundle's global, never through `default`.
 export { login, logout };
@@ -25,8 +26,6 @@ export interface CopyJob {
   previous?: { id: string; url: string; parts?: { id: string; url: string }[] } | null;
   config: Record<string, unknown>;
 }
-
-type Cause = "auth" | "content" | "rate" | "network" | "unknown";
 
 export interface CopyResult {
   success: boolean;
@@ -51,16 +50,6 @@ interface Status {
   uri: string;
   content: string;
   in_reply_to_id: string | null;
-}
-
-/** An answer the server gave, with the HTTP status that says what kind it was. */
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
 }
 
 async function account(config: Record<string, unknown>): Promise<Session> {
@@ -88,20 +77,9 @@ async function call(a: Session, method: string, path: string, body?: unknown, he
 
 const address = (s: Status) => s.url ?? s.uri;
 
-/**
- * A refusal the server stated: nothing was posted, so moss may send again.
- * Any other failure leaves it unknown whether a status exists, so it is
- * thrown and moss looks the copy up before sending again.
- */
-const stated = (e: unknown): e is ApiError => e instanceof ApiError && [400, 401, 403, 413, 422, 429].includes(e.status);
-
-function refused(e: unknown): CopyResult {
-  if (stated(e)) {
-    const cause: Cause = e.status === 401 || e.status === 403 ? "auth" : e.status === 429 ? "rate" : "content";
-    return { success: false, message: e.message, copy: { refused: { cause, message: e.message } } };
-  }
-  throw e;
-}
+/** Mastodon refuses a post too long to take with 413. */
+const ALSO = [413];
+const refused = (e: unknown) => sharedRefused(e, ALSO);
 
 /** A status's text as its author wrote it, from the HTML the server renders. */
 export function plainText(html: string): string {
@@ -141,7 +119,7 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
   } catch (e) {
     // A thread refused part way is taken down again, so the next run can
     // send it whole; if that fails too, moss is told nothing is certain.
-    if (posted.length && stated(e)) {
+    if (posted.length && stated(e, ALSO)) {
       for (const s of [...posted].reverse()) await call(a, "DELETE", `/api/v1/statuses/${s.id}`);
     }
     return refused(e);

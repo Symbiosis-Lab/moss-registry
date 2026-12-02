@@ -7,6 +7,7 @@
  */
 
 import { getSecret, setSecret, startBrowserSignIn } from "@symbiosis-lab/moss-api";
+import { b64url, browserSignIn, failed, form, random, sha256, type LoginResult } from "../../browser-sign-in";
 
 export const ISSUER = "https://bsky.social";
 export const SCOPE = "atproto transition:generic";
@@ -35,11 +36,7 @@ export interface Saved {
 export class SignedOut extends Error {}
 
 const enc = new TextEncoder();
-const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const unb64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-/** moss's runtime has `randomUUID`, not `getRandomValues`. */
-const random = () => (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, "");
-const sha256 = async (text: string) => b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(text))));
 
 /** Signs DPoP proofs with one key, and remembers each server's latest nonce. */
 export class Dpop {
@@ -89,12 +86,6 @@ async function json(r: Response, what: string): Promise<any> {
   return data;
 }
 
-const form = (fields: Record<string, string>) => ({
-  method: "POST",
-  headers: { "content-type": "application/x-www-form-urlencoded" },
-  body: Object.entries(fields).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("&"),
-});
-
 async function serverMetadata(issuer: string): Promise<{ par: string; authorize: string; token: string; revoke?: string }> {
   const m = await json(await fetch(`${issuer}/.well-known/oauth-authorization-server`), issuer);
   if (m.issuer !== issuer) throw new Error(`${issuer} names a different issuer`);
@@ -119,12 +110,8 @@ export interface HookResult {
   message?: string;
 }
 
-export type LoginResult = { status: "completed"; account: { id: string; name: string } } | { status: "cancelled" } | { status: "failed"; message: string };
-
-const cancelled = (e: unknown) => e instanceof Error && e.name === "SignInCancelled";
-
-export async function login(): Promise<LoginResult> {
-  try {
+export function login(): Promise<LoginResult> {
+  return browserSignIn(async () => {
     const signIn = await startBrowserSignIn();
     const as = await serverMetadata(ISSUER);
     const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
@@ -138,8 +125,8 @@ export async function login(): Promise<LoginResult> {
     );
     const reply = await signIn.open(`${as.authorize}?client_id=${encodeURIComponent(CLIENT_ID)}&request_uri=${encodeURIComponent(par.request_uri)}`);
     if (reply.get("error") === "access_denied") return { status: "cancelled" };
-    if (reply.get("error")) return { status: "failed", message: reply.get("error_description") ?? "Bluesky did not sign you in" };
-    if (reply.get("state") !== state || reply.get("iss") !== ISSUER || !reply.get("code")) return { status: "failed", message: "Bluesky answered a different sign-in" };
+    if (reply.get("error")) return failed(reply.get("error_description") ?? "Bluesky did not sign you in");
+    if (reply.get("state") !== state || reply.get("iss") !== ISSUER || !reply.get("code")) return failed("Bluesky answered a different sign-in");
     const token = await json(
       await dpop.fetch(as.token, form({ grant_type: "authorization_code", code: reply.get("code")!, redirect_uri: signIn.redirectUri, client_id: CLIENT_ID, code_verifier: verifier })),
       "Bluesky",
@@ -149,10 +136,7 @@ export async function login(): Promise<LoginResult> {
     const key = b64url(new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey)));
     await save({ issuer: ISSUER, clientId: CLIENT_ID, pds, did: token.sub, handle, access: token.access_token, refresh: token.refresh_token, key, jwk: dpop.jwk });
     return { status: "completed", account: { id: token.sub, name: `@${handle}` } };
-  } catch (e) {
-    if (cancelled(e)) return { status: "cancelled" };
-    return { status: "failed", message: e instanceof Error ? e.message : String(e) };
-  }
+  });
 }
 
 const save = (s: Saved) => setSecret("session", JSON.stringify(s));

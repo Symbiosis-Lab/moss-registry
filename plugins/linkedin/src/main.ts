@@ -8,6 +8,7 @@
 
 import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, getSecret, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, showToast, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
 import { notShown, listedByAddress, openAndWait, refusedContent, updateArticle, writeArticle, type Article } from "../../article-handoff";
+import { ApiError, refusal, refused, stated, type Cause } from "../../refused";
 import { panelAccount, panelSignIn, panelSignOut, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface Part {
@@ -28,8 +29,6 @@ export interface CopyJob {
   config: Record<string, unknown>;
 }
 
-type Cause = "auth" | "content" | "rate" | "network" | "unknown";
-
 export interface CopyResult {
   success: boolean;
   message?: string;
@@ -47,16 +46,6 @@ export interface CopyResult {
  * after its release, so this moves with each plugin release.
  */
 export const VERSION = "202610";
-
-/** An answer the API gave, with the HTTP status that says what kind it was. */
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
 
 interface Account {
   api: string;
@@ -109,22 +98,6 @@ export const littleText = (s: string) => s.replace(/[|{}@[\]()<>#\\*_~]/g, (c) =
 
 const address = (urn: string) => `https://www.linkedin.com/feed/update/${urn}/`;
 const postPath = (urn: string) => `/rest/posts/${encodeURIComponent(urn)}`;
-
-/**
- * A refusal the API stated: nothing was posted, so moss may send again. Any
- * other failure leaves it unknown whether a post exists, so it is thrown;
- * LinkedIn lets an app list a member's posts only with a permission it grants
- * to approved partners, so moss leaves such a copy for the author to confirm.
- */
-const stated = (e: unknown): e is ApiError => e instanceof ApiError && [400, 401, 403, 422, 429].includes(e.status);
-
-function refused(e: unknown): CopyResult {
-  if (stated(e)) {
-    const cause: Cause = e.status === 401 || e.status === 403 ? "auth" : e.status === 429 ? "rate" : "content";
-    return { success: false, message: e.message, copy: { refused: { cause, message: e.message } } };
-  }
-  throw e;
-}
 
 /** What a missed fill looks for, by role, label and placeholder; the answer holds no content. */
 const PROBE = [
@@ -199,7 +172,7 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
   } catch (e) {
     // Nothing is posted yet, so any failure here may be sent again.
     if (stated(e)) return refused(e);
-    return { success: false, message: String(e), copy: { refused: { cause: "network", message: String(e) } } };
+    return refusal("network", String(e));
   }
   const body: Record<string, unknown> = {
     author,
@@ -315,7 +288,8 @@ async function signIn(): Promise<boolean> {
 export const copy_account = (query: { channel: string; config: Record<string, unknown> }): Promise<AccountAnswer> =>
   panelAccount(api, SITE, query.config, async () => !!(await getSecret("access_token").catch(() => null)));
 
-// No find_copy: see `stated` above.
+// No find_copy: LinkedIn lets an app list a member's posts only with a permission it grants to approved partners,
+// so the author confirms a copy whose answer was lost.
 /** Nothing of its own to forget: moss clears the session, the secrets and the binding. */
 export const logout = () => panelSignOut(api, []);
 
