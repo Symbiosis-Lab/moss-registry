@@ -19,6 +19,7 @@ function element(Element, page, handlers = {}) {
     addEventListener() {},
     querySelector: (selector) => ({ addEventListener: (_type, fn) => (handlers[selector] = fn), focus() {}, setAttribute() {}, removeAttribute() {} }),
     querySelectorAll: () => [],
+    contains: () => false,
     getBoundingClientRect: () => ({ top: 0 }),
   });
   return view;
@@ -34,6 +35,7 @@ function load(fetch, extra = {}) {
     URLSearchParams,
     document: { documentElement: {} },
     getComputedStyle: () => ({ scrollPaddingTop: "0px" }),
+    scrollX: 0, scrollY: 0, scrollTo() {},
     fetch,
     ...extra,
   });
@@ -117,8 +119,25 @@ async function bookScreens(service, extra = { services: { only: service } }) {
   const choose = view.innerHTML;
   handlers["[data-go]"]();
   for (let i = 0; i < 10 && !view.innerHTML.includes("stepper"); i++) await new Promise((r) => setTimeout(r, 0));
-  return { choose, book: view.innerHTML };
+  return { choose, book: view.innerHTML, handlers, view };
 }
+
+test("the Book screen is a form moss checks before Pay: every required field has its line, the time picker its own words, and Pay is never disabled", async () => {
+  const { book } = await bookScreens({ name: "Guard", per_hour: 10000, hours: { min: 4, max: 6 }, fields: { where: "required" } });
+  assert.match(book, /<form class="form" data-moss-check>/);
+  assert.match(book, /data-field="start" data-required="true" data-missing="Choose a time\."/);
+  for (const name of ["start", "name", "email", "mobile", "where"]) assert.match(book, new RegExp(`id="err-${name}" hidden>`), name);
+  assert.match(book, /<button class="btn go wide" type="submit">Pay /);
+  assert.match(book, /<p class="moss-form__status" aria-live="polite"><\/p>/);
+  assert.match(book, /<span data-copy="required">Fill this in\.<\/span>.*<span data-copy="left">Still to fill in:<\/span>/);
+  assert.doesNotMatch(book, /<button class="chip"(?! type="button")/);
+});
+
+test("with a moss that does not check the form, Pay with no time chosen says to choose one and sends nothing", async () => {
+  const { handlers, view } = await bookScreens({ name: "Guard", per_hour: 10000, hours: { min: 4, max: 6 } });
+  handlers.form({ preventDefault() {}, target: { querySelector: () => ({}) } });
+  assert.match(view.innerHTML, /<span class="err moss-form__error" id="err-start">Choose a time\.<\/span>/);
+});
 
 test("the hour stepper stops at the longest booking the published offer allows", async () => {
   const { book } = await bookScreens({ name: "Guard", per_hour: 10000, hours: { min: 4, max: 4 } });

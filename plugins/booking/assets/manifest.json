@@ -1,6 +1,6 @@
 {
   "name": "booking",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "display_name": "Booking",
   "icon": "icon.svg",
   "description": "Let people choose a time, pay and manage a booking on your site",
@@ -13,6 +13,7 @@
         "element": "moss-booking",
         "script": "moss-booking.js",
         "stylesheet": "moss-booking.css",
+        "forms": true,
         "attributes": [
           {
             "key": "page",
