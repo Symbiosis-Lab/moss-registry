@@ -71,7 +71,7 @@ async function run(names: string[], options: Record<string, unknown> = {}) {
 const HELD = "2128165220023414784";
 async function rewrite(names: string[], options: Record<string, unknown> = {}) {
   x = await start({ pictures: PICTURES, existing: { [HELD]: { title: "Old", content_state: { blocks: [], entity_map: [] }, lifecycle: options.lifecycle } }, ...options });
-  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => realFetch(x.local(url), init));
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => url.includes("command=INIT") && options.noUploads ? new Response("", { status: 503 }) : realFetch(x.local(url), init));
   return update_copy({ ...job(names, "b.jpg"), op: "update", previous: { id: HELD, url: draftAddress(HELD) } });
 }
 
@@ -205,8 +205,8 @@ describe("an X article made through X's web calls", () => {
     expect(result.success).toBe(false);
   });
 
-  it("finishes in the editor a draft X says is unpublished but will not take", async () => {
-    await rewrite(["a.png"], { answers: { articleentity_update_content_state: null } });
+  it.each([{ answers: { articleentity_update_content_state: null } }, { noUploads: true }])("finishes in the editor a draft X says is unpublished but will not take: %j", async (over) => {
+    await rewrite(["a.png"], over);
     expect(seen.fills.length).toBeGreaterThan(0);
     expect(seen.opened).toEqual([draftAddress(HELD)]);
   });
