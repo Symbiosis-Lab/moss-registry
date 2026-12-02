@@ -120,6 +120,7 @@ const ARTICLES = {
     editor: {
       title: '#article-editor-headline__textarea, textarea[placeholder="Title"]',
       body: '.ProseMirror[contenteditable="true"], [data-test-article-editor-content-textbox], [contenteditable="true"][aria-placeholder^="Write here"], [contenteditable="true"][data-placeholder^="Write here"]',
+      rehosts: true,
     },
     rules: { tables: "rows" as const },
     // LinkedIn takes a pasted <img> and copies it from the site to its own storage; a pasted image file it ignores.

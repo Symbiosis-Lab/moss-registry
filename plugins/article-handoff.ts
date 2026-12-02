@@ -36,7 +36,7 @@ export interface CoverControl {
   done: string;
 }
 export interface Fill {
-  editor: { body: string; title?: string; ready?: string };
+  editor: { body: string; title?: string; ready?: string; rehosts?: boolean };
   title?: string;
   parts: FillPart[];
   rules?: { headings?: "two-levels"; tables?: "rows"; code?: "paragraphs" };
