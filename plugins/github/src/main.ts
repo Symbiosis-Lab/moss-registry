@@ -20,9 +20,7 @@ import { ensureGitHubRepo } from "./repo-setup";
 import { checkPagesStatus, requestPagesBuild, setCustomDomain, ensurePagesSource, getPages, enforceHttps } from "./github-api";
 import { check_setup } from "./setup";
 
-// ============================================================================
 // GitHub Pages DNS Configuration
-// ============================================================================
 
 /**
  * GitHub Pages A record IP addresses
@@ -61,14 +59,12 @@ function generateDnsTarget(owner: string): DnsTarget {
   return { records };
 }
 
-// ============================================================================
 // Pages Status Polling
-// ============================================================================
 
 /**
  * Poll GitHub Pages API until site is live (max 60s)
  *
- * Feature 21: Check if deployed site is accessible before returning.
+ * Checks that the deployed site is accessible before returning.
  *
  * @param owner - GitHub username
  * @param repo - Repository name
@@ -138,9 +134,7 @@ async function waitForPagesLive(
   return { isLive: false, url: pagesUrl };
 }
 
-// ============================================================================
 // HTTP Reachability Check
-// ============================================================================
 
 /**
  * Check if a URL is reachable via HTTP GET.
@@ -166,10 +160,6 @@ async function checkSiteReachable(
   }
   return false;
 }
-
-// ============================================================================
-// Hook Implementation
-// ============================================================================
 
 /**
  * deploy hook - Deploy to GitHub Pages via git push
@@ -203,7 +193,7 @@ async function deploy(context: DeployContext): Promise<HookResult> {
   console.log(`   Using git: ${gitPath}`);
 
   try {
-    // Phase 0.5: Early validation using context.site_files (Bug 13 fix)
+    // Early validation using context.site_files
     // The plugin trusts moss to provide site_files - no need to call listFiles()
     if (!context.site_files || context.site_files.length === 0) {
       const msg = "Site directory is empty. Please build your site first.";
@@ -218,7 +208,7 @@ async function deploy(context: DeployContext): Promise<HookResult> {
       return { success: false, message: msg };
     }
 
-    // Phase 0: the account, before anything that needs it. Signing in is the
+    // The account comes first, before anything that needs it. Signing in is the
     // setup gate's job — `check_setup` ran on the Publish click and offered
     // the button — so reaching here without a token means the token stopped
     // working since. Say so and stop; a login behind a progress bar is the
@@ -235,7 +225,7 @@ async function deploy(context: DeployContext): Promise<HookResult> {
       return { success: false, message: msg };
     }
 
-    // Phase 1: Determine deploy target from git state (single source of truth)
+    // Determine deploy target from git state (single source of truth)
     let owner: string;
     let repoName: string;
     let wasFirstSetup = false;
@@ -270,17 +260,17 @@ async function deploy(context: DeployContext): Promise<HookResult> {
       console.log("   Browser closed - continuing deployment in background");
     }
 
-    // Phase 2: Verify repository exists (fail fast with clear error)
+    // Verify repository exists (fail fast with clear error)
     await verifyRepoExists(owner, repoName, token);
 
     // The deploy's slow tail (the Pages-API liveness check) is reported as it
     // happens. moss counts a host call in flight as
-    // activity (ADR-072), so nothing has to be said to stay alive.
+    // activity, so nothing has to be said to stay alive.
     let deployResult: DeployResult = { orphanSha: "", treeChanged: false };
 
     // Use context.domain from DeployContext (populated by Rust from .moss/config.toml).
     // Fall back to GitHub Pages API safety net if local config is missing
-    // (e.g., iCloud sync corruption, manual edit, or config lost).
+    // (e.g., a synced-folder conflict, manual edit, or config lost).
     let domain = context.domain;
     if (!domain) {
       try {
@@ -340,9 +330,9 @@ async function deploy(context: DeployContext): Promise<HookResult> {
       console.log(`   Site URL: ${displayUrl}`);
     }
 
-    // Phase 9: Two-stage deployment verification
-    // Stage 1: GitHub API build status (uses github.io URL)
-    // Stage 2: HTTP reachability check against displayUrl (verifies actual access)
+    // Two-step deployment verification
+    // First: GitHub API build status (uses github.io URL)
+    // Then: HTTP reachability check against displayUrl (verifies actual access)
     let isLive = false;
     let liveError: string | undefined;
     if (deployed) {
@@ -416,7 +406,7 @@ async function deploy(context: DeployContext): Promise<HookResult> {
       toastActions = [{ label: "View site", url: displayUrl }];
     }
 
-    // Phase 10: Final progress message based on scenario
+    // Final progress message based on scenario
     const progressMsg = wasFirstSetup
       ? "GitHub Pages configured!"
       : deployed
@@ -490,14 +480,12 @@ async function deploy(context: DeployContext): Promise<HookResult> {
   }
 }
 
-// ============================================================================
 // configure_domain Hook Implementation
-// ============================================================================
 
 /**
  * configure_domain hook - Set custom domain on GitHub Pages via API
  *
- * Called after moss-seta configures DNS records. This hook tells GitHub
+ * Called after moss hosting configures DNS records. This hook tells GitHub
  * about the custom domain so GitHub Pages serves content on it.
  *
  * Uses the GitHub Pages API: PUT /repos/{owner}/{repo}/pages { cname: domain }
@@ -550,7 +538,7 @@ async function configure_domain(context: ConfigureDomainContext): Promise<HookRe
     }
 
     if (!pages.cname || pages.cname.toLowerCase() !== domain.toLowerCase()) {
-      // Phase 1: CNAME not set (or wrong) — set it without HTTPS
+      // CNAME not set (or wrong) — set it without HTTPS
       console.log(`   Setting CNAME to "${domain}" on ${owner}/${repo}...`);
       await setCustomDomain(owner, repo, token, domain);
       console.log(`   Custom domain "${domain}" configured on GitHub Pages`);
@@ -561,7 +549,7 @@ async function configure_domain(context: ConfigureDomainContext): Promise<HookRe
     }
 
     if (!pages.https_enforced) {
-      // Phase 2: CNAME is set, but HTTPS not enforced — try to enforce
+      // CNAME is set, but HTTPS not enforced — try to enforce
       console.log(`   CNAME already set. Enforcing HTTPS...`);
       const enforced = await enforceHttps(owner, repo, token);
       if (enforced) {
@@ -587,10 +575,6 @@ async function configure_domain(context: ConfigureDomainContext): Promise<HookRe
     };
   }
 }
-
-// ============================================================================
-// Plugin Export
-// ============================================================================
 
 /**
  * Plugin object exported as global for the moss plugin runtime

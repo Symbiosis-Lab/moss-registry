@@ -5,10 +5,6 @@
  * Used for repository creation and availability checking.
  */
 
-// ============================================================================
-// Types
-// ============================================================================
-
 /**
  * GitHub user information
  */
@@ -50,7 +46,7 @@ export interface RepoAvailabilityResult {
 
 /**
  * GitHub Pages deployment status
- * Feature 21: Used to check if a deployed site is live
+ * Used to check if a deployed site is live
  */
 export interface PagesStatus {
   /** Deployment status: built, building, errored, or unknown */
@@ -74,19 +70,11 @@ export interface PagesConfig {
   https_enforced: boolean;
 }
 
-// ============================================================================
-// API Constants
-// ============================================================================
-
 export const GITHUB_API_BASE = "https://api.github.com";
 export const GITHUB_API_HEADERS = {
   Accept: "application/vnd.github.v3+json",
   "User-Agent": "moss-GitHub-Deployer",
 };
-
-// ============================================================================
-// API Functions
-// ============================================================================
 
 /**
  * Get the authenticated user's information
@@ -249,7 +237,7 @@ export async function getRepoSshUrl(
 /**
  * Check if a repository exists for a given owner
  *
- * Feature 20: Used to check if {username}.github.io already exists
+ * Used to check if {username}.github.io already exists
  * before auto-creating it.
  *
  * @param owner - Repository owner (username or org)
@@ -280,7 +268,7 @@ export async function checkRepoExists(
 /**
  * Check GitHub Pages deployment status
  *
- * Feature 21: Used to verify if a deployed site is live.
+ * Used to verify if a deployed site is live.
  * Uses GET /repos/{owner}/{repo}/pages/builds/latest
  *
  * @see https://docs.github.com/en/rest/pages/pages
@@ -490,9 +478,7 @@ export async function setCustomDomain(
   );
 }
 
-// ============================================================================
 // Pages Source Configuration
-// ============================================================================
 
 /**
  * Result of ensuring GitHub Pages source is configured correctly
@@ -566,9 +552,7 @@ export async function ensurePagesSource(
   }
 }
 
-// ============================================================================
 // Validation Helpers
-// ============================================================================
 
 /**
  * Check if a repository name is valid

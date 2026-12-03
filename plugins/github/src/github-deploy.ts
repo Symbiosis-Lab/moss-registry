@@ -11,10 +11,6 @@ import { GITHUB_API_BASE, GITHUB_API_HEADERS } from "./github-api";
 import { executeBinary, listSiteFilesWithSizes, type ExecuteOptions, type ExecuteResult } from "@symbiosis-lab/moss-api";
 import { parseGitHubUrl, isSameGitHubRepo } from "./git";
 
-// ============================================================================
-// Types
-// ============================================================================
-
 /**
  * Progress callback: (percent 0-100, message).
  * Percent reflects weighted phase position, not linear file count.
@@ -31,10 +27,6 @@ export interface DeployResult {
   treeChanged: boolean;
 }
 
-// ============================================================================
-// Internal Helpers
-// ============================================================================
-
 /**
  * Parse an error response body for a human-readable message.
  */
@@ -47,10 +39,6 @@ async function parseErrorMessage(response: Response): Promise<string> {
   }
 }
 
-
-// ============================================================================
-// API Functions
-// ============================================================================
 
 /**
  * Verify that a repository exists on GitHub.
@@ -117,9 +105,7 @@ export async function verifyRepoExists(
   }
 }
 
-// ============================================================================
 // Git Origin Helpers
-// ============================================================================
 
 /**
  * Read the deploy target from the project's .git origin remote.
@@ -139,16 +125,11 @@ export async function getOriginOwnerRepo(gitPath: string = "git"): Promise<{ own
   return parseGitHubUrl(result.stdout.trim());
 }
 
-// ============================================================================
-// Constants
-// ============================================================================
-
 /** GitHub's per-file size limit: 100 MB */
 const MAX_FILE_SIZE = 100 * 1024 * 1024;
 
 // ============================================================================
 // Git Push Deploy
-// ============================================================================
 
 /**
  * Options for deploying via git push.
@@ -275,7 +256,7 @@ export async function deployViaGitPush(options: DeployViaGitPushOptions): Promis
     return r.stdout;
   }
 
-  // ── Pre-flight: Check site files for 100MB limit ──────────────────────
+  // Pre-flight: Check site files for 100MB limit
   onProgress(0, "Preparing deploy...");
 
   const siteFiles = await listSiteFilesWithSizes();
