@@ -2,9 +2,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // @ts-expect-error plain JavaScript, shared with the syndication harness
 import { IDS, SESSION, start } from "../../../../harness/syndication/providers/xcom.mjs";
 import { pool } from "../../../article-handoff";
+import { refuseUnlisted } from "../../../manifest-hosts";
+import manifest from "../../assets/manifest.json";
 type StandIn = Awaited<ReturnType<typeof start>>;
 let x: StandIn;
 const realFetch = globalThis.fetch;
+/** Each call reaches the stand-in only where moss would let the plugin reach the host. */
+const local = (url: string) => {
+  refuseUnlisted(manifest, url, "site.example");
+  return x.local(url);
+};
 const seen = { opened: [] as string[], fills: [] as { parts: unknown[] }[], toasts: [] as string[], order: [] as string[], files: {} as Record<string, string>, ct0: "" };
 
 vi.mock("@symbiosis-lab/moss-api", () => ({
@@ -14,13 +21,13 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
     { name: "twid", value: SESSION.twid },
   ],
   fetchUrl: async (url: string) => {
-    const r = await realFetch(x.local(url));
+    const r = await realFetch(local(url));
     return { ok: r.ok, contentType: r.headers.get("content-type"), body: new Uint8Array(await r.arrayBuffer()) };
   },
   httpPostMultipart: async (url: string, parts: { files: { field: string; filename: string; contentType: string; contentBase64: string }[] }, options: { headers: Record<string, string> }) => {
     const form = new FormData();
     for (const f of parts.files) form.append(f.field, new Blob([Buffer.from(f.contentBase64, "base64")], { type: f.contentType }), f.filename);
-    const r = await realFetch(x.local(url), { method: "POST", headers: options.headers, body: form });
+    const r = await realFetch(local(url), { method: "POST", headers: options.headers, body: form });
     const body = new Uint8Array(await r.arrayBuffer());
     return { status: r.status, ok: r.ok, contentType: r.headers.get("content-type"), body, text: () => new TextDecoder().decode(body) };
   },
@@ -64,14 +71,14 @@ function job(names: string[], cover?: string) {
 
 async function run(names: string[], options: Record<string, unknown> = {}) {
   x = await start({ pictures: PICTURES, ...options });
-  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => realFetch(x.local(url), init));
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => realFetch(local(url), init));
   return publish_copy(job(names, options.cover as string | undefined));
 }
 
 const HELD = "2128165220023414784";
 async function rewrite(names: string[], options: Record<string, unknown> = {}) {
   x = await start({ pictures: PICTURES, existing: { [HELD]: { title: "Old", content_state: { blocks: [], entity_map: [] }, lifecycle: options.lifecycle } }, ...options });
-  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => url.includes("command=INIT") && options.noUploads ? new Response("", { status: 503 }) : realFetch(x.local(url), init));
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => url.includes("command=INIT") && options.noUploads ? new Response("", { status: 503 }) : realFetch(local(url), init));
   return update_copy({ ...job(names, "b.jpg"), op: "update", previous: { id: HELD, url: draftAddress(HELD) } });
 }
 
@@ -134,7 +141,7 @@ describe("an X article made through X's web calls", () => {
   // The owner's build 34 send: the first style was italic, and X refused the body for it.
   it("writes italic, links, code and rules as X's own editor does, so X takes the body", async () => {
     x = await start({ pictures: PICTURES });
-    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => realFetch(x.local(url), init));
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => realFetch(local(url), init));
     const base = job(["a.png"]);
     base.article.blocks.unshift({ html: '<p><em>TIME</em> <u>and</u> <code>x()</code> <a href="https://example.org/">link</a> <del>gone</del></p><pre><code>a ``` b\n  c\n</code></pre><hr><p>End.</p>' });
     await publish_copy(base);

@@ -45,6 +45,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   }),
   getPluginCookie: vi.fn(async () => x.jar()),
   httpGet: vi.fn(async (url: string, opts: { headers: Record<string, string> }) => {
+    refuseUnlisted(manifest, url);
     x.asked.push({ url, headers: opts.headers });
     const { status, body } = x.answer?.(opts.headers) ?? x.settings;
     return { status, ok: status < 300, text: () => JSON.stringify(body) };
@@ -58,6 +59,8 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
 }));
 
 import { readFileSync } from "node:fs";
+import { refuseUnlisted } from "../../../manifest-hosts";
+import manifest from "../../assets/manifest.json";
 import XcomPlugin, { copy_account, find_copy, login, publish_copy, type CopyJob } from "../main";
 
 const LOGIN = "https://x.com/i/flow/login";

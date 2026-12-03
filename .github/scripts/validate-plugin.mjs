@@ -457,6 +457,12 @@ if (manifest?.entry) {
       fail(`${id}: bundle references __TAURI_INTERNALS__ — use the moss-api SDK instead`);
     }
 
+    // moss refuses a read of the site itself unless the manifest asks for it,
+    // and the article hand-off (its event names it) reads the article's pictures there.
+    if (bundle.includes("article-handoff:copied") && manifest.network?.site !== true) {
+      fail(`${id}: the bundle hands an article to an editor with the site's own pictures, so the manifest needs "network": { "site": true }; without it moss refuses to read them`);
+    }
+
     // Sign out runs the plugin's `logout`; moss treats a missing one as
     // nothing to do, so a channel with sign-in and no logout ships with a
     // sign-out that leaves the plugin's own session behind.

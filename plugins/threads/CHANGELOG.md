@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4
+
+- Signing in works again: moss refused the call that collects the sign-in from moss's server.
+
 ## 0.2.3
 
 - A failed check no longer talks about publication.

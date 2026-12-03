@@ -32,6 +32,7 @@ Recovery reads recorded ids with `GET /{thread_id}`, or checks at most 100 recen
 ## Network access
 
 - `https://graph.threads.net/v1.0`: `POST /me/threads`, `POST /me/threads_publish`, container readiness and published-post `GET /{id}`, `GET /me/threads` for bounded recovery, and `DELETE /{thread_id}`.
+- `https://api.mosspub.com/connect/threads/claim`, once per sign-in: moss's server exchanges the sign-in with Threads, and the plugin collects the token there.
 - The hidden `api` setting accepts only that HTTPS origin or an explicit `http://127.0.0.1[:port]` stand-in. The origin is checked before reading `access_token`; credentials are carried only in an Authorization header, never query strings or returned error messages.
 - Requests specify `redirect: "error"`. **Host limitation:** moss `origin/develop` at `29b3b79c8f2830c568972f4b9fc8603066232f95` ignores this fetch option (`engine/fetch_shim.rs`) and uses an agent with redirects enabled (`plugins/runtime/download.rs`, `system/proxy.rs`). Plugin unit tests do not establish redirect refusal in that host. Host enforcement needs separate review/fix before the credential boundary can be certified for live use.
 

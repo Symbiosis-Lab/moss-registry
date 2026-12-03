@@ -1,6 +1,6 @@
 {
   "name": "threads",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "display_name": "Threads",
   "description": "Post copies of your site to Threads, linked back to the original",
   "author": "Symbiosis Lab",
@@ -9,7 +9,8 @@
   "entry": "main.bundle.js",
   "network": {
     "hosts": [
-      "graph.threads.net"
+      "graph.threads.net",
+      "api.mosspub.com"
     ]
   },
   "icon": "icon.svg",

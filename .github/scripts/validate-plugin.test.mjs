@@ -106,6 +106,22 @@ test("a code plugin declares its network hosts, each named in the README", () =>
   assert.equal(askedAtSignIn.ok, true, askedAtSignIn.out);
 });
 
+test("a plugin that hands over an article's pictures may read the site", () => {
+  const handsOver = (network) => jsPlugin(({ dir, manifest }) => {
+    manifest.network = network;
+    writeFileSync(join(dir, "dist", "main.bundle.js"), 'var JsPlugin = {}; var COPIED = "article-handoff:copied";');
+  });
+  const without = handsOver({ hosts: [] });
+  const with_ = handsOver({ hosts: [], site: true });
+  try {
+    assert.match(validate(without.dir).out, /the manifest needs "network": \{ "site": true \}/);
+    assert.equal(validate(with_.dir).ok, true, validate(with_.dir).out);
+  } finally {
+    without.cleanup();
+    with_.cleanup();
+  }
+});
+
 test("a built JavaScript plugin passes", () => {
   const p = jsPlugin();
   try {

@@ -18,6 +18,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   get fillEditor() { return site.fill; },
   fetchUrl: undefined,
   httpPost: vi.fn(async (url: string, body: unknown, opts: { headers: Record<string, string> }) => {
+    refuseUnlisted(manifest, url);
     site.posted.push({ url, body, cookie: opts.headers.cookie });
     return { status: site.draft.status, ok: site.draft.status < 300, text: () => JSON.stringify(site.draft.body) };
   }),
@@ -36,6 +37,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   }),
   getPluginCookie: vi.fn(async () => site.jar()),
   httpGet: vi.fn(async (url: string, opts: { headers: Record<string, string> }) => {
+    refuseUnlisted(manifest, url);
     site.asked.push({ url, headers: opts.headers });
     const { status, body } = site.profile;
     return { status, ok: status < 300, text: () => JSON.stringify(body) };
@@ -48,6 +50,8 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   writePluginFile: vi.fn(async (path: string, content: string) => { site.files[path] = content; }),
 }));
 
+import { refuseUnlisted } from "../../../manifest-hosts";
+import manifest from "../../assets/manifest.json";
 import SubstackPlugin, { copy_account, find_copy, login, makeDraft, publish_copy, update_copy, type CopyJob } from "../main";
 
 const SIGN_IN = "https://substack.com/sign-in";

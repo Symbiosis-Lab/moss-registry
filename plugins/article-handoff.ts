@@ -394,11 +394,12 @@ async function fillIn(api: PanelApi, at: string, shape: EditorShape, article: Ar
       return api.fillEditor!(job);
     }
   };
-  const [parts, cover] = await reading;
+  const [parts, { cover, unread }] = await reading;
   // The cover is a picture the editor holds on the page until it saves, so it goes with the last fill, after any move.
   const withCover = async (f: Omit<Fill, "editor" | "rules">) => {
     const answer = await fill(cover ? { ...f, cover } : f);
-    return cover && answer.result === "filled" && answer.cover !== "placed" ? { ...answer, missing: [...answer.missing, cover.picture.url] } : answer;
+    const left = cover && answer.cover !== "placed" ? cover.picture.url : unread;
+    return left && answer.result === "filled" ? { ...answer, missing: [...answer.missing, left] } : answer;
   };
   if (!shape.draftAddress) return { answer: await withCover({ title: article.title, parts }), closed };
   const titled = await fill({ title: article.title, parts: [], more: true });
@@ -411,13 +412,14 @@ async function fillIn(api: PanelApi, at: string, shape: EditorShape, article: Ar
   return { answer: { ...body, missing: [...titled.missing, ...body.missing] }, closed };
 }
 
-/** The cover as the editor's control takes it, or null: none, no editor control, or a kind it does not take (named before the panel opens). One that cannot be read goes with no bytes and comes back missing. */
-async function coverPicture(api: Pick<PanelApi, "fetchUrl">, article: Article, shape: EditorShape): Promise<Fill["cover"] | null> {
-  if (!article.cover || !shape.cover || !api.fetchUrl) return null;
+/** The cover as the editor's control takes it; none where the article or the editor has none, or of a kind it does not take (named before the panel opens). One that cannot be read is `unread`: the control is never opened with nothing to give it. */
+async function coverPicture(api: Pick<PanelApi, "fetchUrl">, article: Article, shape: EditorShape): Promise<{ cover?: Fill["cover"]; unread?: string }> {
+  if (!article.cover || !shape.cover || !api.fetchUrl) return {};
   const { takes, ...control } = shape.cover;
-  if (!taken(takes, pictureName(article.cover))) return null;
+  if (!taken(takes, pictureName(article.cover))) return {};
   const p = await readPicture(api, article.cover);
-  return { ...control, picture: { url: p.url, name: p.name, type: p.type, base64: p.bytes ? base64(p.bytes) : "" } };
+  if (!p.bytes?.length) return { unread: p.url };
+  return { cover: { ...control, picture: { url: p.url, name: p.name, type: p.type, base64: base64(p.bytes) } } };
 }
 
 /** The cover a fill cannot place and the draft does not hold. */

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.4
+
+- An article's cover can be read from your site. Before, moss refused the read, and the cover step ran with nothing to give LinkedIn.
+- A cover that can't be read is listed as not placed, and LinkedIn's upload control is left alone.
+- Signing in shows your LinkedIn name. Before, moss refused the call that reads it, and the sign-in failed.
+
 ## 0.4.3
 
 - The article goes in as soon as LinkedIn has made its draft, not always 15 seconds later.

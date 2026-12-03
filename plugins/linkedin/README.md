@@ -33,4 +33,5 @@ When a post changes, a copy moss posted has its text edited in place, and the ca
 - `https://www.linkedin.com`, in moss's panel: LinkedIn's sign-in page, its composer and its article editor.
 - `https://www.linkedin.com/voyager/api/me`, once per sign-in, sent with the panel's LinkedIn session, to read your member id and profile name for the settings. It is the call linkedin.com's own pages make. LinkedIn restricts accounts it takes for automated, so this request is never repeated or retried; otherwise moss reads only whether the panel holds a session, and uses the profile recorded at sign-in, with nothing sent to LinkedIn.
 - `https://api.linkedin.com`, with an access token: `GET /v2/userinfo` for your member id, and `POST` and `DELETE` on `/rest/posts` for your own posts.
-- Nothing else. The plugin reads no page and calls no other service.
+- Your site's own address: an article's cover and pictures, fetched to put them into the editor as files.
+- Nothing else. The plugin reads no other page and calls no other service.

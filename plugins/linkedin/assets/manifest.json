@@ -1,6 +1,6 @@
 {
   "name": "linkedin",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "display_name": "LinkedIn",
   "description": "Post a copy of each new post to your LinkedIn profile, linked back to your site",
   "author": "Symbiosis Lab",
@@ -9,8 +9,10 @@
   "entry": "main.bundle.js",
   "network": {
     "hosts": [
+      "www.linkedin.com",
       "api.linkedin.com"
-    ]
+    ],
+    "site": true
   },
   "global_name": "LinkedinPlugin",
   "icon": "icon.svg",

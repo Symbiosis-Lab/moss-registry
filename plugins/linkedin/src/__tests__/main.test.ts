@@ -22,7 +22,10 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
     const { fill } = site;
     return fill && (async (f: { editor: { body: string } }) => (f.editor.body === "body" ? { result: "filled", placed: 0, missing: [], url: site.at } : fill(f)));
   },
-  fetchUrl: vi.fn(async (url: string) => (url in pictures ? { ok: true, contentType: pictures[url], body: new Uint8Array([1, 2, 3]) } : { ok: false, contentType: null, body: new Uint8Array() })),
+  fetchUrl: vi.fn(async (url: string) => {
+    refuseUnlisted(manifest, url);
+    return url in pictures ? { ok: true, contentType: pictures[url], body: new Uint8Array([1, 2, 3]) } : { ok: false, contentType: null, body: new Uint8Array() };
+  }),
   showToast: vi.fn(async () => {}),
   getSecret: vi.fn(async (k: string) => secrets[k] ?? null),
   openBrowser: vi.fn(async (url: string, options?: unknown) => { panel.opened.push(url); panel.options.push(options); return { closed: panel.closed }; }),
@@ -40,6 +43,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   }),
   getPluginCookie: vi.fn(async () => site.jar()),
   httpGet: vi.fn(async (url: string, opts: { headers: Record<string, string> }) => {
+    refuseUnlisted(manifest, url);
     site.asked.push({ url, headers: opts.headers });
     const { status, body } = site.me;
     return { status, ok: status < 300, text: () => JSON.stringify(body) };
@@ -52,6 +56,8 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   writePluginFile: vi.fn(async (path: string, content: string) => { site.files[path] = content; }),
 }));
 
+import { refuseUnlisted } from "../../../manifest-hosts";
+import manifest from "../../assets/manifest.json";
 import { getPluginCookie, getSecret } from "@symbiosis-lab/moss-api";
 import LinkedinPlugin, { copy_account, delete_copy, littleText, login, publish_copy, update_copy, type CopyJob } from "../main";
 
@@ -375,6 +381,20 @@ describe("an article", () => {
       expect(jobs[1].more).toBeUndefined();
       expect(jobs[1].cover).toMatchObject({ open: "text:Upload from computer", field: "#media-editor-file-selector__file-input", picture: { name: "river.jpg", base64: "AQID" } });
       expect(r).toEqual({ success: true, copy: { handoff: { text: "", open_url: draft, id: "7" } } });
+    }, 20000);
+
+    it("that cannot be read is named missing, and LinkedIn's upload control is never opened for it", async () => {
+      const unread = "https://notes.example.org/covers/gone.jpg";
+      fakeLinkedin();
+      const jobs: { cover?: unknown }[] = [];
+      site.fill = async (f) => {
+        jobs.push(f as never);
+        site.at = draft;
+        return { result: "filled", placed: 0, missing: [], url: draft };
+      };
+      const r = await publish_copy(job({ form: "long", parts: [], article: { ...article, cover: unread } }));
+      expect(jobs.map((j) => j.cover)).toEqual([undefined, undefined]);
+      expect(r.copy?.handoff?.missing).toEqual([unread]);
     }, 20000);
 
     it("names a GIF cover before the panel opens, and sends none", async () => {
