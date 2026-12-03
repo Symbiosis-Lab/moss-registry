@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.5
+
+- moss gives LinkedIn each picture in an article as a file. Before, they went in as links to your site, and the pictures did not arrive. Needs moss 0.15.33; on an older one the pictures are named as not placed.
+
 ## 0.4.4
 
 - An article's cover can be read from your site. Before, moss refused the read, and the cover step ran with nothing to give LinkedIn.

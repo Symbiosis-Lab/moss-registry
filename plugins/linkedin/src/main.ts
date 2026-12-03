@@ -120,11 +120,10 @@ const ARTICLES = {
     editor: {
       title: '#article-editor-headline__textarea, textarea[placeholder="Title"]',
       body: '.ProseMirror[contenteditable="true"], [data-test-article-editor-content-textbox], [contenteditable="true"][aria-placeholder^="Write here"], [contenteditable="true"][data-placeholder^="Write here"]',
-      rehosts: true,
     },
     rules: { tables: "rows" as const },
-    // LinkedIn takes a pasted <img> and copies it from the site to its own storage; a pasted image file it ignores.
-    pictures: "inline" as const,
+    // Its editor kept no <img> from a paste; where it ignores a pasted file too, the app drops the file on it.
+    pictures: "files" as const,
     draftAddress: /^https:\/\/www\.linkedin\.com\/article\/edit\/\d+/,
     // Its "Upload from computer" opens a dialog with the file field; the remove button shows once the cover is set.
     cover: {

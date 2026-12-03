@@ -317,9 +317,10 @@ describe("an article", () => {
     await sent;
   }, 20000);
 
-  it("puts each picture into the body as an <img> LinkedIn copies from the site, never as a pasted file", async () => {
+  it("hands over each picture in the text as a file with its bytes, never as an <img> in the paste", async () => {
     fakeLinkedin();
-    const jobs: { title?: string; editor: { rehosts?: boolean }; parts: ({ html: string } | { picture: unknown })[] }[] = [];
+    pictures["https://notes.example.org/river.png"] = "image/png";
+    const jobs: { title?: string; parts: ({ html: string } | { picture: unknown })[] }[] = [];
     const draft = "https://www.linkedin.com/article/edit/7/";
     site.fill = async (f) => {
       jobs.push(f as never);
@@ -334,12 +335,11 @@ describe("an article", () => {
     };
     const r = await publish_copy(job({ form: "long", parts: [], article }));
     expect(jobs.map((j) => j.title)).toEqual(["On rivers", undefined]);
-    expect(jobs[1].parts).toEqual([{ html: "<p>Long.</p>" }, { html: '<figure><img src="https://notes.example.org/river.png" alt="A river"></figure>' }]);
-    expect(jobs[1].editor.rehosts).toBe(true);
+    expect(jobs[1].parts).toEqual([{ html: "<p>Long.</p>" }, { picture: { url: "https://notes.example.org/river.png", name: "river.png", type: "image/png", base64: "AQID" } }]);
     expect(r).toEqual({ success: true, copy: { handoff: { text: "", open_url: draft, id: "7" } } });
   }, 20000);
 
-  it("names the inline pictures LinkedIn dropped from the paste, beside the draft it made", async () => {
+  it("names the pictures LinkedIn did not take, beside the draft it made", async () => {
     fakeLinkedin();
     const draft = "https://www.linkedin.com/article/edit/7/";
     const gif = "https://notes.example.org/loop.gif";
