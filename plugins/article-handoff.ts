@@ -59,7 +59,16 @@ export interface FillAnswer {
 export interface HandoffResult {
   success: boolean;
   message?: string;
-  copy: { handoff?: { text: string; open_url: string; id?: string; missing?: string[] }; refused?: { cause: "content"; message: string }; absent?: boolean };
+  copy: {
+    /** The published copy; its address is its id, since moss does not edit one. */
+    id?: string;
+    url?: string;
+    handoff?: { text: string; open_url: string; id?: string; missing?: string[]; scheduled?: boolean };
+    /** The network was asked for the draft by its id and called it one. */
+    draft?: boolean;
+    refused?: { cause: "content"; message: string };
+    absent?: boolean;
+  };
 }
 
 /** `id` is the draft's, when the network made one: the next send reopens it. `missing`: the addresses of the pictures the editor did not take. */
@@ -67,6 +76,16 @@ export const handoffResult = (url: string, id?: string, missing: string[] = []):
   success: true,
   copy: { handoff: { text: "", open_url: url, ...(id ? { id } : {}), ...(missing.length ? { missing } : {}) } },
 });
+
+/** Where the network says an article stands that was asked for by its draft's id. */
+export type Standing = "draft" | "scheduled" | { url: string };
+
+/** `find_copy`'s answer for the draft `at`. Only "draft" lets moss write into it. */
+export function foundStanding(at: { id: string; url: string }, standing: Standing): HandoffResult {
+  if (typeof standing === "object") return { success: true, copy: { id: standing.url, url: standing.url } };
+  const { copy } = handoffResult(at.url, at.id);
+  return { success: true, copy: standing === "draft" ? { ...copy, draft: true } : { handoff: { ...copy.handoff!, scheduled: true } } };
+}
 
 /** A copy the author listed by its address under `syndicated:`: moss keeps the address as its id, and no API takes one. */
 export const listedByAddress = (previous: { id: string; url: string }) => previous.id === previous.url;

@@ -7,7 +7,7 @@
  */
 
 import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, httpPost, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
-import { handoffResult, listedByAddress, updateArticle, writeArticle, type Article } from "../../article-handoff";
+import { foundStanding, handoffResult, listedByAddress, updateArticle, writeArticle, type Article, type HandoffResult, type Standing } from "../../article-handoff";
 import { panelAccount, panelSignIn, panelSignOut, SessionEnded, SignInRefused, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface CopyJob {
@@ -24,12 +24,7 @@ export interface CopyJob {
 export interface CopyResult {
   success: boolean;
   message?: string;
-  copy?: {
-    id?: string;
-    url?: string;
-    refused?: { cause: "auth" | "content" | "rate" | "network" | "locked" | "unknown"; message?: string };
-    handoff?: { text: string; open_url?: string; id?: string };
-  } | null;
+  copy?: (Omit<HandoffResult["copy"], "refused"> & { refused?: { cause: "auth" | "content" | "rate" | "network" | "locked" | "unknown"; message?: string } }) | null;
 }
 
 const unset = (message: string): CopyResult => ({ success: false, message, copy: { refused: { cause: "auth", message } } });
@@ -90,16 +85,15 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
 
 /**
  * Fill the draft an earlier send left again. A post known by its address is
- * published, and moss does not edit it; one Substack shows under the draft's id,
- * or whose id cannot be asked about, is opened with nothing put into it. No
- * `gone`: Substack's answer for a deleted draft is not known, so a draft that
- * cannot be filled is a failure.
+ * published, and moss does not edit it; one Substack does not call a draft is
+ * opened with nothing put into it. No `gone`: Substack's answer for a deleted
+ * draft is not known, so a draft that cannot be filled is a failure.
  */
 export async function update_copy(job: CopyJob): Promise<CopyResult> {
   const url = editor(job);
   if (typeof url !== "string") return url;
   if (job.previous && listedByAddress(job.previous)) return { success: false, copy: { refused: { cause: "locked" } } };
-  return updateArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, { name: "Substack", url, fill: FILL }, job.previous, undefined, async (p) => ((await publishedAt(job, url, p.id)) ? null : p));
+  return updateArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, { name: "Substack", url, fill: FILL }, job.previous, undefined, async (p) => ((await standing(job, url, p.id)) === "draft" ? p : null));
 }
 
 const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&");
@@ -117,19 +111,42 @@ async function publishedAt(job: CopyJob, url: string, id: string): Promise<strin
   return post.is_published === false ? null : post.canonical_url;
 }
 
+/**
+ * Where the post with this draft's id stands: by the dashboard's own call with
+ * the panel's session, and by the public post for one that is out. A scheduled
+ * post is unpublished too, so a draft needs its list of schedules, empty.
+ * Anything else is thrown.
+ */
+async function standing(job: CopyJob, url: string, id: string): Promise<Standing> {
+  const cookies = await getPluginCookie();
+  const sid = cookies && sessionOf(cookies);
+  const r = sid ? await httpGet(`${substackHome(job.config, url)}/api/v1/drafts/${encodeURIComponent(id)}`, { headers: { cookie: `substack.sid=${sid}`, accept: "application/json" } }) : null;
+  const d: { id?: unknown; is_published?: unknown; post_date?: unknown; email_sent_at?: unknown; postSchedules?: unknown } | null = r?.ok ? JSON.parse(r.text()) : null;
+  if (d && String(d.id) === id && d.is_published === false) {
+    if (Array.isArray(d.postSchedules)) {
+      if (d.postSchedules.length) return "scheduled";
+      if (d.post_date == null && d.email_sent_at == null) return "draft";
+    }
+  } else {
+    const live = await publishedAt(job, url, id);
+    if (live) return { url: live };
+  }
+  throw new Error(`Substack does not say where the draft stands (${r?.status ?? "signed out"})`);
+}
+
 /** How many of the latest posts are read: the copy is looked for soon after it is published. */
 const LATEST = 20;
 
 /**
- * The post published from the draft, else the one whose body links back to the page. Posts that do not
- * include it say only that it is not among the latest, so the copy keeps
- * waiting; posts that cannot be read say nothing, and that is thrown.
+ * Where the draft stands, by its id and nothing else: another post may link to
+ * the page too. A copy with no draft is the post whose body links back. Posts
+ * that do not include it say only that it is not among the latest, so the copy
+ * keeps waiting; posts that cannot be read say nothing, and that is thrown.
  */
 export async function find_copy(job: CopyJob): Promise<CopyResult> {
   const url = editor(job);
   if (typeof url !== "string") return url;
-  const live = job.previous && !listedByAddress(job.previous) ? await publishedAt(job, url, job.previous.id).catch(() => null) : null;
-  if (live) return { success: true, copy: { id: live, url: live } };
+  if (job.previous && !listedByAddress(job.previous)) return foundStanding(job.previous, await standing(job, url, job.previous.id));
   // The posts API answers on the substack.com address; its /feed redirects to a custom domain moss will not fetch.
   const latest = `${substackHome(job.config, url)}/api/v1/posts?limit=${LATEST}`;
   const r = await fetch(latest);

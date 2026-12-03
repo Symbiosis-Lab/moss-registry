@@ -13,6 +13,8 @@ const site = {
   /** moss's fill; undefined is an app without it: the copy page. */
   fill: undefined as undefined | ((job: { title?: string }) => Promise<{ result: string; placed: number; missing: string[]; url: string }>),
   posted: [] as { url: string; body: unknown; cookie: string }[],
+  /** Substack's answer for the draft `DRAFT`, by the dashboard's call. */
+  held: { status: 200, body: {} as unknown },
 };
 vi.mock("@symbiosis-lab/moss-api", () => ({
   get fillEditor() { return site.fill; },
@@ -39,7 +41,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   httpGet: vi.fn(async (url: string, opts: { headers: Record<string, string> }) => {
     refuseUnlisted(manifest, url);
     site.asked.push({ url, headers: opts.headers });
-    const { status, body } = site.profile;
+    const { status, body } = url === PROFILE ? site.profile : url === `${HOME}/api/v1/drafts/${DRAFT.id}` ? site.held : { status: 404, body: { error: "Not found" } };
     return { status, ok: status < 300, text: () => JSON.stringify(body) };
   }),
   pluginFileExists: vi.fn(async (path: string) => path in site.files),
@@ -61,6 +63,8 @@ const config = () => JSON.parse(site.files["config.json"] ?? "{}");
 
 const HOME = "https://rivers.substack.com";
 const PAGE = "https://example.org/writing/on-rivers/";
+const DRAFT = { id: "225", url: `${HOME}/publish/post/225` };
+const held = (over: object = {}) => ({ status: 200, body: { id: 225, is_published: false, post_date: null, email_sent_at: null, postSchedules: [], ...over } });
 
 function job(over: Partial<CopyJob> = {}): CopyJob {
   return { op: "publish", channel: "substack", post: { url: PAGE, title: "On rivers" }, form: "long", article: { title: "On rivers", html: "<p>Long.</p>" }, config: { publication: `${HOME}/` }, ...over };
@@ -73,18 +77,38 @@ const serve = (status: number, body = "") => vi.stubGlobal("fetch", vi.fn(async 
 beforeEach(() => {
   vi.unstubAllGlobals();
   Object.assign(panel, { pages: [], on: {}, opened: [], closes: 0, closed: Promise.resolve(), waits: [] });
-  Object.assign(site, { jar: () => [], profile: { status: 200, body: { id: 7, handle: "ada", name: "Ada", primaryPublication: { subdomain: "rivers", custom_domain: null } } }, asked: [], files: {}, tasks: [], fill: undefined });
+  Object.assign(site, { jar: () => [], profile: { status: 200, body: { id: 7, handle: "ada", name: "Ada", primaryPublication: { subdomain: "rivers", custom_domain: null } } }, asked: [], files: {}, tasks: [], fill: undefined, held: held() });
 });
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
+const LIVE = `${HOME}/p/on-rivers`;
+const NO_POST: [number, string] = [404, ""];
+const OUT: [number, string] = [200, JSON.stringify({ post: { is_published: true, canonical_url: LIVE } })];
+/** What Substack can answer for `DRAFT`, and for a public post under its id, that is not a draft. */
+const UNTOLD: [string, object, [number, string]][] = [
+  ["unpublished, with a date", { held: held({ post_date: "2026-12-05T09:00:00Z" }) }, NO_POST],
+  ["unpublished, and was mailed", { held: held({ email_sent_at: "2026-12-05T09:00:00Z" }) }, NO_POST],
+  ["unpublished, with no list of schedules", { held: held({ postSchedules: undefined }) }, NO_POST],
+  ["a draft here and published there", { held: held({ postSchedules: undefined }) }, OUT],
+  ["another post", { held: held({ id: 226 }) }, NO_POST],
+  ["published, with no public post", { held: held({ is_published: true }) }, NO_POST],
+  ["published, with a public post that cannot be read", { held: held({ is_published: true }) }, [503, ""]],
+  ["published, with a public answer that has no post", { held: held({ is_published: true }) }, [200, "{}"]],
+  ["of no known state", { held: held({ is_published: undefined }) }, NO_POST],
+  ["not there", { held: { status: 404, body: {} } }, NO_POST],
+  ["refused to this session", { held: { status: 403, body: {} } }, NO_POST],
+  ["not asked for, signed out", { jar: () => [] }, NO_POST],
+];
+const NOT_DRAFTS: typeof UNTOLD = [...UNTOLD, ["scheduled", { held: held({ postSchedules: [{ trigger_at: "2026-12-05T09:00:00Z" }] }) }, NO_POST], ["published", { held: held({ is_published: true }) }, OUT]];
+
 describe("update_copy", () => {
-  beforeEach(() => serve(404));
+  const previous = DRAFT;
+  beforeEach(() => { serve(404); site.jar = signedIn; });
 
   it("fills the draft an earlier send left in the editor again, and makes no second draft", async () => {
-    const previous = { id: "225", url: `${HOME}/publish/post/225` };
     const titles: unknown[] = [];
     site.fill = async (f) => { titles.push(f.title); return { result: "filled", placed: 1, missing: [], url: previous.url }; };
     expect(await update_copy(job({ op: "update", previous }))).toEqual({ success: true, copy: { handoff: { text: "", open_url: previous.url, id: "225" } } });
@@ -92,10 +116,8 @@ describe("update_copy", () => {
   });
 
   it("leaves the draft's subtitle as the person has it when the page is sent again", async () => {
-    const previous = { id: "225", url: `${HOME}/publish/post/225` };
     const article = { title: "On rivers", html: "<p>Long.</p>", description: "Where they begin" };
     const fills: object[] = [];
-    site.jar = signedIn;
     site.fill = async (f) => { fills.push(f); return { result: "filled", placed: 0, missing: [], url: previous.url }; };
     for (const [op, send] of [["update", update_copy], ["publish", publish_copy]] as const) {
       site.posted = [];
@@ -106,16 +128,11 @@ describe("update_copy", () => {
     expect(JSON.stringify(fills)).not.toContain("Where they begin");
   });
 
-  it("puts nothing into an article Substack shows as published, nor into one it cannot tell of, and opens it", async () => {
-    const previous = { id: "225", url: `${HOME}/publish/post/225` };
-    site.fill = vi.fn();
-    for (const answer of [[200, JSON.stringify({ post: { is_published: true, canonical_url: `${HOME}/p/on-rivers` } })], [503, ""], [200, "{}"]] as const) {
-      serve(...answer);
-      panel.opened = [];
-      expect((await update_copy(job({ op: "update", previous }))).success).toBe(false);
-      expect(panel.opened).toEqual([previous.url]);
-      expect(vi.mocked(fetch).mock.calls[0][0]).toBe(`${HOME}/api/v1/posts/by-id/225`);
-    }
+  it.each(NOT_DRAFTS)("puts nothing into an article that is %s, and opens it", async (_, answer, live) => {
+    Object.assign(site, { fill: vi.fn(), ...answer });
+    serve(...live);
+    expect((await update_copy(job({ op: "update", previous }))).success).toBe(false);
+    expect(panel.opened).toEqual([previous.url]);
     expect(site.fill).not.toHaveBeenCalled();
   });
 
@@ -161,7 +178,7 @@ describe("publish_copy", () => {
 });
 
 describe("find_copy", () => {
-  const post = `${HOME}/p/on-rivers`;
+  const post = LIVE;
 
   it("finds the post whose body links back to the page", async () => {
     serve(200, posts(item(`${HOME}/p/other`, `<p>See <a href="https://example.org/">home</a></p>`), item(post, `<p>Originally published on <a href="${PAGE.slice(0, -1)}">Example</a>.</p>`)));
@@ -174,15 +191,39 @@ describe("find_copy", () => {
     expect((await find_copy(job({ op: "find" }))).copy?.url).toBe(post);
   });
 
-  it("finds the post its draft became by the draft's id, however old", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (at: string) => ({ ok: true, status: 200, json: async () => (at.endsWith("/by-id/225") ? { post: { is_published: true, canonical_url: post } } : { posts: [] }) })));
-    expect(await find_copy(job({ op: "find", previous: { id: "225", url: `${HOME}/publish/post/225` } }))).toEqual({ success: true, copy: { id: post, url: post } });
-  });
+  describe("for a draft", () => {
+    const ask = () => find_copy(job({ op: "find", previous: DRAFT }));
+    beforeEach(() => { serve(404); site.jar = signedIn; });
 
-  it("still finds the post by its link when Substack cannot answer for the draft's id", async () => {
-    const listed = JSON.parse(posts(item(post, `<p><a href="${PAGE}">the original</a></p>`)));
-    vi.stubGlobal("fetch", vi.fn(async (at: string) => (at.includes("/by-id/") ? { ok: false, status: 503, json: async () => ({}) } : { ok: true, status: 200, json: async () => listed })));
-    expect((await find_copy(job({ op: "find", previous: { id: "225", url: `${HOME}/publish/post/225` } }))).copy?.url).toBe(post);
+    it("says it is a draft, asked by its id with the panel's session", async () => {
+      expect(await ask()).toEqual({ success: true, copy: { draft: true, handoff: { text: "", open_url: DRAFT.url, id: "225" } } });
+      expect(site.asked).toEqual([{ url: `${HOME}/api/v1/drafts/225`, headers: { cookie: "substack.sid=s%3Asid1", accept: "application/json" } }]);
+    });
+
+    it("says it is scheduled, and not a draft", async () => {
+      site.held = held({ postSchedules: [{ trigger_at: "2026-12-05T09:00:00Z" }] });
+      expect(await ask()).toEqual({ success: true, copy: { handoff: { text: "", open_url: DRAFT.url, id: "225", scheduled: true } } });
+    });
+
+    it.each([["signed in", signedIn], ["signed out", () => []]])("finds the post it became by the same id, %s", async (_, jar) => {
+      Object.assign(site, { jar, held: held({ is_published: true }) });
+      serve(...OUT);
+      expect(await ask()).toEqual({ success: true, copy: { id: LIVE, url: LIVE } });
+      expect(vi.mocked(fetch).mock.calls).toEqual([[`${HOME}/api/v1/posts/by-id/225`]]);
+    });
+
+    it.each(UNTOLD)("says nothing of one that is %s", async (_, answer, live) => {
+      Object.assign(site, answer);
+      serve(...live);
+      await expect(ask()).rejects.toThrow();
+    });
+
+    it("does not take another post that links to the page for it", async () => {
+      site.held = { status: 404, body: {} };
+      const listed = JSON.parse(posts(item(LIVE, `<p><a href="${PAGE}">the original</a></p>`)));
+      vi.stubGlobal("fetch", vi.fn(async (at: string) => (at.includes("/by-id/") ? { ok: false, status: 404, json: async () => ({}) } : { ok: true, status: 200, json: async () => listed })));
+      await expect(ask()).rejects.toThrow("does not say");
+    });
   });
 
   it("keeps waiting when no listed post links back, or shows no body", async () => {
