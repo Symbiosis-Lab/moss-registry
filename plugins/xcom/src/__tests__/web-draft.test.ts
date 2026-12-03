@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // @ts-expect-error plain JavaScript, shared with the syndication harness
 import { IDS, SESSION, start } from "../../../../harness/syndication/providers/xcom.mjs";
 import { pool } from "../../../article-handoff";
@@ -13,6 +13,12 @@ const local = (url: string) => {
   return x.local(url);
 };
 const seen = { opened: [] as string[], fills: [] as { parts: unknown[] }[], toasts: [] as string[], order: [] as string[], files: {} as Record<string, string>, ct0: "" };
+
+/** The refusal is in the log, and no file is left in the site folder. */
+function onlyLogged(refusal: string) {
+  expect(vi.mocked(console.warn).mock.calls.flat()).toContain(`X: ${refusal}`);
+  expect(seen.files).toEqual({});
+}
 
 vi.mock("@symbiosis-lab/moss-api", () => ({
   getPluginCookie: async () => [
@@ -90,7 +96,10 @@ const pictureTypes = (draft: { content_state: ReturnType<typeof contentState> })
   });
 };
 
+beforeEach(() => void vi.spyOn(console, "warn").mockImplementation(() => {}));
+
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   await x?.stop();
   Object.assign(seen, { opened: [], fills: [], toasts: [], order: [], files: {}, ct0: "" });
@@ -118,14 +127,14 @@ describe("an X article made through X's web calls", () => {
     expect(x.state.drafts.size).toBe(0);
     expect(seen.opened[0]).toBe("https://x.com/compose/articles?action=create");
     expect(seen.fills.length).toBeGreaterThan(0);
-    expect(JSON.parse(seen.files["web-draft-probe.json"])).toMatchObject({ op: "articleComposerCreateDraftMutation", status: 404, draft: null });
+    onlyLogged("draft not made through X's web calls: X refused articleComposerCreateDraftMutation (404)");
   });
 
   it("falls back to the editor fill when X answers create in another shape", async () => {
     await run(["a.png"], { answers: { articleentity_create_draft: { article_entity: { rest_id: "1" } } } });
     expect(seen.opened[0]).toBe("https://x.com/compose/articles?action=create");
     expect(seen.fills.length).toBeGreaterThan(0);
-    expect(JSON.parse(seen.files["web-draft-probe.json"]).op).toBe("articleComposerCreateDraftMutation");
+    onlyLogged("draft not made through X's web calls: X refused articleComposerCreateDraftMutation (200)");
   });
 
   it("fills the draft X made in place when X refuses its content, never making a second", async () => {
@@ -135,7 +144,7 @@ describe("an X article made through X's web calls", () => {
     expect(seen.opened[0]).toBe(draftAddress(id));
     expect(seen.fills.length).toBeGreaterThan(0);
     expect(result.copy?.handoff).toMatchObject({ open_url: draftAddress(id), id });
-    expect(JSON.parse(seen.files["web-draft-probe.json"])).toMatchObject({ op: "articleComposerUpdateContentMutation", draft: id });
+    onlyLogged("draft not made through X's web calls: X refused articleComposerUpdateContentMutation (200)");
   });
 
   // The owner's build 34 send: the first style was italic, and X refused the body for it.
@@ -172,6 +181,7 @@ describe("an X article made through X's web calls", () => {
     expect(x.state.drafts.size).toBe(1);
     expect(seen.fills).toEqual([]);
     expect(result.copy?.handoff?.missing).toEqual(["https://site.example/p/b.jpg"]);
+    onlyLogged("cover not set: X refused articleComposerUpdateCoverMutation (200)");
   });
 
   it("names the cover missing when the editor fill takes over before X has it", async () => {
@@ -224,7 +234,7 @@ describe("an X article made through X's web calls", () => {
     expect(x.state.drafts.size).toBe(0);
     expect(seen.opened[0]).toBe("https://x.com/compose/articles?action=create");
     expect(seen.fills.length).toBeGreaterThan(0);
-    expect(JSON.parse(seen.files["web-draft-probe.json"])).toMatchObject({ status: 403, draft: null });
+    onlyLogged("draft not made through X's web calls: X refused INIT (403)");
   });
 
   it("sends a picture larger than one upload segment in two, so X's total adds up", async () => {

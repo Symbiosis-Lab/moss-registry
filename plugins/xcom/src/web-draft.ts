@@ -3,11 +3,10 @@
  * editor makes with the author's signed-in session: every picture uploaded,
  * then the draft created, titled and given the whole body, pictures in place.
  * The panel then opens the finished draft. Any answer in a shape moss does not
- * expect is a refusal: it is written to `web-draft-probe.json` and the editor
- * fill takes over (design: agent-memory notes/2026-11-25-x-web-draft/design.md).
+ * expect is a refusal, and the editor fill takes over (design: agent-memory notes/2026-11-25-x-web-draft/design.md).
  */
 
-import { fetchUrl, httpPostMultipart, writePluginFile } from "@symbiosis-lab/moss-api";
+import { fetchUrl, httpPostMultipart } from "@symbiosis-lab/moss-api";
 import { base64, coverTaken, pictures, pool, readPicture, type Article, type Draft, type Picture } from "../../article-handoff";
 
 export const TAKES = ["image/jpeg", "image/png", "image/webp"];
@@ -55,8 +54,8 @@ export function webHeaders(s: { authToken: string; csrf?: string }): Record<stri
 }
 
 /** X answered a call in a shape moss does not expect. */
-export class WebDraftRefused extends Error {
-  constructor(readonly op: string, readonly status: number, readonly body: string) {
+class WebDraftRefused extends Error {
+  constructor(op: string, status: number) {
     super(`X refused ${op} (${status})`);
   }
 }
@@ -68,12 +67,12 @@ async function call(op: string, url: string, init: { method: string; headers: Re
   const r = await fetch(url, init);
   const text = await r.text();
   if (r.status === 401) throw new WebSessionEnded(`X answered 401 to ${op}`);
-  if (!r.ok) throw new WebDraftRefused(op, r.status, text);
+  if (!r.ok) throw new WebDraftRefused(op, r.status);
   if (!text) return null;
   try {
     return JSON.parse(text);
   } catch {
-    throw new WebDraftRefused(op, r.status, text);
+    throw new WebDraftRefused(op, r.status);
   }
 }
 
@@ -84,17 +83,17 @@ async function upload(s: WebSession, p: Picture & { bytes: Uint8Array }): Promis
   const headers = { ...webHeaders(s), referer: "https://x.com/", origin: "https://x.com" };
   const init = (await call("INIT", at(UPLOAD, { command: "INIT", total_bytes: String(p.bytes.length), media_type: p.type, media_category: "tweet_image" }), { method: "POST", headers, body: "" })) as { media_id_string?: unknown } | null;
   const id = init?.media_id_string;
-  if (typeof id !== "string" || !id) throw new WebDraftRefused("INIT", 200, JSON.stringify(init));
+  if (typeof id !== "string" || !id) throw new WebDraftRefused("INIT", 200);
   for (let i = 0, segment = 0; i < p.bytes.length; i += SEGMENT, segment++) {
     const part = p.bytes.subarray(i, i + SEGMENT);
     const r = await httpPostMultipart(at(UPLOAD, { command: "APPEND", media_id: id, segment_index: String(segment) }), { files: [{ field: "media", filename: p.name, contentType: p.type, contentBase64: base64(part) }] }, { headers });
     if (r.status === 401) throw new WebSessionEnded("X answered 401 to APPEND");
-    if (!r.ok) throw new WebDraftRefused("APPEND", r.status, r.text());
+    if (!r.ok) throw new WebDraftRefused("APPEND", r.status);
   }
   let state = ((await call("FINALIZE", at(UPLOAD, { command: "FINALIZE", media_id: id }), { method: "POST", headers, body: "" })) as { processing_info?: { state?: string; check_after_secs?: number } } | null)?.processing_info;
   let waited = 0;
   while (state && state.state !== "succeeded") {
-    if (state.state === "failed" || waited > 30) throw new WebDraftRefused("STATUS", 200, JSON.stringify(state));
+    if (state.state === "failed" || waited > 30) throw new WebDraftRefused("STATUS", 200);
     const wait = Math.max(1, state.check_after_secs ?? 1);
     await new Promise((r) => setTimeout(r, wait * 1000));
     waited += wait;
@@ -107,7 +106,7 @@ async function mutate(s: WebSession, op: (typeof OPS)[keyof typeof OPS], variabl
   const headers = { ...webHeaders(s), "content-type": "application/json", referer: "https://x.com/compose/articles", origin: "https://x.com" };
   const answer = (await call(op.name, `${GRAPHQL}/${op.id}/${op.name}`, { method: "POST", headers, body: JSON.stringify({ queryId: op.id, variables }) })) as { data?: Record<string, unknown>; errors?: unknown } | null;
   const value = answer?.data?.[op.field];
-  if (answer?.errors || !value || typeof value !== "object") throw new WebDraftRefused(op.name, 200, JSON.stringify(answer));
+  if (answer?.errors || !value || typeof value !== "object") throw new WebDraftRefused(op.name, 200);
   return value as Record<string, unknown>;
 }
 
@@ -228,16 +227,10 @@ export function contentState(article: Article, media: Map<string, string>): { bl
   return { blocks, entity_map };
 }
 
-async function probe(e: unknown, made?: string): Promise<void> {
-  const answer = e instanceof WebDraftRefused ? { op: e.op, status: e.status, answer: e.body.slice(0, 2048) } : { error: e instanceof Error ? e.message : String(e) };
-  const ids = Object.fromEntries(Object.values(OPS).map((o) => [o.name, o.id]));
-  await writePluginFile("web-draft-probe.json", JSON.stringify({ at: new Date().toISOString(), ...answer, draft: made ?? null, ids }, null, 2)).catch(() => {});
-}
-
 /** Throws unless X answers that it holds this article as a draft, in its bundle's own word (`CcdxCDEp.js`). */
 async function isDraft(s: WebSession, id: string): Promise<void> {
   const { result } = (await mutate(s, OPS.read, { articleEntityId: id, includeReader: false })) as { result?: { rest_id?: unknown; lifecycle_state?: { lifecycle?: unknown } } };
-  if (result?.rest_id !== id || result.lifecycle_state?.lifecycle !== "Draft") throw new WebDraftRefused(OPS.read.name, 200, JSON.stringify(result ?? null));
+  if (result?.rest_id !== id || result.lifecycle_state?.lifecycle !== "Draft") throw new WebDraftRefused(OPS.read.name, 200);
 }
 
 /**
@@ -268,7 +261,7 @@ export async function makeDraft(s: WebSession | null, article: Article, existing
     if (!id) {
       const created = await mutate(s, OPS.create, { content_state: { blocks: [], entity_map: [] }, title: "" });
       const answered = (created.article_entity_results as { result?: { rest_id?: unknown } } | undefined)?.result?.rest_id;
-      if (typeof answered !== "string" || !answered) throw new WebDraftRefused(OPS.create.name, 200, JSON.stringify(created));
+      if (typeof answered !== "string" || !answered) throw new WebDraftRefused(OPS.create.name, 200);
       id = answered;
     }
     made = id;
@@ -280,7 +273,6 @@ export async function makeDraft(s: WebSession | null, article: Article, existing
   } catch (e) {
     if (e instanceof WebSessionEnded && !made) return null;
     console.warn(`X: draft not ${existing ? "written again" : "made"} through X's web calls: ${e instanceof Error ? e.message : e}`);
-    await probe(e, made ?? existing);
     if (made) return { id: made, url: draftAddress(made), coverPlaced };
     throw e;
   }
@@ -296,7 +288,6 @@ async function setCover(s: WebSession, id: string, p: Picture): Promise<boolean>
   } catch (e) {
     if (e instanceof WebSessionEnded) throw e;
     console.warn(`X: cover not set: ${e instanceof Error ? e.message : e}`);
-    await probe(e, id);
     return false;
   }
 }
