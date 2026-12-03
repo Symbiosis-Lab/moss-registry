@@ -4,7 +4,7 @@
   "display_name": "Bluesky",
   "description": "Post a copy of each new post to your Bluesky account, linked back to your site",
   "author": "Symbiosis Lab",
-  "min_moss_version": "0.15.32",
+  "min_moss_version": "0.15.33",
   "preview": true,
   "entry": "main.bundle.js",
   "network": {
