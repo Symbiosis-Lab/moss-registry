@@ -140,6 +140,28 @@ describe("publish_copy", () => {
     expect(sent).toEqual({ success: true, copy: { handoff: { text: "", open_url: HOME } } });
   });
 
+  it("says in the log whether a filled editor was at the expected address, with no address, and nothing without a fill", async () => {
+    signIn();
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const { fill } = site;
+    const said = async (result: "filled" | "refused", url: string) => {
+      info.mockClear();
+      site.fill = (f) => ({ result, placed: f.parts.length, missing: [], url });
+      const sent = publish_copy(job());
+      if (result === "refused") {
+        await vi.waitFor(() => expect(panel.pages).toHaveLength(1));
+        panel.on["browser-closed"]();
+      }
+      await sent;
+      return info.mock.calls;
+    };
+    expect(await said("filled", `${EDITOR}&appmsgid=100000123`)).toEqual([["editor address: expected"]]);
+    expect(await said("filled", `${HOME}s/a-published-article`)).toEqual([["editor address: other"]]);
+    expect(await said("refused", EDITOR)).toEqual([]);
+    info.mockRestore();
+    site.fill = fill;
+  });
+
   it("signs in first when the console shows its sign-in page, then opens the editor with the new token", async () => {
     site.jar = before;
     panel.scanning = true;

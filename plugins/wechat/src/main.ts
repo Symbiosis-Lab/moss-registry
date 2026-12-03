@@ -11,7 +11,7 @@
  */
 
 import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
-import { handoffResult, writeArticle, type Article, type HandoffResult } from "../../article-handoff";
+import { handoffResult, writeArticle, type Article, type Fill, type HandoffResult } from "../../article-handoff";
 import { panelAccount, panelSignIn, panelSignOut, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface CopyJob {
@@ -28,8 +28,9 @@ export type CopyResult = HandoffResult | { success: false; message: string; copy
 const NAME = "WeChat";
 const HOME = "https://mp.weixin.qq.com/";
 
+const EDITOR = `${HOME}cgi-bin/appmsg?`;
 /** A new article in the console's editor. Every console address carries the session's token. */
-const newArticle = (token: string) => `${HOME}cgi-bin/appmsg?t=media/appmsg_edit_v2&action=edit&isNew=1&type=77&createType=0&token=${token}&lang=zh_CN`;
+const newArticle = (token: string) => `${EDITOR}t=media/appmsg_edit_v2&action=edit&isNew=1&type=77&createType=0&token=${token}&lang=zh_CN`;
 
 /** The console's editor. It drops a picture hosted elsewhere, and uploads one pasted as a file. */
 const FILL = { editor: { title: "#title", body: ".rich_media_content .ProseMirror" }, summary: { field: "#js_description", max: 120 }, pictures: "files" as const };
@@ -111,7 +112,13 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
     at = await signedIn();
   }
   if (!at) return unset("sign in to WeChat first");
-  const sent = await writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article && withoutOutsideLinks(job.article), { name: NAME, url: newArticle(at.token), fill: FILL });
+  const fill = fillEditor && (async (f: Fill) => {
+    const answer = await fillEditor(f);
+    // Whether a real account's editor is at EDITOR has not been seen. The log may be sent to us, so it gets no address.
+    if (answer.result === "filled" && f.parts.length) console.info(`editor address: ${answer.url.startsWith(EDITOR) ? "expected" : "other"}`);
+    return answer;
+  });
+  const sent = await writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor: fill, fetchUrl }, job.article && withoutOutsideLinks(job.article), { name: NAME, url: newArticle(at.token), fill: FILL });
   // The editor's address holds the token, which is no part of the copy's record.
   return sent.copy.handoff ? handoffResult(HOME) : sent;
 }
