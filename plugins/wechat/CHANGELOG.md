@@ -3,7 +3,7 @@
 ## 0.1.3
 
 - An editor nothing was put into is reported as a failure, not as a saved draft.
-- The log says whether the filled editor was at the address moss expects, and nothing else of it.
+- The log says whether the filled editor was at the address moss expects, and nothing else of it. Needs moss 0.15.34.
 
 ## 0.1.2
 

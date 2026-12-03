@@ -26,6 +26,7 @@ The plugin only opens Douban's pages. It never posts for you and calls none of D
 ## Network access
 
 - `douban.com`: Douban's sign-in page, share form and note editor in moss's panel, and one read of `www.douban.com/mine/` for the account's name.
+- Your site's own address: an article's pictures, fetched to put them into the editor.
 
 ## Development
 

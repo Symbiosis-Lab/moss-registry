@@ -2,7 +2,7 @@
 
 ## 0.1.1
 
-- Publishing to several networks opens their editors one after another. Closing this one leaves the rest for your next Publish, and nothing is made on Douban before its turn. Needs moss 0.15.33.
+- Publishing to several networks opens their editors one after another. Closing this one leaves the rest for your next Publish, and nothing is made on Douban before its turn. Needs moss 0.15.34.
 - The manifest lists the hosts the plugin reaches. Without it, moss refused to read the account's name and an article's pictures.
 - An editor nothing was put into is reported as a failure, not as a saved draft.
 

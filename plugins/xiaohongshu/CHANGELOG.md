@@ -8,7 +8,7 @@
 
 ## 0.1.3
 
-- Publishing to several networks opens their editors one after another. Closing this one leaves the rest for your next Publish, and nothing is made on Red Note before its turn. Needs moss 0.15.33.
+- Publishing to several networks opens their editors one after another. Closing this one leaves the rest for your next Publish, and nothing is made on Red Note before its turn. Needs moss 0.15.34.
 
 ## 0.1.2
 

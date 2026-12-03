@@ -4,7 +4,7 @@
   "display_name": "Substack",
   "description": "Hand each article to Substack's own editor, copied and ready to paste",
   "author": "Symbiosis Lab",
-  "min_moss_version": "0.15.33",
+  "min_moss_version": "0.15.34",
   "preview": true,
   "entry": "main.bundle.js",
   "icon": "icon.svg",

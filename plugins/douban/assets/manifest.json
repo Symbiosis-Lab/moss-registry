@@ -4,7 +4,7 @@
   "display_name": "Douban",
   "description": "Hand each post to Douban's own share form or note editor, ready to post",
   "author": "Symbiosis Lab",
-  "min_moss_version": "0.15.33",
+  "min_moss_version": "0.15.34",
   "preview": true,
   "entry": "main.bundle.js",
   "icon": "icon.svg",

@@ -4,7 +4,7 @@
   "display_name": "Red Note",
   "description": "Put each article into a Red Note (小红书) long-form note, with its pictures, ready to publish",
   "author": "Symbiosis Lab",
-  "min_moss_version": "0.15.33",
+  "min_moss_version": "0.15.34",
   "preview": true,
   "entry": "main.bundle.js",
   "icon": "icon.svg",

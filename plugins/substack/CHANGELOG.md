@@ -6,7 +6,7 @@
 
 ## 0.2.7
 
-- moss asks Substack for the draft by its id. One you published or scheduled is recorded and not written into again, and another post that links to the page is no longer taken for it. Needs a moss that has this reading; an older 0.15.33 test build refuses the plugin.
+- moss asks Substack for the draft by its id. One you published or scheduled is recorded and not written into again, and another post that links to the page is no longer taken for it. Needs moss 0.15.34.
 - An editor nothing was put into is reported as a failure, not as a saved draft.
 
 ## 0.2.6

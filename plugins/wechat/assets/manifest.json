@@ -4,7 +4,7 @@
   "display_name": "WeChat Official Account",
   "description": "Put each article into your WeChat Official Account's own editor, ready to publish",
   "author": "Symbiosis Lab",
-  "min_moss_version": "0.15.33",
+  "min_moss_version": "0.15.34",
   "preview": true,
   "entry": "main.bundle.js",
   "icon": "icon.svg",

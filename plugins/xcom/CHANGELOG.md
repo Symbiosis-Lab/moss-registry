@@ -2,7 +2,7 @@
 
 ## 0.5.6
 
-- moss asks X for an article by its draft's id. One you published is recorded with its post's address and not written into again. Needs a moss that has this reading; an older 0.15.33 test build refuses the plugin.
+- moss asks X for an article by its draft's id. One you published is recorded with its post's address and not written into again. Needs moss 0.15.34.
 - An editor nothing was put into is reported as a failure, not as a saved draft.
 - Sending an article leaves no file of its own in the site folder.
 

@@ -28,3 +28,4 @@ When the page changes and moss sends it again, it reopens the note you already m
 ## Network access
 
 - `creator.xiaohongshu.com`: the creator site in moss's panel (sign-in and the publish page).
+- Your site's own address: an article's pictures, fetched to put them into the editor.
