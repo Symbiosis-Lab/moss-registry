@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.5
+
+- Publishing to several networks opens their editors one after another. Closing this one leaves the rest for your next Publish, and nothing is made on X before its turn. Needs moss 0.15.33.
+
 ## 0.5.4
 
 - Where X's settings call gives no name, the name is read from X's page again.

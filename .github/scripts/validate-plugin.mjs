@@ -463,6 +463,13 @@ if (manifest?.entry) {
       fail(`${id}: the bundle hands an article to an editor with the site's own pictures, so the manifest needs "network": { "site": true }; without it moss refuses to read them`);
     }
 
+    // moss opens one editor after another, and leaves the rest for the next
+    // publish, only for a channel whose manifest names the forms that open one.
+    const syndication = manifest.contributes?.channel?.syndication;
+    if (bundle.includes("article-handoff:copied") && syndication && !syndication.editor?.includes("long")) {
+      fail(`${id}: the bundle opens an editor for an article, so the manifest needs "editor": ["long"] under contributes.channel.syndication, with every other form that opens one; without it moss sends to it while another editor is open`);
+    }
+
     // Sign out runs the plugin's `logout`; moss treats a missing one as
     // nothing to do, so a channel with sign-in and no logout ships with a
     // sign-out that leaves the plugin's own session behind.

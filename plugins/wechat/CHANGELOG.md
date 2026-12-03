@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- Publishing to several networks opens their editors one after another. Closing this one leaves the rest for your next Publish, and nothing is made on WeChat before its turn. Needs moss 0.15.33.
+
 ## 0.1.1
 
 - The page's description goes into the editor's own summary field (摘要). One longer than the field's 120 characters is left out.

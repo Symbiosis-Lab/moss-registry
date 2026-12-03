@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.6
+
+- Publishing to several networks opens their editors one after another. Closing this one leaves the rest for your next Publish, and nothing is made on LinkedIn before its turn. Needs moss 0.15.33.
+
 ## 0.4.5
 
 - moss gives LinkedIn each picture in an article as a file. Before, they went in as links to your site, and the pictures did not arrive. Needs moss 0.15.33; on an older one the pictures are named as not placed.

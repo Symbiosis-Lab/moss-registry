@@ -1,10 +1,10 @@
 {
   "name": "linkedin",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "display_name": "LinkedIn",
   "description": "Post a copy of each new post to your LinkedIn profile, linked back to your site",
   "author": "Symbiosis Lab",
-  "min_moss_version": "0.15.29",
+  "min_moss_version": "0.15.33",
   "preview": true,
   "entry": "main.bundle.js",
   "network": {
@@ -31,7 +31,8 @@
       "syndication": {
         "forms": ["short", "long", "teaser"],
         "max_chars": 3000,
-        "counting": "utf16"
+        "counting": "utf16",
+        "editor": ["short", "long", "teaser"]
       }
     }
   }

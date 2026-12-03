@@ -1,10 +1,10 @@
 {
   "name": "substack",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "display_name": "Substack",
   "description": "Hand each article to Substack's own editor, copied and ready to paste",
   "author": "Symbiosis Lab",
-  "min_moss_version": "0.15.28",
+  "min_moss_version": "0.15.33",
   "preview": true,
   "entry": "main.bundle.js",
   "icon": "icon.svg",
@@ -46,7 +46,8 @@
         "forms": [
           "long"
         ],
-        "host_setting": "publication"
+        "host_setting": "publication",
+        "editor": ["long"]
       }
     }
   }

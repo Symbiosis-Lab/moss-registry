@@ -124,6 +124,23 @@ test("a plugin that hands over an article's pictures may read the site", () => {
   }
 });
 
+test("a plugin that hands over an article says its articles open an editor", () => {
+  const says = (editor) => jsPlugin(({ dir, manifest }) => {
+    manifest.network = { hosts: [], site: true };
+    manifest.contributes = { channel: { syndication: { forms: ["short", "long"], ...(editor && { editor }) } } };
+    writeFileSync(join(dir, "dist", "main.bundle.js"), 'var JsPlugin = {}; var COPIED = "article-handoff:copied";');
+  });
+  for (const [editor, ok] of [[undefined, false], [["short"], false], [["long"], true]]) {
+    const p = says(editor);
+    try {
+      const { out } = validate(p.dir);
+      assert.equal(/the manifest needs "editor": \["long"\]/.test(out), !ok, out);
+    } finally {
+      p.cleanup();
+    }
+  }
+});
+
 test("a built JavaScript plugin passes", () => {
   const p = jsPlugin();
   try {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.6
+
+- Publishing to several networks opens their editors one after another. Closing this one leaves the rest for your next Publish, and nothing is made on Substack before its turn. Needs moss 0.15.33.
+
 ## 0.2.5
 
 - A new Substack draft has the page's description as its subtitle. Publishing the page again leaves the subtitle as you have it there.
