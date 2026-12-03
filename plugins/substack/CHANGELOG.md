@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.8
+
+- The page's description is the Substack draft's subtitle, and its cover the draft's cover, in a draft that already exists as well as in a new one. They follow the page each time you publish it. One you changed or emptied on Substack stays as you have it. A cover Substack does not take is named as not placed. Needs moss 0.15.34.
+
 ## 0.2.7
 
 - moss asks Substack for the draft by its id. One you published or scheduled is recorded and not written into again, and another post that links to the page is no longer taken for it. Needs a moss that has this reading; an older 0.15.33 test build refuses the plugin.

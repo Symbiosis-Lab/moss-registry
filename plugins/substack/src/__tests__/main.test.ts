@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type Cookie = { name: string; value: string };
 const panel = { pages: [] as string[], on: {} as Record<string, () => void>, opened: [] as string[], closes: 0, closed: Promise.resolve() as Promise<unknown>, waits: [] as string[] };
 /** Substack's session in the panel's cookie jar: `jar()` is read on each look, null outside the app. */
+const COVER = "https://substack-post-media.s3.amazonaws.com/public/images/c0.jpeg";
 const site = {
   jar: (): Cookie[] | null => [],
   profile: { status: 200, body: { id: 7, handle: "ada", name: "Ada", primaryPublication: { subdomain: "rivers", custom_domain: null } } as unknown },
@@ -13,16 +14,22 @@ const site = {
   /** moss's fill; undefined is an app without it: the copy page. */
   fill: undefined as undefined | ((job: { title?: string }) => Promise<{ result: string; placed: number; missing: string[]; url: string }>),
   posted: [] as { url: string; body: unknown; cookie: string }[],
+  /** Substack's answer to a picture sent to it. */
+  image: { status: 200, body: { id: 9, url: COVER } as unknown },
+  picture: { ok: true, contentType: "image/jpeg", body: new Uint8Array([1, 2, 3]) },
+  toasts: [] as string[],
   /** Substack's answer for the draft `DRAFT`, by the dashboard's call. */
   held: { status: 200, body: {} as unknown },
 };
 vi.mock("@symbiosis-lab/moss-api", () => ({
   get fillEditor() { return site.fill; },
-  fetchUrl: undefined,
+  fetchUrl: vi.fn(async () => site.picture),
+  showToast: vi.fn(async (t: { message: string }) => { site.toasts.push(t.message); }),
   httpPost: vi.fn(async (url: string, body: unknown, opts: { headers: Record<string, string> }) => {
     refuseUnlisted(manifest, url);
     site.posted.push({ url, body, cookie: opts.headers.cookie });
-    return { status: site.draft.status, ok: site.draft.status < 300, text: () => JSON.stringify(site.draft.body) };
+    const { status, body: answer } = url.endsWith("/api/v1/image") ? site.image : site.draft;
+    return { status, ok: status < 300, text: () => JSON.stringify(answer) };
   }),
   openBrowser: vi.fn(async (url: string) => { panel.opened.push(url); return { closed: panel.closed }; }),
   closeBrowser: vi.fn(async () => { panel.closes++; }),
@@ -64,11 +71,13 @@ const config = () => JSON.parse(site.files["config.json"] ?? "{}");
 const HOME = "https://rivers.substack.com";
 const PAGE = "https://example.org/writing/on-rivers/";
 const DRAFT = { id: "225", url: `${HOME}/publish/post/225` };
-const held = (over: object = {}) => ({ status: 200, body: { id: 225, is_published: false, post_date: null, email_sent_at: null, postSchedules: [], ...over } });
+const held = (over: object = {}) => ({ status: 200, body: { id: 225, is_published: false, post_date: null, email_sent_at: null, postSchedules: [], draft_subtitle: "", cover_image: null, draft_body: null, ...over } });
 
 function job(over: Partial<CopyJob> = {}): CopyJob {
   return { op: "publish", channel: "substack", post: { url: PAGE, title: "On rivers" }, form: "long", article: { title: "On rivers", html: "<p>Long.</p>" }, config: { publication: `${HOME}/` }, ...over };
 }
+
+const PAGED = { title: "On rivers", html: "<p>Long.</p>", description: "Where they begin", cover: "https://example.org/rivers.jpg" };
 
 const item = (canonical_url: string, body_html: string | null) => ({ canonical_url, body_html, slug: canonical_url.split("/").pop() });
 const posts = (...items: object[]) => JSON.stringify({ posts: items, nextCursor: null });
@@ -77,7 +86,7 @@ const serve = (status: number, body = "") => vi.stubGlobal("fetch", vi.fn(async 
 beforeEach(() => {
   vi.unstubAllGlobals();
   Object.assign(panel, { pages: [], on: {}, opened: [], closes: 0, closed: Promise.resolve(), waits: [] });
-  Object.assign(site, { jar: () => [], profile: { status: 200, body: { id: 7, handle: "ada", name: "Ada", primaryPublication: { subdomain: "rivers", custom_domain: null } } }, asked: [], files: {}, tasks: [], fill: undefined, held: held() });
+  Object.assign(site, { jar: () => [], profile: { status: 200, body: { id: 7, handle: "ada", name: "Ada", primaryPublication: { subdomain: "rivers", custom_domain: null } } }, asked: [], files: {}, tasks: [], fill: undefined, held: held(), draft: { status: 200, body: { id: 225658577 } }, posted: [], toasts: [], image: { status: 200, body: { id: 9, url: COVER } }, picture: { ok: true, contentType: "image/jpeg", body: new Uint8Array([1, 2, 3]) } });
 });
 
 afterEach(() => {
@@ -115,31 +124,148 @@ describe("update_copy", () => {
     expect([panel.opened, titles]).toEqual([[previous.url], ["On rivers"]]);
   });
 
-  it("leaves the draft's subtitle as the person has it when the page is sent again", async () => {
-    const article = { title: "On rivers", html: "<p>Long.</p>", description: "Where they begin" };
-    const fills: object[] = [];
-    site.fill = async (f) => { fills.push(f); return { result: "filled", placed: 0, missing: [], url: previous.url }; };
-    for (const [op, send] of [["update", update_copy], ["publish", publish_copy]] as const) {
-      site.posted = [];
-      expect((await send(job({ op, previous, article }))).success).toBe(true);
-      expect(site.posted).toEqual([]);
-    }
-    expect(fills).toHaveLength(1);
-    expect(JSON.stringify(fills)).not.toContain("Where they begin");
-  });
-
   it.each(NOT_DRAFTS)("puts nothing into an article that is %s, and opens it", async (_, answer, live) => {
     Object.assign(site, { fill: vi.fn(), ...answer });
     serve(...live);
-    expect((await update_copy(job({ op: "update", previous }))).success).toBe(false);
+    expect((await update_copy(job({ op: "update", previous, article: PAGED }))).success).toBe(false);
+    expect(vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "PUT")).toEqual([]);
     expect(panel.opened).toEqual([previous.url]);
     expect(site.fill).not.toHaveBeenCalled();
+    expect([site.posted, site.files]).toEqual([[], {}]);
   });
 
   it("leaves a published post as it is", async () => {
     const r = await update_copy(job({ op: "update", previous: { id: PAGE, url: PAGE } }));
     expect(r).toMatchObject({ success: false, copy: { refused: { cause: "locked" } } });
     expect(panel.opened).toEqual([]);
+  });
+});
+
+/** A draft on Substack that keeps what is written into it. */
+describe("a draft's subtitle and cover", () => {
+  const previous = DRAFT;
+  const puts: { url: string; body: Record<string, unknown>; cookie: string }[] = [];
+  const now = () => { const { draft_subtitle, cover_image } = site.held.body as Record<string, unknown>; return [draft_subtitle, cover_image]; };
+  const set = (over: object) => { site.held = held({ ...(site.held.body as object), ...over }); };
+  const cover = (url: string) => { site.image = { status: 200, body: { id: 9, url } }; };
+  /** What a PUT answers besides what it was sent. */
+  let answers: (sent: object) => { status: number; body: object };
+  const send = async (article: object = PAGED) => {
+    const r = await update_copy(job({ op: "update", previous, article: article as CopyJob["article"] }));
+    expect(r.success).toBe(true);
+    return (r.copy as { handoff: { missing?: string[] } }).handoff.missing ?? [];
+  };
+
+  beforeEach(() => {
+    puts.length = 0;
+    site.jar = signedIn;
+    site.fill = vi.fn(async () => ({ result: "filled", placed: 1, missing: [], url: previous.url }));
+    answers = (sent) => ({ status: 200, body: sent });
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: { method: string; body: string; headers: Record<string, string> }) => {
+      refuseUnlisted(manifest, url);
+      const body = JSON.parse(init.body);
+      puts.push({ url: `${init.method} ${url}`, body, cookie: init.headers.cookie });
+      const { status, body: over } = answers(body);
+      if (status < 300) set(over);
+      return { ok: status < 300, status, json: async () => (status < 300 ? site.held.body : over) };
+    }));
+  });
+
+  it("are the page's in a draft that has neither, whoever made it", async () => {
+    expect(await send()).toEqual([]);
+    expect(now()).toEqual(["Where they begin", COVER]);
+    expect(site.posted).toEqual([{ url: `${HOME}/api/v1/image`, body: { image: "data:image/jpeg;base64,AQID" }, cookie: "substack.sid=s%3Asid1" }]);
+    expect(puts).toEqual([{ url: `PUT ${HOME}/api/v1/drafts/225`, body: { draft_subtitle: "Where they begin", cover_image: COVER }, cookie: "substack.sid=s%3Asid1" }]);
+    expect(site.fill).toHaveBeenCalledOnce();
+  });
+
+  it("are the page's in a new draft, and follow it from there", async () => {
+    site.draft = { status: 200, body: { id: 225 } };
+    expect(await makeDraft(job({ article: PAGED }), `${HOME}/publish/post`)).toEqual({ ...previous, coverPlaced: true });
+    expect(now()).toEqual(["Where they begin", COVER]);
+    cover("https://cdn/2.jpeg");
+    await send({ ...PAGED, description: "Where they end" });
+    expect(now()).toEqual(["Where they end", "https://cdn/2.jpeg"]);
+  });
+
+  it("follow the page when it loses them, and are then the page's again", async () => {
+    await send();
+    await send({ title: "On rivers", html: "<p>Long.</p>" });
+    expect(now()).toEqual(["", null]);
+    await send();
+    expect(now()).toEqual(["Where they begin", COVER]);
+  });
+
+  it("stay when the person had their own, on a page with or without any", async () => {
+    set({ draft_subtitle: "Mine", cover_image: "https://cdn/mine.jpeg", draft_body: '{"src":"https://cdn/other.jpeg"}' });
+    for (const article of [PAGED, { title: "On rivers", html: "<p>Long.</p>" }]) expect(await send(article)).toEqual([]);
+    expect(now()).toEqual(["Mine", "https://cdn/mine.jpeg"]);
+    expect([puts, site.posted]).toEqual([[], []]);
+  });
+
+  it.each([["changed", "Mine", "https://cdn/mine.jpeg"], ["emptied", "", null]])("stay when the person has %s what moss wrote", async (_, draft_subtitle, cover_image) => {
+    await send();
+    set({ draft_subtitle, cover_image });
+    const log = vi.spyOn(console, "log");
+    await send({ ...PAGED, description: "Where they end" });
+    expect(now()).toEqual([draft_subtitle, cover_image]);
+    expect(log.mock.calls.flat()).toEqual(["the draft's draft_subtitle was changed on Substack and stays", "the draft's cover_image was changed on Substack and stays"]);
+    log.mockRestore();
+  });
+
+  it("are each judged alone", async () => {
+    await send();
+    set({ draft_subtitle: "Mine" });
+    cover("https://cdn/2.jpeg");
+    await send();
+    expect(now()).toEqual(["Mine", "https://cdn/2.jpeg"]);
+  });
+
+  it("follow the page in a draft whose subtitle an older version wrote", async () => {
+    set({ draft_subtitle: "Where they begin" });
+    await send();
+    await send({ ...PAGED, description: "Where they end" });
+    expect(now()[0]).toBe("Where they end");
+  });
+
+  it("take the page's cover over the text's picture Substack chose by itself", async () => {
+    set({ draft_body: '{"text":"100% of it","src":"https://substack-post-media.s3.amazonaws.com/public/images/a1.png"}', cover_image: "https://substackcdn.com/image/fetch/w_1200/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Fa1.png" });
+    await send();
+    expect(now()[1]).toBe(COVER);
+  });
+
+  it("are left alone where Substack's answer does not have them", async () => {
+    set({ draft_subtitle: undefined, cover_image: undefined });
+    await send();
+    expect([puts, site.posted]).toEqual([[], []]);
+  });
+
+  it.each([
+    ["Substack refuses the picture", () => { site.image = { status: 413, body: {} }; }, "Where they begin"],
+    ["Substack answers no address for it", () => { site.image = { status: 200, body: {} }; }, "Where they begin"],
+    ["the site does not give it", () => { site.picture = { ...site.picture, ok: false }; }, "Where they begin"],
+    ["Substack leaves it out of the draft", () => { answers = (sent) => ({ status: 200, body: { ...sent, cover_image: null } }); }, "Where they begin"],
+    ["Substack refuses to write the draft", () => { answers = () => ({ status: 400, body: {} }); }, ""],
+  ])("name the cover missing, with the text in, when %s", async (_, break_, subtitle) => {
+    break_();
+    expect(await send()).toEqual([PAGED.cover]);
+    expect(now()).toEqual([subtitle, null]);
+    expect(site.fill).toHaveBeenCalledOnce();
+  });
+
+  it("cannot cost the new draft, whatever Substack or the record answers", async () => {
+    site.draft = { status: 200, body: { id: 225 } };
+    site.files["drafts.json"] = "{";
+    answers = () => ({ status: 500, body: {} });
+    expect(await makeDraft(job({ article: PAGED }), `${HOME}/publish/post`)).toEqual({ ...previous, coverPlaced: false });
+  });
+
+  it("name a cover of a kind Substack does not take before anything opens, and keep the one there", async () => {
+    await send();
+    site.toasts = [];
+    await send({ ...PAGED, cover: "https://example.org/rivers.avif" });
+    expect(site.toasts).toEqual(["Substack takes no AVIF pictures: rivers.avif"]);
+    expect(now()[1]).toBe(COVER);
   });
 });
 
@@ -411,18 +537,8 @@ describe("makeDraft", () => {
     site.jar = () => [{ name: "substack.sid", value: "s1" }];
     site.posted = [];
     const d = await makeDraft(draftJob({ boundUserId: "7", substack_address: "https://rivers.substack.com" }), "https://rivers.example/publish/post");
-    expect(d).toEqual({ id: "225658577", url: "https://rivers.substack.com/publish/post/225658577" });
+    expect(d).toEqual({ id: "225658577", url: "https://rivers.substack.com/publish/post/225658577", coverPlaced: true });
     expect(site.posted).toEqual([{ url: "https://rivers.substack.com/api/v1/drafts", cookie: "substack.sid=s1", body: { draft_title: "On rivers", draft_bylines: [{ id: 7, is_guest: false }], type: "newsletter", audience: "everyone" } }]);
-  });
-
-  it("puts the page's description into the draft's subtitle, and nothing there without one", async () => {
-    site.jar = () => [{ name: "substack.sid", value: "s1" }];
-    const j = draftJob({ boundUserId: "7" });
-    for (const [description, subtitle] of [[" Where they begin ", "Where they begin"], ["", undefined], [null, undefined]] as const) {
-      site.posted = [];
-      await makeDraft({ ...j, article: { ...j.article, description } }, `${HOME}/publish/post`);
-      expect(site.posted.map((p) => (p.body as Record<string, unknown>).draft_subtitle)).toEqual([subtitle]);
-    }
   });
 
   it("answers null when signed out, without asking Substack", async () => {
@@ -436,7 +552,6 @@ describe("makeDraft", () => {
     site.jar = () => [{ name: "substack.sid", value: "old" }];
     site.draft = { status: 401, body: {} };
     expect(await makeDraft(draftJob({ boundUserId: "7" }), "https://rivers.substack.com/publish/post")).toBeNull();
-    site.draft = { status: 200, body: { id: 225658577 } };
   });
 });
 

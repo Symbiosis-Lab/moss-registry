@@ -6,8 +6,8 @@
  * Substack's own sign-in page in the same panel.
  */
 
-import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, httpPost, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
-import { foundStanding, handoffResult, listedByAddress, updateArticle, writeArticle, type Article, type HandoffResult, type Standing } from "../../article-handoff";
+import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, httpPost, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, showToast, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
+import { base64, coverTaken, foundStanding, handoffResult, listedByAddress, readPicture, updateArticle, writeArticle, type Article, type Draft, type HandoffResult, type Standing } from "../../article-handoff";
 import { panelAccount, panelSignIn, panelSignOut, SessionEnded, SignInRefused, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface CopyJob {
@@ -42,14 +42,95 @@ function editor(job: CopyJob): string | CopyResult {
 }
 
 /** Substack's editor: its body takes pasted pictures and copies them to Substack's own storage. */
-const FILL = { editor: { title: "[data-testid=post-title]", body: "[data-testid=editor]" }, rules: { tables: "rows" as const }, pictures: "inline" as const };
+const FILL = { editor: { title: "[data-testid=post-title]", body: "[data-testid=editor]" }, rules: { tables: "rows" as const }, pictures: "inline" as const, draftCover: { takes: ["image/jpeg", "image/png", "image/webp", "image/gif"] } };
+
+/** A draft's subtitle and cover as Substack has them: null or empty where there is none. */
+interface Dress {
+  draft_subtitle?: string | null;
+  cover_image?: string | null;
+}
+
+/** What moss last put into each draft, by the draft's id, as Substack answered it. */
+const WROTE = "drafts.json";
+
+async function wrote(): Promise<Record<string, Dress>> {
+  try {
+    return (await pluginFileExists(WROTE)) ? JSON.parse(await readPluginFile(WROTE)) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Whether a draft's field is moss's to write: still as moss left it, or not known to be moss's and empty. */
+function ours(key: keyof Dress, now: HeldDraft, was: Dress): boolean {
+  if (now[key] === undefined) return false;
+  if (was[key]) return now[key] === was[key];
+  if (!now[key]) return true;
+  // Substack takes a picture of the text as the cover where none is chosen.
+  const file = now[key].split(/\/|%2F/i).pop();
+  return key === "cover_image" && !!file && String(now.draft_body).includes(file);
+}
+
+async function uploaded(home: string, headers: Record<string, string>, cover: string): Promise<string> {
+  const picture = await readPicture({ fetchUrl }, cover);
+  if (!picture.bytes) throw new Error("the picture could not be read");
+  const r = await httpPost(`${home}/api/v1/image`, { image: `data:${picture.type};base64,${base64(picture.bytes)}` }, { headers });
+  const url = r.ok && JSON.parse(r.text()).url;
+  if (typeof url !== "string") throw new Error(`Substack answered ${r.status}`);
+  return url;
+}
 
 /**
- * A draft holding only the title and the subtitle, made with the panel's session; null when
- * signed out. Substack refuses a draft without its byline. Only the new draft is
- * given a subtitle: in an older one it is the person's to edit.
+ * Makes the draft's subtitle and cover the page's, but for one the person has
+ * changed or emptied on Substack. Answers false only for a cover Substack did
+ * not take: the text is filled either way.
  */
-export async function makeDraft(job: CopyJob, url: string): Promise<{ id: string; url: string } | null> {
+async function dress(article: Article, home: string, sid: string, now: HeldDraft & { id: string }): Promise<boolean> {
+  const headers = { cookie: `substack.sid=${sid}`, "content-type": "application/json", accept: "application/json" };
+  const all = await wrote();
+  const was = all[now.id] ?? {};
+  const set: Dress = {};
+  let coverPlaced = true;
+  const mine = (key: keyof Dress) => {
+    const own = ours(key, now, was);
+    if (!own) console.log(`the draft's ${key} was changed on Substack and stays`);
+    return own;
+  };
+  // A page that has lost its description or cover takes away only what moss wrote.
+  const subtitle = article.description?.trim() ?? "";
+  if ((subtitle || was.draft_subtitle) && (subtitle === now.draft_subtitle || mine("draft_subtitle"))) set.draft_subtitle = subtitle;
+  const cover = coverTaken(article, FILL.draftCover.takes);
+  if (cover ? mine("cover_image") : !article.cover && was.cover_image && mine("cover_image")) {
+    try {
+      set.cover_image = cover && (await uploaded(home, headers, cover));
+    } catch (e) {
+      coverPlaced = false;
+      console.warn(`cover not placed: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+  if (!Object.keys(set).length) return coverPlaced;
+  try {
+    const r = await fetch(`${home}/api/v1/drafts/${encodeURIComponent(now.id)}`, { method: "PUT", headers, body: JSON.stringify(set) });
+    if (!r.ok) throw new Error(`Substack answered ${r.status}`);
+    const answer = (await r.json()) as Dress;
+    const kept = Object.fromEntries(Object.entries(set).map(([key, sent]) => [key, answer[key as keyof Dress] === undefined ? sent : answer[key as keyof Dress]]));
+    await writePluginFile(WROTE, JSON.stringify({ ...all, [now.id]: { ...was, ...kept } }, null, 2));
+    const refused = Object.keys(set).filter((key) => set[key as keyof Dress] && !kept[key]);
+    console.log(`the draft took ${Object.keys(set).length - refused.length} of ${Object.keys(set).join(" and ")}`);
+    if (refused.length) console.warn(`Substack left out the draft's ${refused.join(" and ")}`);
+    return coverPlaced && !refused.includes("cover_image");
+  } catch (e) {
+    console.warn(`subtitle and cover not written: ${e instanceof Error ? e.message : e}`);
+    return coverPlaced && !set.cover_image;
+  }
+}
+
+/**
+ * A draft holding the title, the subtitle and the cover, made with the panel's
+ * session; null when signed out. Substack refuses a draft without its byline.
+ * The last two go in by a call of their own, so neither can cost the draft.
+ */
+export async function makeDraft(job: CopyJob, url: string): Promise<Draft | null> {
   const cookies = await getPluginCookie();
   const sid = cookies && sessionOf(cookies);
   if (!sid) return null;
@@ -61,14 +142,12 @@ export async function makeDraft(job: CopyJob, url: string): Promise<{ id: string
     if (p.status === 401 || p.status === 403) return null;
     user = String(JSON.parse(p.text()).id);
   }
-  const { title, description } = job.article!;
-  const subtitle = description?.trim();
-  const body = { draft_title: title, ...(subtitle && { draft_subtitle: subtitle }), draft_bylines: [{ id: Number(user), is_guest: false }], type: "newsletter", audience: "everyone" };
+  const body = { draft_title: job.article!.title, draft_bylines: [{ id: Number(user), is_guest: false }], type: "newsletter", audience: "everyone" };
   const r = await httpPost(`${home}/api/v1/drafts`, body, { headers: { cookie, "content-type": "application/json", accept: "application/json" } });
   if (r.status === 401 || r.status === 403) return null;
   if (!r.ok) throw new Error(`Substack answered ${r.status}`);
   const id = String(JSON.parse(r.text()).id);
-  return { id, url: `${home}/publish/post/${id}` };
+  return { id, url: `${home}/publish/post/${id}`, coverPlaced: await dress(job.article!, home, sid, { id, draft_subtitle: null, cover_image: null }) };
 }
 
 async function signIn(): Promise<boolean> {
@@ -80,7 +159,7 @@ async function signIn(): Promise<boolean> {
 export async function publish_copy(job: CopyJob): Promise<CopyResult> {
   const url = editor(job);
   if (typeof url !== "string") return url;
-  return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, { name: "Substack", url, fill: FILL }, { previous: job.previous, draft: () => makeDraft(job, url), signIn });
+  return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, showToast }, job.article, { name: "Substack", url, fill: FILL }, { previous: job.previous, draft: () => makeDraft(job, url), signIn });
 }
 
 /**
@@ -93,7 +172,12 @@ export async function update_copy(job: CopyJob): Promise<CopyResult> {
   const url = editor(job);
   if (typeof url !== "string") return url;
   if (job.previous && listedByAddress(job.previous)) return { success: false, copy: { refused: { cause: "locked" } } };
-  return updateArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, { name: "Substack", url, fill: FILL }, job.previous, undefined, async (p) => ((await standing(job, url, p.id)) === "draft" ? p : null));
+  return updateArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, showToast }, job.article, { name: "Substack", url, fill: FILL }, job.previous, undefined, async (p) => {
+    const held = await heldDraft(job, url, p.id);
+    if ((await standing(job, url, p.id, held)) !== "draft") return null;
+    const sid = sessionOf((await getPluginCookie()) ?? [])!;
+    return { ...p, coverPlaced: await dress(job.article!, substackHome(job.config, url), sid, { ...held, id: p.id }) };
+  });
 }
 
 const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&");
@@ -111,17 +195,29 @@ async function publishedAt(job: CopyJob, url: string, id: string): Promise<strin
   return post.is_published === false ? null : post.canonical_url;
 }
 
-/**
- * Where the post with this draft's id stands: by the dashboard's own call with
- * the panel's session, and by the public post for one that is out. A scheduled
- * post is unpublished too, so a draft needs its list of schedules, empty.
- * Anything else is thrown.
- */
-async function standing(job: CopyJob, url: string, id: string): Promise<Standing> {
+interface HeldDraft extends Dress {
+  id?: unknown;
+  draft_body?: unknown;
+  is_published?: unknown;
+  post_date?: unknown;
+  email_sent_at?: unknown;
+  postSchedules?: unknown;
+}
+
+/** The draft by the dashboard's own call, with the panel's session; null where it does not answer one. */
+async function heldDraft(job: CopyJob, url: string, id: string): Promise<HeldDraft | null> {
   const cookies = await getPluginCookie();
   const sid = cookies && sessionOf(cookies);
   const r = sid ? await httpGet(`${substackHome(job.config, url)}/api/v1/drafts/${encodeURIComponent(id)}`, { headers: { cookie: `substack.sid=${sid}`, accept: "application/json" } }) : null;
-  const d: { id?: unknown; is_published?: unknown; post_date?: unknown; email_sent_at?: unknown; postSchedules?: unknown } | null = r?.ok ? JSON.parse(r.text()) : null;
+  return r?.ok ? JSON.parse(r.text()) : null;
+}
+
+/**
+ * Where the post with this draft's id stands: by the dashboard's draft, and by
+ * the public post for one that is out. A scheduled post is unpublished too, so
+ * a draft needs its list of schedules, empty. Anything else is thrown.
+ */
+async function standing(job: CopyJob, url: string, id: string, d: HeldDraft | null): Promise<Standing> {
   if (d && String(d.id) === id && d.is_published === false) {
     if (Array.isArray(d.postSchedules)) {
       if (d.postSchedules.length) return "scheduled";
@@ -131,7 +227,7 @@ async function standing(job: CopyJob, url: string, id: string): Promise<Standing
     const live = await publishedAt(job, url, id);
     if (live) return { url: live };
   }
-  throw new Error(`Substack does not say where the draft stands (${r?.status ?? "signed out"})`);
+  throw new Error(`Substack does not say where the draft stands (${d ? "an answer moss does not know" : "no draft"})`);
 }
 
 /** How many of the latest posts are read: the copy is looked for soon after it is published. */
@@ -146,7 +242,7 @@ const LATEST = 20;
 export async function find_copy(job: CopyJob): Promise<CopyResult> {
   const url = editor(job);
   if (typeof url !== "string") return url;
-  if (job.previous && !listedByAddress(job.previous)) return foundStanding(job.previous, await standing(job, url, job.previous.id));
+  if (job.previous && !listedByAddress(job.previous)) return foundStanding(job.previous, await standing(job, url, job.previous.id, await heldDraft(job, url, job.previous.id)));
   // The posts API answers on the substack.com address; its /feed redirects to a custom domain moss will not fetch.
   const latest = `${substackHome(job.config, url)}/api/v1/posts?limit=${LATEST}`;
   const r = await fetch(latest);
