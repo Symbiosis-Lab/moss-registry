@@ -1,0 +1,32 @@
+{
+  "name": "xiaohongshu",
+  "version": "0.2.0",
+  "display_name": "Red Note",
+  "description": "Put each article into a Red Note (小红书) long-form note, with its pictures, ready to publish",
+  "author": "Symbiosis Lab",
+  "min_moss_version": "0.15.33",
+  "preview": true,
+  "entry": "main.bundle.js",
+  "icon": "icon.svg",
+  "global_name": "XiaohongshuPlugin",
+  "network": {
+    "hosts": [],
+    "site": true
+  },
+  "domain": "creator.xiaohongshu.com",
+  "domains": [
+    "xiaohongshu.com"
+  ],
+  "contributes": {
+    "channel": {
+      "display_name": "Red Note",
+      "login": true,
+      "syndication": {
+        "forms": [
+          "long"
+        ],
+        "editor": ["long"]
+      }
+    }
+  }
+}
