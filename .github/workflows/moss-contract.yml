@@ -1,0 +1,49 @@
+name: moss-contract
+
+# moss's engine, with a scripted person in place of the desktop, built from the
+# public moss commit harness/moss-contract.rev pins. A pull request restores
+# only caches saved on main, so main builds each new pin, and the schedule
+# keeps its cache from the 7-day eviction.
+on:
+  workflow_call:
+  push:
+    branches: [main]
+    paths: [harness/moss-contract.rev, .github/workflows/moss-contract.yml]
+  schedule:
+    - cron: "23 5 * * 1,4"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: pin
+        run: echo "rev=$(tr -d '[:space:]' < harness/moss-contract.rev)" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: moss-contract
+          key: moss-contract-${{ steps.pin.outputs.rev }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: Symbiosis-Lab/moss
+          ref: ${{ steps.pin.outputs.rev }}
+          path: moss-src
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: Build moss-contract
+        working-directory: moss-src
+        run: |
+          cargo build --release -p moss-cli --features contract --bin moss-contract
+          cp target/release/moss-contract ../moss-contract
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moss-contract
+          path: moss-contract
+          retention-days: 1

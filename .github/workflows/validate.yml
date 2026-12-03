@@ -63,6 +63,13 @@ jobs:
                   printf '%s\n' "$dir"
                 fi
               done)
+          # check-plugin runs the harness on every channel that signs in, so a
+          # change to either checks them all again.
+          if ! git diff --quiet "$BASE_SHA"..."$HEAD_SHA" -- harness scripts/check-plugin; then
+            echo "The harness changed: checking every plugin that signs in."
+            signs_in=$(node .github/scripts/signs-in.mjs plugins/*)
+            selected=$(printf '%s\n%s\n' "$selected" "$signs_in" | sed '/^$/d' | sort -u)
+          fi
           if [ -z "$selected" ]; then
             echo "No plugin directories touched."
             echo "any=false" >> "$GITHUB_OUTPUT"
@@ -120,9 +127,14 @@ jobs:
             echo "starters=false" >> "$GITHUB_OUTPUT"
           fi
 
+  moss-contract:
+    needs: detect
+    if: needs.detect.outputs.js == 'true'
+    uses: ./.github/workflows/moss-contract.yml
+
   validate:
     name: ${{ matrix.plugin }}
-    needs: detect
+    needs: [detect, moss-contract]
     if: needs.detect.outputs.js == 'true'
     runs-on: ubuntu-latest
     strategy:
@@ -140,8 +152,16 @@ jobs:
 
       # dist/ is gitignored, so what ships is always built here from the source
       # under review. The same script is the pre-push hook's (.githooks/pre-push).
+      - uses: actions/download-artifact@v4
+        with:
+          name: moss-contract
+          path: ${{ runner.temp }}/moss-contract
+
       - name: Install, build, unit-test and validate against registry rules
-        run: scripts/check-plugin "${{ matrix.plugin }}"
+        run: |
+          export MOSS_CONTRACT="$RUNNER_TEMP/moss-contract/moss-contract"
+          chmod +x "$MOSS_CONTRACT"
+          scripts/check-plugin "${{ matrix.plugin }}"
 
   # A plugin that is only a manifest plus a native program has nothing to npm
   # install. The registry builds it by running the plugin's own
@@ -392,7 +412,7 @@ jobs:
   # Anything else (failure, cancelled) fails here.
   all-checks:
     name: all checks
-    needs: [detect, validate, native-build, native, revocations, scripts, generated, starters]
+    needs: [detect, moss-contract, validate, native-build, native, revocations, scripts, generated, starters]
     if: always()
     runs-on: ubuntu-latest
     steps:
