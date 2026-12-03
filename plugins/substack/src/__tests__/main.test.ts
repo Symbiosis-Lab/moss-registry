@@ -91,6 +91,21 @@ describe("update_copy", () => {
     expect([panel.opened, titles]).toEqual([[previous.url], ["On rivers"]]);
   });
 
+  it("leaves the draft's subtitle as the person has it when the page is sent again", async () => {
+    const previous = { id: "225", url: `${HOME}/publish/post/225` };
+    const article = { title: "On rivers", html: "<p>Long.</p>", description: "Where they begin" };
+    const fills: object[] = [];
+    site.jar = signedIn;
+    site.fill = async (f) => { fills.push(f); return { result: "filled", placed: 0, missing: [], url: previous.url }; };
+    for (const [op, send] of [["update", update_copy], ["publish", publish_copy]] as const) {
+      site.posted = [];
+      expect((await send(job({ op, previous, article }))).success).toBe(true);
+      expect(site.posted).toEqual([]);
+    }
+    expect(fills).toHaveLength(1);
+    expect(JSON.stringify(fills)).not.toContain("Where they begin");
+  });
+
   it("puts nothing into an article Substack shows as published, nor into one it cannot tell of, and opens it", async () => {
     const previous = { id: "225", url: `${HOME}/publish/post/225` };
     site.fill = vi.fn();
@@ -357,6 +372,16 @@ describe("makeDraft", () => {
     const d = await makeDraft(draftJob({ boundUserId: "7", substack_address: "https://rivers.substack.com" }), "https://rivers.example/publish/post");
     expect(d).toEqual({ id: "225658577", url: "https://rivers.substack.com/publish/post/225658577" });
     expect(site.posted).toEqual([{ url: "https://rivers.substack.com/api/v1/drafts", cookie: "substack.sid=s1", body: { draft_title: "On rivers", draft_bylines: [{ id: 7, is_guest: false }], type: "newsletter", audience: "everyone" } }]);
+  });
+
+  it("puts the page's description into the draft's subtitle, and nothing there without one", async () => {
+    site.jar = () => [{ name: "substack.sid", value: "s1" }];
+    const j = draftJob({ boundUserId: "7" });
+    for (const [description, subtitle] of [[" Where they begin ", "Where they begin"], ["", undefined], [null, undefined]] as const) {
+      site.posted = [];
+      await makeDraft({ ...j, article: { ...j.article, description } }, `${HOME}/publish/post`);
+      expect(site.posted.map((p) => (p.body as Record<string, unknown>).draft_subtitle)).toEqual([subtitle]);
+    }
   });
 
   it("answers null when signed out, without asking Substack", async () => {

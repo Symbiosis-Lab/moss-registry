@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.5
+
+- A new Substack draft has the page's description as its subtitle. Publishing the page again leaves the subtitle as you have it there.
+
 ## 0.2.4
 
 - Publishing a page again leaves an article you have already published on Substack as it is, however old.

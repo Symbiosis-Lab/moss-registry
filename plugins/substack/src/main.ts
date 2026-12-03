@@ -50,8 +50,9 @@ function editor(job: CopyJob): string | CopyResult {
 const FILL = { editor: { title: "[data-testid=post-title]", body: "[data-testid=editor]" }, rules: { tables: "rows" as const }, pictures: "inline" as const };
 
 /**
- * A draft holding only the title, made with the panel's session; null when
- * signed out. Substack refuses a draft without its byline.
+ * A draft holding only the title and the subtitle, made with the panel's session; null when
+ * signed out. Substack refuses a draft without its byline. Only the new draft is
+ * given a subtitle: in an older one it is the person's to edit.
  */
 export async function makeDraft(job: CopyJob, url: string): Promise<{ id: string; url: string } | null> {
   const cookies = await getPluginCookie();
@@ -65,7 +66,9 @@ export async function makeDraft(job: CopyJob, url: string): Promise<{ id: string
     if (p.status === 401 || p.status === 403) return null;
     user = String(JSON.parse(p.text()).id);
   }
-  const body = { draft_title: job.article!.title, draft_bylines: [{ id: Number(user), is_guest: false }], type: "newsletter", audience: "everyone" };
+  const { title, description } = job.article!;
+  const subtitle = description?.trim();
+  const body = { draft_title: title, ...(subtitle && { draft_subtitle: subtitle }), draft_bylines: [{ id: Number(user), is_guest: false }], type: "newsletter", audience: "everyone" };
   const r = await httpPost(`${home}/api/v1/drafts`, body, { headers: { cookie, "content-type": "application/json", accept: "application/json" } });
   if (r.status === 401 || r.status === 403) return null;
   if (!r.ok) throw new Error(`Substack answered ${r.status}`);
