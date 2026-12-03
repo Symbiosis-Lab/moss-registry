@@ -107,9 +107,11 @@ test("a code plugin declares its network hosts, each named in the README", () =>
 });
 
 test("a plugin that hands over an article's pictures may read the site", () => {
+  // The event's name as the shared hand-off has it, so a rename there fails here.
+  const copied = readFileSync(new URL("../../plugins/article-handoff.ts", import.meta.url), "utf8").match(/export const COPIED = ("[^"]+");/)[1];
   const handsOver = (network) => jsPlugin(({ dir, manifest }) => {
     manifest.network = network;
-    writeFileSync(join(dir, "dist", "main.bundle.js"), 'var JsPlugin = {}; var COPIED = "article-handoff:copied";');
+    writeFileSync(join(dir, "dist", "main.bundle.js"), `var JsPlugin = {}; var COPIED = ${copied};`);
   });
   const without = handsOver({ hosts: [] });
   const with_ = handsOver({ hosts: [], site: true });
