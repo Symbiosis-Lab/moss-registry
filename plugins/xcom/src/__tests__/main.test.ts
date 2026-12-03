@@ -190,7 +190,7 @@ describe("an article", () => {
     x.fill = async () => ({ result: "filled", placed: 1, missing: [], url: "https://x.com/compose/articles/edit/9" });
     panel.app = false;
     const r = await publish_copy(job({ form: "long", parts: [], article }));
-    expect(r).toEqual({ success: false, message: "X's editor did not open: set_action_panel_html needs the moss app", copy: {} });
+    expect(r).toEqual({ success: false, message: "X's editor did not open: open_action_panel needs the moss app", copy: {} });
   });
 
   it("fails with the cause when moss refuses the task the panel waits under", async () => {

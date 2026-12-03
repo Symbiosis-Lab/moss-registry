@@ -142,7 +142,7 @@ describe("publish_copy", () => {
     const sent = publish_copy(job());
     await new Promise((r) => setTimeout(r, 10));
     panel.on["browser-closed"]();
-    expect((await sent).copy?.handoff?.open_url).toBe(`${HOME}/publish/post`);
+    expect(await sent).toEqual({ success: false, message: "Substack: nothing was put into the editor", copy: {} });
     expect(panel.opened).toEqual([]);
   });
 

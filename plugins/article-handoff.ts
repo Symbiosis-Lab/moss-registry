@@ -150,9 +150,10 @@ export interface PanelApi {
  * nothing for a minute, unless it has said it is waiting for a person.
  * `work` answers whether the author got as far as the network's own page.
  * moss never learns whether the network then took the copy, so the task is
- * named, and ends, for what moss did: it opened the network's page.
+ * named, and ends, for what moss did: it opened the network's page. Answers
+ * what `work` did.
  */
-async function whileAuthor(api: Pick<PanelApi, "startTask">, does: string, network: string, work: () => Promise<boolean>): Promise<void> {
+async function whileAuthor(api: Pick<PanelApi, "startTask">, does: string, network: string, work: () => Promise<boolean>): Promise<boolean> {
   const task = await api.startTask(`Open in ${network}`, { hook: "syndicate", trigger: "manual_one", hasProgress: false, cancellable: false });
   let reached = false;
   try {
@@ -161,6 +162,7 @@ async function whileAuthor(api: Pick<PanelApi, "startTask">, does: string, netwo
   } finally {
     await (reached ? task.succeeded(`Opened in ${network}`) : task.cancelled());
   }
+  return reached;
 }
 
 /** The page tells the plugin the article is on the clipboard. */
@@ -265,10 +267,10 @@ async function copyPage(api: PanelApi, article: Article, editor: Editor): Promis
   return { result, stop };
 }
 
-export async function handOffArticle(api: PanelApi, article: Article, editor: Editor): Promise<void> {
+export async function handOffArticle(api: PanelApi, article: Article, editor: Editor): Promise<boolean> {
   const page = await copyPage(api, article, editor);
   try {
-    await whileAuthor(api, "paste and publish the article", editor.name, page.result);
+    return await whileAuthor(api, "paste and publish the article", editor.name, page.result);
   } finally {
     page.stop();
   }
@@ -376,27 +378,23 @@ export async function fillParts(api: Pick<PanelApi, "fetchUrl">, article: Articl
 const READ_WIDTH = 4;
 
 /**
- * Open the editor and fill it. The panel may still be on the page before, so
- * the first fill that cannot reach the editor is tried once more.
+ * Fill the editor the panel was just opened on. The panel may still be on the
+ * page before, so the first fill that cannot reach the editor is tried once
+ * more. `put` is told of each fill that went in.
  */
-async function fillIn(api: PanelApi, at: string, shape: EditorShape, article: Article): Promise<{ answer: FillAnswer; closed: Promise<unknown> }> {
-  // Read while the editor loads.
-  const reading = Promise.all([fillParts(api, article, shape), coverPicture(api, article, shape)]);
-  // Only for an openBrowser that throws first, leaving the reading unawaited.
-  reading.catch(() => {});
-  const { closed } = await api.openBrowser(at, { reveal: "after-fill" });
+async function fillIn(api: PanelApi, shape: EditorShape, article: Article, put?: () => void): Promise<FillAnswer> {
   // The wait ends at the network's missing page too, not only at the editor.
   const editor = shape.absent ? { ...shape.editor, ready: `${shape.editor.ready ?? shape.editor.body}, ${shape.absent}` } : shape.editor;
   const fill = async (f: Omit<Fill, "editor" | "rules">, at = editor) => {
     const job = { editor: at, rules: shape.rules, ...f };
-    try {
-      return await api.fillEditor!(job);
-    } catch {
+    const answer = await api.fillEditor!(job).catch(async () => {
       await sleep(1500);
       return api.fillEditor!(job);
-    }
+    });
+    if (answer.result === "filled") put?.();
+    return answer;
   };
-  const [parts, { cover, unread }] = await reading;
+  const [parts, { cover, unread }] = await Promise.all([fillParts(api, article, shape), coverPicture(api, article, shape)]);
   // The cover is a picture the editor holds on the page until it saves, so it goes with the last fill, after any move.
   const withCover = async (f: Omit<Fill, "editor" | "rules">) => {
     const answer = await fill(cover ? { ...f, cover } : f);
@@ -406,18 +404,18 @@ async function fillIn(api: PanelApi, at: string, shape: EditorShape, article: Ar
   const summary = article.description?.trim();
   if (shape.summary && summary && [...summary].length <= shape.summary.max) {
     // moss writes a field through its title step. An editor without the field still gets the article.
-    const put = await fill({ title: summary, parts: [], more: true }, { ...editor, title: shape.summary.field });
-    if (put.result !== "filled") return { answer: put, closed };
+    const summed = await fill({ title: summary, parts: [], more: true }, { ...editor, title: shape.summary.field });
+    if (summed.result !== "filled") return summed;
   }
-  if (!shape.draftAddress) return { answer: await withCover({ title: article.title, parts }), closed };
+  if (!shape.draftAddress) return withCover({ title: article.title, parts });
   const titled = await fill({ title: article.title, parts: [], more: true });
-  if (titled.result !== "filled") return { answer: titled, closed };
+  if (titled.result !== "filled") return titled;
   // Asked, not awaited: a network's page cannot send moss an event.
   for (let waited = 0; !shape.draftAddress.test((await look(api, "body"))?.url ?? "") && waited < 15000; waited += 250) await sleep(250);
   // The editor is built again at the draft's address.
   await sleep(1500);
   const body = await withCover({ parts });
-  return { answer: { ...body, missing: [...titled.missing, ...body.missing] }, closed };
+  return { ...body, missing: [...titled.missing, ...body.missing] };
 }
 
 /** The cover as the editor's control takes it; none where the article or the editor has none, or of a kind it does not take (named before the panel opens). One that cannot be read is `unread`: the control is never opened with nothing to give it. */
@@ -457,7 +455,12 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
     return reopen(api, editor.name, previous);
   }
   const shape = editor.fill;
-  if (!shape || !api.fillEditor) return (await notShown(editor.name, handOffArticle(api, article, editor))) ?? handoffResult(editor.url);
+  const nothing: HandoffResult = { success: false, message: `${editor.name}: nothing was put into the editor`, copy: {} };
+  let reached = false;
+  if (!shape || !api.fillEditor) {
+    const failed = await notShown(editor.name, handOffArticle(api, article, editor).then((r) => (reached = r)));
+    return failed ?? (reached ? handoffResult(editor.url) : nothing);
+  }
   await nameRefused(api, article, editor);
   // Asked at most once a send: a dismissed sign-in is an answer.
   let asked: Promise<boolean> | null = null;
@@ -473,7 +476,7 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
   if (draft?.complete) return reopen(api, editor.name, draft);
   const start = draft?.url ?? editor.url;
   let open = { url: start, id: draft?.id };
-  let fell = false;
+  let put = false;
   let instead: HandoffResult | null = null;
   let missing: string[] = [];
   const stops: (() => void)[] = [];
@@ -483,23 +486,23 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
       // The author closing the panel cancels: nothing more is opened.
       let gone = false;
       stops.push(await api.onEvent("browser-closed", () => (gone = true)));
-      // An app without moss's fill answers with an error: the copy page then.
-      const attempt = (at: string) => {
+      let closed: Promise<unknown> | undefined;
+      const attempt = async (at: string) => {
         gone = false;
-        return fillIn(api, at, shape, article).catch((e) => {
+        ({ closed } = await api.openBrowser(at, { reveal: "after-fill" }));
+        // An app without moss's fill answers with an error: the copy page then.
+        return fillIn(api, shape, article, () => (put = true)).catch((e) => {
           console.warn(`${editor.name}: not filled: ${e instanceof Error ? e.message : e}`);
           return null;
         });
       };
-      let filled = await attempt(start);
-      if (filled?.answer.result === "no-editor" && !gone && ways.without && (await shows(api, shape.absent))) {
+      let answer = await attempt(start);
+      if (answer?.result === "no-editor" && !gone && ways.without && (await shows(api, shape.absent))) {
         instead = await ways.without();
         return true;
       }
-      if (filled?.answer.result === "no-editor" && !gone && signIn && (await signIn())) filled = await attempt(draft?.url ?? editor.url);
-      const answer = filled?.answer;
-      if (filled && answer?.result === "filled") {
-        const { closed } = filled;
+      if (answer?.result === "no-editor" && !gone && signIn && (await signIn())) answer = await attempt(start);
+      if (answer?.result === "filled") {
         // The draft's own address, once the editor has moved to it.
         // Its id is the address's last segment, never the address, which would read as one the author listed.
         if (!draft && answer.url !== editor.url) open = { url: answer.url, id: draftId(answer.url) };
@@ -513,20 +516,21 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
         for (const selector of shape.probe) if (await shows(api, selector)) found.push(selector);
         await ways.missed(found, start).catch(() => {});
       }
-      fell = true;
       const page = await copyPage(api, article, editor);
       try {
         return await page.result();
       } finally {
         page.stop();
       }
-    }).finally(() => stops.forEach((stop) => stop())),
+    })
+      .then((r) => (reached = r))
+      .finally(() => stops.forEach((stop) => stop())),
   );
   if (instead) return instead;
   // A draft already made is reopened by the next send, even after a cancel.
   if (open.id) return handoffResult(open.url, open.id, missing);
   if (failed) return failed;
-  return fell ? handoffResult(editor.url) : handoffResult(open.url, open.id, missing);
+  return reached || put ? handoffResult(open.url, undefined, missing) : nothing;
 }
 
 /**
@@ -552,7 +556,7 @@ async function reopen(api: PanelApi, network: string, draft: Draft): Promise<Han
  * null when it did. Nothing waits in an editor that never opened, so the copy
  * is never reported as saved there.
  */
-export async function notShown(network: string, shown: Promise<void>): Promise<HandoffResult | null> {
+export async function notShown(network: string, shown: Promise<unknown>): Promise<HandoffResult | null> {
   try {
     await shown;
     return null;
@@ -612,14 +616,15 @@ export async function updateArticle(
     editor.name,
     whileAuthor(api, "check and publish the article", editor.name, async () => {
       // The draft is already at its own address: no title-first step.
-      const filled = await fillIn(api, previous.url, { ...shape, draftAddress: undefined }, article).catch((e) => {
+      const { closed } = await api.openBrowser(previous.url, { reveal: "after-fill" });
+      const answer = await fillIn(api, { ...shape, draftAddress: undefined }, article).catch((e) => {
         console.warn(`${editor.name}: draft not filled again: ${e instanceof Error ? e.message : e}`);
         return null;
       });
-      if (filled?.answer.result !== "filled") return false;
+      if (answer?.result !== "filled") return false;
       refilled = true;
-      missing = [...filled.answer.missing, ...coverLeft(article, shape, draft)];
-      await filled.closed;
+      missing = [...answer.missing, ...coverLeft(article, shape, draft)];
+      await closed;
       return true;
     }),
   );

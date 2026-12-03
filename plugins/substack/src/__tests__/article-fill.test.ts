@@ -176,6 +176,56 @@ describe("writeArticle into the editor", () => {
     expect(p.log).toEqual(["open https://pub.example/publish/post/7", "left"]);
   });
 
+  describe("with nothing put in", () => {
+    const none = { result: "no-editor" as const, placed: 0, missing: [], url: "about:blank" };
+    const nothing = { success: false, message: "Net: nothing was put into the editor", copy: {} };
+
+    it("fails when the panel is shut before a fill", async () => {
+      const p = panel([]);
+      let answer!: (a: FillAnswer) => void;
+      p.api.fillEditor = () => new Promise((r) => (answer = r));
+      const run = writeArticle(p.api, article, editor);
+      await until(() => !!answer);
+      p.closePanel();
+      answer(none);
+      expect(await run).toEqual(nothing);
+      expect(p.log).toEqual(["open https://net.example/new", "left"]);
+    });
+
+    it("fails with the cause when moss refuses the editor's page, and shows no copy page", async () => {
+      const p = panel([]);
+      p.api.openBrowser = async () => { throw new Error("stopped"); };
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const run = writeArticle(p.api, article, editor);
+      await until(() => p.log.length > 0);
+      p.closePanel();
+      expect(await run).toEqual({ success: false, message: "Net's editor did not open: stopped", copy: {} });
+      expect(p.log).toEqual(["left"]);
+    });
+
+    it.each([["after a fill that missed", editor], ["for a network moss cannot fill", { ...editor, fill: undefined }]])("fails when the copy page is shut with nothing copied, %s", async (_, at) => {
+      const p = panel([none]);
+      const run = writeArticle(p.api, article, at);
+      await until(() => p.log.includes("copy page"));
+      await tick();
+      p.closePanel();
+      expect(await run).toEqual(nothing);
+    });
+  });
+
+  it("stays a hand-off when the panel is shut after the title went in", async () => {
+    const p = panel([filled()]);
+    const twoStep = { ...editor, fill: { ...shape, draftAddress: /\/edit\/\d+/ } };
+    const fill = p.api.fillEditor!;
+    p.api.fillEditor = async (f) => {
+      if (!p.fills.length) return fill(f);
+      if (p.fills.length === 1) p.closePanel();
+      p.fills.push(f);
+      return { result: "no-editor", placed: 0, missing: [], url: "https://net.example/edit/5" };
+    };
+    expect((await writeArticle(p.api, article, twoStep)).copy.handoff).toEqual({ text: "", open_url: "https://net.example/new" });
+  }, 10000);
+
   it("fills the title first where the editor makes its draft from it, then the body at the draft's address", async () => {
     const p = panel([filled("https://net.example/new"), filled("https://net.example/new"), filled("https://net.example/edit/5"), filled("https://net.example/edit/5")]);
     const twoStep = { ...editor, fill: { ...shape, draftAddress: /\/edit\/\d+/ } };
