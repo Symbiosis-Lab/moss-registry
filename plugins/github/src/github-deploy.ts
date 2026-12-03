@@ -8,7 +8,7 @@
  */
 
 import { GITHUB_API_BASE, GITHUB_API_HEADERS } from "./github-api";
-import { executeBinary, listSiteFilesWithSizes, type ExecuteResult } from "@symbiosis-lab/moss-api";
+import { executeBinary, listSiteFilesWithSizes, type ExecuteOptions, type ExecuteResult } from "@symbiosis-lab/moss-api";
 import { parseGitHubUrl, isSameGitHubRepo } from "./git";
 
 // ============================================================================
@@ -146,26 +146,6 @@ export async function getOriginOwnerRepo(gitPath: string = "git"): Promise<{ own
 /** GitHub's per-file size limit: 100 MB */
 const MAX_FILE_SIZE = 100 * 1024 * 1024;
 
-/**
- * Patterns in git error output that indicate corrupt local objects.
- * These errors cannot be fixed by retrying — the .git directory must
- * be wiped and reinitialized. Common cause: iCloud sync corrupting
- * .git/objects/ files.
- */
-const CORRUPT_GIT_PATTERNS = [
-  "Could not read",
-  "Failed to traverse parents",
-  "bad object",
-  "corrupt",
-];
-
-/**
- * Check if a git error message indicates corrupt local git state.
- */
-export function looksLikeCorruptGit(errorMsg: string): boolean {
-  return CORRUPT_GIT_PATTERNS.some(p => errorMsg.includes(p));
-}
-
 // ============================================================================
 // Git Push Deploy
 // ============================================================================
@@ -185,7 +165,7 @@ export interface DeployViaGitPushOptions {
   siteFiles: readonly string[];
   /** DeployContext.site_dir: moss's read-only copy holding exactly `siteFiles`. */
   siteDir: string;
-  /** DeployContext.index_file: the index to stage `siteDir` into, so the project's own stays untouched. */
+  /** DeployContext.index_file: the index to stage `siteDir` into. The publish's git directory goes beside it, where moss deletes it afterwards. */
   indexFile: string;
 }
 
@@ -197,28 +177,11 @@ function sanitize(text: string, token: string): string {
   return text.replaceAll(token, "***");
 }
 
-/**
- * Build the user-facing refusal for a git repo moss did not create whose
- * origin doesn't match the deploy target. Named so the user can act on it:
- * change the deploy target, or repoint the folder's origin. moss never
- * wipes or repoints a repo it doesn't own — see the `moss.managed` check
- * in attemptDeploy below.
- */
-function describeOriginMismatch(currentOrigin: string | null, owner: string, repo: string): string {
-  const target = `${owner}/${repo}`;
-  const targetUrl = `https://github.com/${owner}/${repo}.git`;
-  if (currentOrigin === null) {
-    return (
-      `This folder's git repository has no "origin" remote, so moss cannot confirm it is "${target}", the configured deploy target. ` +
-      `moss will not touch a git repository it did not create. ` +
-      `Run "git remote add origin ${targetUrl}", or change the deploy target to match this repository.`
-    );
-  }
-  return (
-    `This folder's git repository is not managed by moss, and its "origin" remote (${currentOrigin}) does not match the deploy target ("${target}"). ` +
-    `moss will not touch a git repository it did not create. ` +
-    `Change the deploy target to match ${currentOrigin}, or run "git remote set-url origin ${targetUrl}".`
-  );
+/** What to do when the folder's repository does not name the publish target as its origin: the plugin reads that repository and never changes it. */
+function describeOriginMismatch(currentOrigin: string | null, targetUrl: string): string {
+  return currentOrigin === null
+    ? `This folder's git repository has no "origin" remote, where moss looks up the repository to publish to. Run "git remote add origin ${targetUrl}" and publish again.`
+    : `This folder's git repository has ${currentOrigin} as its "origin" remote, where moss looks up the repository to publish to. Run "git remote set-url origin ${targetUrl}" and publish again.`;
 }
 
 /**
@@ -272,48 +235,43 @@ export function diffFileSets(staged: readonly string[], expected: readonly strin
 }
 
 /**
- * Deploy site to GitHub Pages via a single git repo.
+ * Deploy site to GitHub Pages via git push.
  *
- * Uses one git repo at the project root. Stages moss's deploy copy (`siteDir`)
- * into a separate index and pushes that tree to gh-pages, the only ref it
- * writes. Aborts if a site file exceeds GitHub's 100 MB per-file limit.
+ * Works in a git directory of its own, new for each publish, and pushes
+ * moss's deploy copy (`siteDir`) to gh-pages, the only ref it writes. The
+ * folder's repository is read for its origin and nothing else; a folder
+ * without one gets an empty repository whose origin records the target.
  *
  * @param options - Deploy options
  * @returns DeployResult with orphanSha (full SHA on gh-pages)
  */
 export async function deployViaGitPush(options: DeployViaGitPushOptions): Promise<DeployResult> {
   const { owner, repo, token, onProgress } = options;
-  const repoMarker = `https://github.com/${owner}/${repo}.git`;
-  const pushUrl = `https://x-access-token:${token}@github.com/${owner}/${repo}.git`;
+  const repoUrl = `https://github.com/${owner}/${repo}.git`;
+  const gitDir = `${options.indexFile}.git`;
+  // On the command line only, so the token is never in a git config on disk.
+  const signedIn = ["-c", `url.https://x-access-token:${token}@github.com/${owner}/${repo}.git.insteadOf=${repoUrl}`];
 
-  async function git(
-    args: string[],
-    onStderr?: (line: string) => void,
-  ): Promise<ExecuteResult> {
-    return executeBinary({
+  const run = (args: string[], more: Partial<ExecuteOptions> = {}) =>
+    executeBinary({
       binaryPath: options.gitPath,
       args,
       workingDir: ".",
       timeoutMs: 600_000,  // 10 min — first push of large repos can be slow
       env: { GIT_TERMINAL_PROMPT: "0" },
-      onStderr,
+      ...more,
     });
-  }
-
-  /**
-   * True if this .git was created by moss: either it carries the
-   * `moss.managed` marker (set at every init going forward), or its
-   * user.email matches the exact value every moss init has ever set — the
-   * legacy signal for a repo moss created before the marker existed. Without
-   * this, the first target change after upgrading would refuse a repo moss
-   * itself made, on the grounds that it isn't "managed".
-   */
-  async function isMossManagedRepo(): Promise<boolean> {
-    const managed = await git(["config", "--get", "moss.managed"]);
-    if (managed.success && managed.stdout.trim() === "true") return true;
-
-    const legacyEmail = await git(["config", "--get", "user.email"]);
-    return legacyEmail.success && legacyEmail.stdout.trim() === "moss@symbiosis-lab.com";
+  /** git in the publish's own directory, with the site copy as its work tree. */
+  const siteGit = (args: string[], more: Partial<ExecuteOptions> = {}) =>
+    run([`--git-dir=${gitDir}`, "--work-tree=.", ...args], {
+      workingDir: options.siteDir,
+      env: { GIT_TERMINAL_PROMPT: "0", GIT_INDEX_FILE: options.indexFile },
+      ...more,
+    });
+  async function must(what: string, result: Promise<ExecuteResult>): Promise<string> {
+    const r = await result;
+    if (!r.success) throw new Error(`${what}: ${sanitize(r.stderr, token)}`);
+    return r.stdout;
   }
 
   // ── Pre-flight: Check site files for 100MB limit ──────────────────────
@@ -331,215 +289,84 @@ export async function deployViaGitPush(options: DeployViaGitPushOptions): Promis
     );
   }
 
-  // Inner function containing the full init → add → commit → push sequence.
-  // Extracted so we can retry once on corrupt git state.
-  async function attemptDeploy(): Promise<DeployResult> {
-    // ── 1. Init git repo if needed, repoint origin if moss's own target ──
-    //      changed. A .git moss did not create is NEVER wiped or repointed:
-    // only a repo carrying the `moss.managed` marker (set below, at init)
-    // may be reinitialized here or by the corrupt-git recovery further down.
-    // Recognize every common spelling of the same GitHub repo (HTTPS, SSH
-    // shorthand, ssh://, case-insensitive) before deciding origin is foreign.
-    const check = await git(["rev-parse", "--git-dir"]);
-    let needsInit = !check.success;
-
-    if (check.success) {
-      const originUrl = await git(["remote", "get-url", "origin"]);
-      const currentOrigin = originUrl.success ? originUrl.stdout.trim() : null;
-      const matchesTarget = currentOrigin !== null && isSameGitHubRepo(currentOrigin, repoMarker);
-
-      if (!matchesTarget) {
-        const isMossManaged = await isMossManagedRepo();
-
-        if (!isMossManaged) {
-          // Foreign repo — no moss.managed marker and no legacy moss init
-          // signature. Refuse before any git write (fetch, add, gitignore
-          // edit) touches the user's repo.
-          throw new Error(describeOriginMismatch(currentOrigin, owner, repo));
-        }
-
-        // moss created this repo and the deploy target changed — repoint
-        // origin instead of discarding history. Every push below is
-        // explicit-URL and (for gh-pages) force, so nothing depends on the
-        // old remote's ref state.
-        if (currentOrigin !== null) {
-          const setUrl = await git(["remote", "set-url", "origin", repoMarker]);
-          if (!setUrl.success) throw new Error(`Failed to update origin remote: ${sanitize(setUrl.stderr, token)}`);
-        } else {
-          const addOrigin = await git(["remote", "add", "origin", repoMarker]);
-          if (!addOrigin.success) throw new Error(`Failed to add origin remote: ${sanitize(addOrigin.stderr, token)}`);
-        }
-      }
+  // ── 1. The folder's origin names the target; the folder is not touched again ──
+  if ((await run(["rev-parse", "--git-dir"])).success) {
+    const origin = await run(["remote", "get-url", "origin"]);
+    const currentOrigin = origin.success ? origin.stdout.trim() : null;
+    if (currentOrigin === null || !isSameGitHubRepo(currentOrigin, repoUrl)) {
+      throw new Error(describeOriginMismatch(currentOrigin, repoUrl));
     }
+  } else {
+    await must("Failed to create the folder's git repository", run(["init"]));
+    await must("Failed to record the publish target", run(["remote", "add", "origin", repoUrl]));
+  }
 
-    if (needsInit) {
-      await git(["init"]);
-      await git(["config", "user.email", "moss@symbiosis-lab.com"]);
-      await git(["config", "user.name", "moss"]);
-      await git(["config", "moss.managed", "true"]);
-      await git(["remote", "add", "origin", repoMarker]);
-    }
+  // ── 2. The publish's own git directory, with what is live now ────────
+  // GitHub speaks SHA-1 whatever this git would choose for a new repository.
+  await must("Failed to prepare the publish", run(["-c", "init.defaultObjectFormat=sha1", "init", "--bare", gitDir]));
+  await must("Failed to prepare the publish", siteGit(["remote", "add", "origin", repoUrl]));
+  // The live commit's file list without its files: enough for the push to
+  // send only what changed. Non-fatal: before the first publish there is none.
+  const fetched = await siteGit([
+    ...signedIn, "fetch", "--depth=1", "--filter=blob:none", "origin", "+refs/heads/gh-pages:refs/remotes/origin/gh-pages",
+  ]);
+  if (!fetched.success) console.log("   No live site to compare with (first deploy)");
 
-    // ── Fetch remote refs for delta compression during push ──────────────
-    // Without this, git has no common objects and must upload everything.
-    // Non-fatal: first deploy has no remote refs to fetch.
-    const fetchResult = await git(["fetch", "--depth=1", "origin"]);
-    if (!fetchResult.success) {
-      console.log("   No remote history to fetch (first deploy)");
-    }
+  // ── 3. Stage moss's deploy copy ──────────────────────────────────────
+  // siteDir holds exactly siteFiles (drafts left out); -f because the
+  // user's global excludes still apply to a work tree outside the project.
+  onProgress(5, "Staging site files...");
+  await must("Failed to stage the built site", siteGit(["add", "-A", "-f"]));
 
-    // IDEMPOTENT: remove a stale lock from a crashed git operation (common with iCloud)
-    await executeBinary({
-      binaryPath: "rm", args: ["-f", ".git/shallow.lock"],
-      workingDir: ".", timeoutMs: 5_000, env: {},
-    });
-
-    // ── 2. Stage moss's deploy copy into its own index ───────────────────
-    // siteDir holds exactly siteFiles (drafts left out); -f because the
-    // user's global excludes still apply to a work tree outside the project.
-    onProgress(5, "Staging site files...");
-    const gitDir = await git(["rev-parse", "--absolute-git-dir"]);
-    if (!gitDir.success) throw new Error(`Failed to locate the git directory: ${sanitize(gitDir.stderr, token)}`);
-    const siteGit = (args: string[]) => executeBinary({
-      binaryPath: options.gitPath,
-      args: [`--git-dir=${gitDir.stdout.trim()}`, "--work-tree=.", ...args],
-      workingDir: options.siteDir,
-      timeoutMs: 600_000,
-      env: { GIT_TERMINAL_PROMPT: "0", GIT_INDEX_FILE: options.indexFile },
-    });
-    const staged = await siteGit(["add", "-A", "-f"]);
-    if (!staged.success) throw new Error(`Failed to stage the built site: ${sanitize(staged.stderr, token)}`);
-
-    // A copy that lost files since moss made it (a purge of its root) must
-    // not publish a site with holes: what is staged is exactly siteFiles.
-    const listed = await siteGit(["ls-files", "-z"]);
-    if (!listed.success) throw new Error(`Failed to list the staged site: ${sanitize(listed.stderr, token)}`);
-    const { extra, missing } = diffFileSets(listed.stdout.split("\0").filter(Boolean), options.siteFiles);
-    if (extra.length > 0 || missing.length > 0) {
-      throw new Error(
-        `The site copy changed during the publish, so nothing was pushed (missing: ${missing.slice(0, 5).join(", ") || "none"}; ` +
-        `unexpected: ${extra.slice(0, 5).join(", ") || "none"}). Publish again.`
-      );
-    }
-
-    // ── 3. Get site tree SHA from that index ─────────────────────────────
-    onProgress(10, "Preparing gh-pages...");
-    const writeTree = await siteGit(["write-tree"]);
-    if (!writeTree.success) throw new Error(`Failed to write site tree: ${sanitize(writeTree.stderr, token)}`);
-
-    // Inject .nojekyll (always) and CNAME (when domain is set) into the
-    // gh-pages tree. Without .nojekyll, GitHub runs Jekyll which may skip
-    // files starting with underscores or fail to trigger the Pages pipeline.
-    // Without CNAME, each force-push removes the custom domain setting.
-    // Both are injected in a single ls-tree → modify → mktree pass.
-    let treeSha = writeTree.stdout.trim();
-    {
-      // Create empty .nojekyll blob
-      const nojekyllHash = await executeBinary({
-        binaryPath: options.gitPath,
-        args: ["hash-object", "-w", "--stdin"],
-        workingDir: ".",
-        timeoutMs: 30_000,  // iCloud can slow .git/objects writes
-        env: { GIT_TERMINAL_PROMPT: "0" },
-        stdin: "",
-      });
-
-      if (nojekyllHash.success) {
-        const lsTree = await git(["ls-tree", treeSha]);
-        if (lsTree.success) {
-          // Filter out existing .nojekyll and CNAME entries to avoid duplicates
-          // (user's site may already contain these files)
-          const filteredEntries = lsTree.stdout.trimEnd().split("\n")
-            .filter(line => !line.endsWith("\t.nojekyll") && !line.endsWith("\tCNAME"))
-            .join("\n");
-          let treeEntries = filteredEntries
-            + "\n100644 blob " + nojekyllHash.stdout.trim() + "\t.nojekyll\n";
-
-          // Additionally inject CNAME when domain is configured
-          if (options.domain) {
-            const cnameHash = await executeBinary({
-              binaryPath: options.gitPath,
-              args: ["hash-object", "-w", "--stdin"],
-              workingDir: ".",
-              timeoutMs: 30_000,
-              env: { GIT_TERMINAL_PROMPT: "0" },
-              stdin: options.domain + "\n",
-            });
-            if (cnameHash.success) {
-              treeEntries += "100644 blob " + cnameHash.stdout.trim() + "\tCNAME\n";
-            }
-          }
-
-          const mktree = await executeBinary({
-            binaryPath: options.gitPath,
-            args: ["mktree"],
-            workingDir: ".",
-            timeoutMs: 30_000,
-            env: { GIT_TERMINAL_PROMPT: "0" },
-            stdin: treeEntries,
-          });
-          if (mktree.success) treeSha = mktree.stdout.trim();
-        }
-      }
-    }
-
-    // ── 4. Parent to previous gh-pages tip for delta compression ─────────
-    // When the remote gh-pages ref exists, create a child commit instead of
-    // an orphan. This lets git delta-compress against the previous tree,
-    // drastically reducing upload size on repeat deploys.
-    // Also detect whether the tree actually changed (for accurate UI messaging).
-    const ghPagesTip = await git(["rev-parse", "refs/remotes/origin/gh-pages"]);
-    let treeChanged = true;  // Assume changed unless we prove otherwise
-    if (ghPagesTip.success) {
-      const prevTree = await git(["rev-parse", `${ghPagesTip.stdout.trim()}^{tree}`]);
-      if (prevTree.success && prevTree.stdout.trim() === treeSha) {
-        treeChanged = false;
-      }
-    }
-    const commitTreeArgs = ghPagesTip.success
-      ? ["commit-tree", "--no-gpg-sign", treeSha, "-p", ghPagesTip.stdout.trim(), "-m", "Deploy site\n\nGenerated by moss"]
-      : ["commit-tree", "--no-gpg-sign", treeSha, "-m", "Deploy site\n\nGenerated by moss"];
-    const orphan = await git(commitTreeArgs);
-    if (!orphan.success) throw new Error(`Failed to create gh-pages commit: ${sanitize(orphan.stderr, token)}`);
-    const orphanSha = orphan.stdout.trim();
-
-    // ── 5. Push gh-pages ───────────────────────────────────────────────
-    onProgress(25, "Pushing to GitHub...");
-    const push = await git(
-      [
-        "push", "--force", "--progress", pushUrl,
-        `${orphanSha}:refs/heads/gh-pages`,
-      ],
-      (line) => parsePushProgress(line, 25, 95, onProgress, token),
+  // A copy that lost files since moss made it (a purge of its root) must
+  // not publish a site with holes: what is staged is exactly siteFiles.
+  const listed = await must("Failed to list the staged site", siteGit(["ls-files", "-z"]));
+  const { extra, missing } = diffFileSets(listed.split("\0").filter(Boolean), options.siteFiles);
+  if (extra.length > 0 || missing.length > 0) {
+    throw new Error(
+      `The site copy changed during the publish, so nothing was pushed (missing: ${missing.slice(0, 5).join(", ") || "none"}; ` +
+      `unexpected: ${extra.slice(0, 5).join(", ") || "none"}). Publish again.`
     );
-    if (!push.success) throw new Error(`git push failed: ${sanitize(push.stderr, token)}`);
-
-    onProgress(100, "Deployed!");
-
-    return { orphanSha, treeChanged };
   }
 
-  // ── Execute with corrupt-git recovery ──────────────────────────────────
-  // If the deploy fails due to corrupt local git objects (common with iCloud
-  // sync), wipe .git and retry once. Since we force-push, no history is needed.
-  // Gated the same way as the reinit above: a .git moss did not create is
-  // never wiped, even when it looks corrupt — that repository is the user's
-  // to recover, not moss's to discard.
-  try {
-    return await attemptDeploy();
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (!looksLikeCorruptGit(msg)) throw err;
-
-    if (!(await isMossManagedRepo())) throw err;
-
-    // Corrupt git state detected in a moss-managed repo — wipe and retry once
-    onProgress(0, "Recovering from corrupt git state...");
-    console.warn("Corrupt git detected, reinitializing .git");
-    await executeBinary({
-      binaryPath: "rm", args: ["-rf", ".git"],
-      workingDir: ".", timeoutMs: 10_000, env: {},
-    });
-    return await attemptDeploy();
+  // ── 4. The tree to publish ───────────────────────────────────────────
+  // Without .nojekyll, GitHub runs Jekyll, which may skip files starting
+  // with underscores or fail to trigger the Pages pipeline. Without CNAME,
+  // each push removes the custom domain setting. The site's own files of
+  // those names are left out.
+  onProgress(10, "Preparing gh-pages...");
+  let treeSha = (await must("Failed to write site tree", siteGit(["write-tree"]))).trim();
+  const blob = (stdin: string) => siteGit(["hash-object", "-w", "--stdin"], { stdin });
+  const nojekyll = await blob("");
+  const siteTree = nojekyll.success ? await siteGit(["ls-tree", treeSha]) : nojekyll;
+  if (siteTree.success) {
+    const entries = siteTree.stdout.split("\n").filter((line) => line && !line.endsWith("\t.nojekyll") && !line.endsWith("\tCNAME"));
+    entries.push(`100644 blob ${nojekyll.stdout.trim()}\t.nojekyll`);
+    if (options.domain) {
+      const cname = await blob(options.domain + "\n");
+      if (cname.success) entries.push(`100644 blob ${cname.stdout.trim()}\tCNAME`);
+    }
+    const mktree = await siteGit(["mktree"], { stdin: entries.join("\n") + "\n" });
+    if (mktree.success) treeSha = mktree.stdout.trim();
   }
+
+  // ── 5. A child of the live commit, if there is one ───────────────────
+  const live = await siteGit(["rev-parse", "refs/remotes/origin/gh-pages", "refs/remotes/origin/gh-pages^{tree}"]);
+  const [liveCommit, liveTree] = live.success ? live.stdout.trim().split("\n") : [];
+  const orphanSha = (await must("Failed to create gh-pages commit", siteGit([
+    "-c", "user.name=moss", "-c", "user.email=moss@symbiosis-lab.com",
+    "commit-tree", "--no-gpg-sign", treeSha, ...(liveCommit ? ["-p", liveCommit] : []), "-m", "Deploy site\n\nGenerated by moss",
+  ]))).trim();
+
+  // ── 6. Push gh-pages ─────────────────────────────────────────────────
+  // --no-thin: a thin pack is built against the live files, which git would
+  // first download.
+  onProgress(25, "Pushing to GitHub...");
+  await must("git push failed", siteGit(
+    [...signedIn, "push", "--force", "--no-thin", "--progress", "origin", `${orphanSha}:refs/heads/gh-pages`],
+    { onStderr: (line) => parsePushProgress(line, 25, 95, onProgress, token) },
+  ));
+
+  onProgress(100, "Deployed!");
+  return { orphanSha, treeChanged: liveTree !== treeSha };
 }

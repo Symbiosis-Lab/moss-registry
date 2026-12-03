@@ -188,8 +188,8 @@ async function deploy(context: DeployContext): Promise<HookResult> {
   // Pre-flight: find git; if this machine has none, offer its download and wait.
   await reportProgress("configuring", 1, 10, "Checking git...");
   const gitPath = (await resolveGitPath()) ?? (await waitForGit());
-  // Publishing runs rm and sh, which Windows lacks; a moss-resolved
-  // git at a drive-letter path is how a plugin can tell it is on Windows.
+  // Publishing is untried on Windows; a moss-resolved git at a
+  // drive-letter path is how a plugin can tell it is there.
   if (gitPath && /^[A-Za-z]:[\\/]/.test(gitPath)) {
     const msg = "Publishing to GitHub Pages from Windows arrives in the next moss update.";
     await reportError(msg, "validation", true);

@@ -4,33 +4,34 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, isAbsolute } from "node:path";
+import { text } from "node:stream/consumers";
 
 let root = "";
 let projectDir = "";
 /** Every command the plugin ran, with what git said. */
-let ran: { args: string[]; stderr: string }[] = [];
+let ran: { args: string[]; workingDir?: string; stderr: string }[] = [];
 
 vi.mock("../utils", () => ({ showToast: vi.fn().mockResolvedValue(undefined) }));
 
 vi.mock("@symbiosis-lab/moss-api", () => ({
   listSiteFilesWithSizes: vi.fn().mockResolvedValue([]),
   executeBinary: vi.fn(async (o: { binaryPath: string; args: string[]; workingDir?: string; env?: Record<string, string>; stdin?: string; onStderr?: (line: string) => void }) => {
-    const r = spawnSync(o.binaryPath, o.args, {
+    const child = spawn(o.binaryPath, o.args, {
       cwd: o.workingDir && isAbsolute(o.workingDir) ? o.workingDir : join(projectDir, o.workingDir ?? "."),
       // get-url prints the address after insteadOf, so it must not see the test's redirect.
       env: { ...cleanEnv(), ...(o.args.includes("get-url") && { GIT_CONFIG_GLOBAL: "/dev/null" }), ...o.env },
-      input: o.stdin,
-      encoding: "utf8",
     });
-    const stderr = r.stderr ?? "";
-    ran.push({ args: o.args, stderr });
+    child.stdin.end(o.stdin ?? "");
+    const [stdout, stderr, [exitCode]] = await Promise.all([text(child.stdout), text(child.stderr), once(child, "close")]);
+    ran.push({ args: o.args, workingDir: o.workingDir, stderr });
     stderr.split(/[\r\n]+/).forEach((line) => o.onStderr?.(line));
-    return { success: r.status === 0, exitCode: r.status ?? -1, stdout: r.stdout ?? "", stderr };
+    return { success: exitCode === 0, exitCode, stdout, stderr };
   }),
 }));
 
@@ -41,10 +42,10 @@ const OWNER = "o";
 const REPO = "r";
 const TARGET = `https://github.com/${OWNER}/${REPO}.git`;
 
-/** The environment without GIT_*, which a git hook running this suite would leak in, and without this computer's git settings. */
+/** The environment without GIT_*, which a git hook running this suite would leak in, without this computer's git settings, and unable to reach a network. */
 function cleanEnv(): Record<string, string> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k, v]) => !k.startsWith("GIT_") && v !== undefined)) as Record<string, string>;
-  return { ...env, GIT_CONFIG_GLOBAL: join(root, "gitconfig"), GIT_CONFIG_NOSYSTEM: "1" };
+  return { ...env, GIT_CONFIG_GLOBAL: join(root, "gitconfig"), GIT_CONFIG_NOSYSTEM: "1", GIT_ALLOW_PROTOCOL: "file" };
 }
 
 function git(cwd: string, ...args: string[]): string {
@@ -64,7 +65,7 @@ function bytes(dir: string): Record<string, string> {
   );
 }
 
-describe("deployViaGitPush with real git", () => {
+describe("deployViaGitPush with real git", { timeout: 60_000 }, () => {
   let bare = "";
   let scratch = "";
   let siteDir = "";
@@ -84,7 +85,6 @@ describe("deployViaGitPush with real git", () => {
     mkdirSync(projectDir);
     writeFileSync(join(projectDir, "index.md"), "# home\n");
     scratch = join(projectDir, ".moss", "build.nosync", "deploy");
-    writeSiteCopy(SITE);
   });
 
   afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -100,6 +100,10 @@ describe("deployViaGitPush with real git", () => {
     }
   }
 
+  const publish = (site: Record<string, string> = SITE, more: Parameters<typeof deploy>[1] = {}) => {
+    writeSiteCopy(site);
+    return deploy(site, more);
+  };
   const deploy = (site: Record<string, string> = SITE, more: { domain?: string; onProgress?: (percent: number, message: string) => void } = {}) =>
     deployViaGitPush({ owner: OWNER, repo: REPO, token: TOKEN, onProgress: () => {}, gitPath: "git", siteFiles: Object.keys(site), siteDir, indexFile, ...more });
 
@@ -142,19 +146,124 @@ describe("deployViaGitPush with real git", () => {
         git(projectDir, "switch", "-q", "main");
       }],
     ];
+    cases.push(["all of it at once", 7, () => [1, 3, 2].forEach((i) => cases[i][2]())]);
     it.each(cases)("%s", async (_name, commits, change) => {
       personsRepository();
       change();
       const status = git(projectDir, "status", "--porcelain");
       const before = personsFiles();
 
-      await deploy();
-      await deploy();
+      await publish();
+      await publish({ ...SITE, "index.html": "<h1>changed</h1>" });
 
       expect(git(projectDir, "rev-list", "--count", "HEAD").trim()).toBe(String(commits));
       expect(personsFiles()).toEqual(before);
       expect(git(projectDir, "status", "--porcelain")).toBe(status);
       expect(remoteFiles("gh-pages")).toEqual([".nojekyll", ...Object.keys(SITE)].sort());
     });
+  });
+
+  it("takes the person's origin under its SSH address", async () => {
+    personsRepository(`git@github.com:${OWNER.toUpperCase()}/${REPO}.git`);
+    const before = personsFiles();
+    await publish();
+    expect(personsFiles()).toEqual(before);
+    expect(remoteRefs()).toContain("refs/heads/gh-pages");
+  });
+
+  it.each([
+    ["another origin", "git@gitlab.com:someone/notes.git", /has git@gitlab\.com:someone\/notes\.git as its "origin".*git remote set-url origin https:\/\/github\.com\/o\/r\.git/],
+    ["no origin", null, /has no "origin" remote.*git remote add origin https:\/\/github\.com\/o\/r\.git/],
+  ])("stops at a repository with %s, says what to run and changes nothing", async (_name, origin, message) => {
+    personsRepository(origin ?? TARGET);
+    if (!origin) git(projectDir, "remote", "remove", "origin");
+    const before = personsFiles();
+    await expect(publish()).rejects.toThrow(message);
+    expect(personsFiles()).toEqual(before);
+    expect(remoteRefs()).toEqual(["refs/heads/main"]);
+  });
+
+  it("gives a folder without a repository an empty one that remembers the target", async () => {
+    await publish();
+
+    expect(await getOriginOwnerRepo()).toEqual({ owner: OWNER, repo: REPO });
+    expect(git(projectDir, "count-objects", "-v")).toMatch(/^count: 0$[\s\S]*^in-pack: 0$/m);
+    expect(git(projectDir, "for-each-ref")).toBe("");
+    expect(git(projectDir, "ls-files")).toBe("");
+    const before = personsFiles();
+    await publish();
+    expect(personsFiles()).toEqual(before);
+  });
+
+  it("pushes only the built site, with .nojekyll, and no branch but gh-pages", async () => {
+    const progress: [number, string][] = [];
+    const { orphanSha, treeChanged } = await publish(SITE, { onProgress: (...p) => progress.push(p) });
+
+    expect(remoteRefs()).toEqual(["refs/heads/gh-pages"]);
+    expect(remoteFiles("gh-pages")).toEqual([".nojekyll", ...Object.keys(SITE)].sort());
+    expect(git(bare, "show", "gh-pages:index.html")).toBe(SITE["index.html"]);
+    expect(git(bare, "log", "--format=%H %an <%ae>", "gh-pages")).toBe(`${orphanSha} moss <moss@symbiosis-lab.com>\n`);
+    expect(treeChanged).toBe(true);
+    expect(progress.map(([percent]) => percent)).toEqual([...progress.map(([percent]) => percent)].sort((a, b) => a - b));
+    expect(progress).toContainEqual([95, expect.stringContaining("Writing objects: 100%")]);
+    expect(progress.at(-1)).toEqual([100, "Deployed!"]);
+  });
+
+  it("writes the custom domain as CNAME", async () => {
+    await publish(SITE, { domain: "example.com" });
+    expect(git(bare, "show", "gh-pages:CNAME")).toBe("example.com\n");
+    expect(remoteFiles("gh-pages")).toContain(".nojekyll");
+  });
+
+  it("sends only what changed, without downloading the live files", async () => {
+    const big = { ...SITE, ...Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`notes/${i}.html`, `<p>note ${i}</p>`])) };
+    const first = await publish(big);
+    const second = await publish({ ...big, "notes/7.html": "<p>changed</p>" });
+
+    // The commit, the root, notes/ and the page.
+    expect(ran.at(-1)!.stderr).toMatch(/Total 4 /);
+    const ownDir = `${indexFile}.git`;
+    const missing = git(ownDir, "rev-list", "--objects", "--missing=print", first.orphanSha).split("\n").filter((l) => l.startsWith("?"));
+    expect(missing).toHaveLength(1); // the old notes/7.html; every other file is in the new copy
+    expect(git(bare, "rev-parse", "gh-pages^").trim()).toBe(first.orphanSha);
+    expect(second.treeChanged).toBe(true);
+    expect((await publish({ ...big, "notes/7.html": "<p>changed</p>" })).treeChanged).toBe(false);
+  });
+
+  it("starts again without the old commits when gh-pages was deleted on GitHub", async () => {
+    personsRepository();
+    await publish();
+    await publish({ ...SITE, "index.html": "<h1>changed</h1>" });
+    git(bare, "update-ref", "-d", "refs/heads/gh-pages");
+    await publish();
+    expect(git(bare, "rev-list", "--count", "gh-pages").trim()).toBe("1");
+  });
+
+  it("runs every command where moss allows it, and writes the token to no file", async () => {
+    await publish();
+    await publish();
+    expect(new Set(ran.map((r) => r.workingDir))).toEqual(new Set([".", siteDir]));
+    const files = readdirSync(projectDir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
+    expect(files.some((f) => f.startsWith(`${indexFile}.git`))).toBe(true);
+    expect(files.filter((f) => readFileSync(f).includes(TOKEN))).toEqual([]);
+  });
+
+  it("keeps the token out of git's error", async () => {
+    writeFileSync(join(root, "gitconfig"), `[url "file:///nowhere/${TOKEN}"]\n\tinsteadOf = ${TARGET}\n`);
+    await expect(publish()).rejects.toThrow(/^git push failed: (?![\s\S]*tok-secret)[\s\S]*\/nowhere\/\*\*\*/);
+  });
+
+  it("pushes nothing when a listed file has gone from the copy", async () => {
+    writeSiteCopy(SITE);
+    rmSync(join(siteDir, "css/site.css"));
+    await expect(deploy()).rejects.toThrow(/nothing was pushed \(missing: css\/site\.css/);
+    expect(remoteRefs()).toEqual([]);
+  });
+
+  it("pushes nothing when git cannot stage the copy", async () => {
+    writeSiteCopy(SITE);
+    writeFileSync(`${indexFile}.lock`, "");
+    await expect(deploy()).rejects.toThrow(/Failed to stage the built site.*index\.lock/);
+    expect(remoteRefs()).toEqual([]);
   });
 });
