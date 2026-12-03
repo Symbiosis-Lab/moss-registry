@@ -8,6 +8,10 @@
 
 ### Fixed
 
+- (`1.6.6`) Publishing no longer shortens the history of your own git repository. If your site's folder is a git repository whose `origin` is the GitHub repository you publish to, earlier versions cut its history on your computer at each publish: `git log` ended at the last commit you had pushed. No commit was lost on GitHub. To bring the history back, run this once in the folder: `git fetch --unshallow origin`. If it answers "--unshallow on a complete repository does not make sense", your history was not cut. The plugin now works in a git directory of its own, which moss deletes after the publish, and only reads your repository's `origin`.
+- (`1.6.6`) A folder that is not a git repository still gets one, so that the next publish knows where to go, but it stays empty: it holds the address of the GitHub repository and no copy of your site.
+- (`1.6.6`) The commits on `gh-pages` are made in moss's name, never with the name and email address of your own git repository.
+- (`1.6.6`) When your repository's `origin` is missing or is not the GitHub repository you chose, the message says which command to run. The plugin no longer runs `rm`, and the manifest no longer requests it.
 - (`1.6.5`) Publishing sends only your built site. It no longer pushes your folder's own files to the repository's `main` branch after the site is live. Files an earlier version pushed there stay until you delete them from the repository. `DeployResult.commitSha` and the deployment's `commit_sha` metadata are removed, and the manifest no longer requests `sh` or `find`.
 - (`1.6.4`) Publishing no longer fails for people whose git signs every commit with a key held in their SSH agent. The deploy commits moss makes are left unsigned, since moss no longer hands a plugin's programs your SSH agent.
 - (`1.6.4`) Publishing reads the copy of your site that moss sets aside for the publish, so a build or cleanup that runs meanwhile can no longer change what goes to GitHub Pages; if that copy loses a file, nothing is pushed and the publish says so. Publishing also stops touching your folder's own git staging area. Needs moss 0.15.20 or newer.
@@ -48,7 +52,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-- Fixed (`1.5.1`): deploy from the active build generation instead of the now-permanently-empty `.moss/build/site/` (generations model). The plugin resolves `.moss/build/current` via `readlink`, derives the generation ID, and runs `git add` / `git write-tree --prefix` against `.moss/build/generations/<id>/`; the generated GitHub Actions workflow template now uploads from `.moss/build/current`. New exported `resolveCurrentGenDir()`. (#816)
+- Fixed (`1.5.1`): deploy from the active build generation instead of the now-permanently-empty `.moss/build/site/` (generations model). The plugin resolves `.moss/build/current` via `readlink`, derives the generation ID, and runs `git add` / `git write-tree --prefix` against `.moss/build/generations/<id>/`; the generated GitHub Actions workflow template now uploads from `.moss/build/current`. New exported `resolveCurrentGenDir()`.
 - README / public-mirror documentation refresh.
 
 ## [1.5.0] - 2026-04-20

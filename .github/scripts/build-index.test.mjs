@@ -199,6 +199,13 @@ test("an entry names the contributions the manifest declares, and nothing of the
   }
 });
 
+test("an entry names the services its provider entries are for", () => {
+  const at = { sha256: "a", sizeBytes: 1 };
+  const provider = [{ part: "newsletter", addresses: ["https://a.example"] }, { part: "address" }];
+  assert.deepEqual(toEntry(candidate, { ...manifest, contributes: { provider } }, at).parts, ["address", "newsletter"]);
+  assert.equal("parts" in toEntry(candidate, manifest, at), false);
+});
+
 // Expected values are what `moss plugin hash <dir>` (moss 0.15.27) prints for
 // these fixture folders; moss signs for a plugin only when the two agree.
 const readDir = (dir) => (file) => {
