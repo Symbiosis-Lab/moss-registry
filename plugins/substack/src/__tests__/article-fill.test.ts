@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { COPIED, fillParts, writeArticle, type Editor, type Fill, type FillAnswer, type PanelApi } from "../../../article-handoff";
+import { COPIED, fillParts, updateArticle, writeArticle, type Editor, type Fill, type FillAnswer, type PanelApi } from "../../../article-handoff";
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const until = async (ok: () => boolean) => {
@@ -241,4 +241,14 @@ describe("writeArticle into the editor", () => {
     p.closePanel();
     expect((await run).copy.handoff?.open_url).toBe("https://net.example/edit/5");
   }, 10000);
+});
+
+describe("updateArticle", () => {
+  it("fails with the cause when moss refuses the draft's page", async () => {
+    const p = panel([]);
+    p.api.openBrowser = async () => { throw new Error("stopped"); };
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await updateArticle(p.api, article, editor, { id: "7", url: "https://net.example/edit/7" })).toEqual({ success: false, message: "Net's editor did not open: stopped", copy: {} });
+    expect(p.fills).toEqual([]);
+  });
 });
