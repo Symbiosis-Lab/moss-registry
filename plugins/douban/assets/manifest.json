@@ -1,0 +1,35 @@
+{
+  "name": "douban",
+  "version": "0.1.1",
+  "display_name": "Douban",
+  "description": "Hand each post to Douban's own share form or note editor, ready to post",
+  "author": "Symbiosis Lab",
+  "min_moss_version": "0.15.33",
+  "preview": true,
+  "entry": "main.bundle.js",
+  "icon": "icon.svg",
+  "global_name": "DoubanPlugin",
+  "network": {
+    "hosts": ["www.douban.com"],
+    "site": true
+  },
+  "domain": "douban.com",
+  "domains": [
+    "douban.com"
+  ],
+  "contributes": {
+    "channel": {
+      "display_name": "Douban",
+      "login": true,
+      "syndication": {
+        "forms": [
+          "short",
+          "long"
+        ],
+        "max_chars": 140,
+        "counting": "graphemes",
+        "editor": ["short", "long"]
+      }
+    }
+  }
+}
