@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.6
+
+- moss asks X for an article by its draft's id. One you published is recorded with its post's address and not written into again. Needs a moss that has this reading; an older 0.15.33 test build refuses the plugin.
+- An editor nothing was put into is reported as a failure, not as a saved draft.
+- Sending an article leaves no file of its own in the site folder.
+
 ## 0.5.5
 
 - Publishing to several networks opens their editors one after another. Closing this one leaves the rest for your next Publish, and nothing is made on X before its turn. Needs moss 0.15.33.

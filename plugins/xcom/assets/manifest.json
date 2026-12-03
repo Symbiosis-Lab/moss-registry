@@ -1,6 +1,6 @@
 {
   "name": "xcom",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "display_name": "X",
   "description": "Post a copy of each new post to your X account, linked back to your site",
   "author": "Symbiosis Lab",
@@ -26,7 +26,8 @@
         "forms": ["short", "thread", "long", "teaser"],
         "max_chars": 280,
         "counting": "weighted",
-        "editor": ["short", "thread", "long", "teaser"]
+        "editor": ["short", "thread", "long", "teaser"],
+        "finds_drafts": true
       }
     }
   }

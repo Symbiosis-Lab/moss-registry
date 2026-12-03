@@ -5,8 +5,8 @@
  */
 
 import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, showToast, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
-import { handoffResult, look, notShown, openAndWait, refusedContent, updateArticle, writeArticle, type Article, type HandoffResult } from "../../article-handoff";
-import { makeDraft, TAKES, webHeaders } from "./web-draft";
+import { foundStanding, handoffResult, listedByAddress, look, notShown, openAndWait, refusedContent, updateArticle, writeArticle, type Article, type HandoffResult } from "../../article-handoff";
+import { makeDraft, standing, TAKES, webHeaders } from "./web-draft";
 import { panelAccount, panelSignIn, panelSignOut, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface Part {
@@ -33,6 +33,9 @@ export interface CopyResult {
   copy?: {
     refused?: { cause: "content"; message?: string };
     handoff?: { text: string; open_url?: string };
+    id?: string;
+    url?: string;
+    draft?: boolean;
   } | null;
 }
 
@@ -106,10 +109,13 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
   return result;
 }
 
-/** A handed-off copy keeps waiting in the composer until the author lists its address. */
+/** An article is asked for by its draft's id. A post keeps waiting in the composer until the author lists its address. */
 export async function find_copy(job: CopyJob): Promise<CopyResult> {
-  if (job.form === "long") return job.previous ? handoffResult(job.previous.url, job.previous.id) : handoffResult(ARTICLES.url);
-  return handoff(job);
+  if (job.form !== "long") return handoff(job);
+  const draft = job.previous;
+  if (!draft) return handoffResult(ARTICLES.url);
+  const s = listedByAddress(draft) ? null : webSession(await getPluginCookie());
+  return s ? foundStanding(draft, await standing(s, draft.id)) : handoffResult(draft.url, draft.id);
 }
 
 /**

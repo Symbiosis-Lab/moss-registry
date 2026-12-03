@@ -7,7 +7,7 @@
  */
 
 import { fetchUrl, httpPostMultipart } from "@symbiosis-lab/moss-api";
-import { base64, coverTaken, pictures, pool, readPicture, type Article, type Draft, type Picture } from "../../article-handoff";
+import { base64, coverTaken, pictures, pool, readPicture, type Article, type Draft, type Picture, type Standing } from "../../article-handoff";
 
 export const TAKES = ["image/jpeg", "image/png", "image/webp"];
 
@@ -227,10 +227,19 @@ export function contentState(article: Article, media: Map<string, string>): { bl
   return { blocks, entity_map };
 }
 
-/** Throws unless X answers that it holds this article as a draft, in its bundle's own word (`CcdxCDEp.js`). */
-async function isDraft(s: WebSession, id: string): Promise<void> {
-  const { result } = (await mutate(s, OPS.read, { articleEntityId: id, includeReader: false })) as { result?: { rest_id?: unknown; lifecycle_state?: { lifecycle?: unknown } } };
-  if (result?.rest_id !== id || result.lifecycle_state?.lifecycle !== "Draft") throw new WebDraftRefused(OPS.read.name, 200);
+/**
+ * Where X says the article with this id stands, in its bundle's own words
+ * (`CcdxCDEp.js`); a published one has the post X made for it. Anything else is thrown.
+ */
+export async function standing(s: WebSession, id: string): Promise<Standing> {
+  const { result } = (await mutate(s, OPS.read, { articleEntityId: id, includeReader: false })) as {
+    result?: { rest_id?: unknown; lifecycle_state?: { lifecycle?: unknown }; metadata?: { tweet_results?: { result?: { rest_id?: unknown } } } };
+  };
+  const word = result?.rest_id === id && result.lifecycle_state?.lifecycle;
+  const post = result?.metadata?.tweet_results?.result?.rest_id;
+  if (word === "Draft") return "draft";
+  if (word === "Published" && typeof post === "string" && /^\d+$/.test(post)) return { url: `https://x.com/i/status/${post}` };
+  throw new WebDraftRefused(OPS.read.name, 200);
 }
 
 /**
@@ -247,7 +256,7 @@ export async function makeDraft(s: WebSession | null, article: Article, existing
   let coverPlaced = false;
   try {
     if (existing) {
-      await isDraft(s, existing);
+      if ((await standing(s, existing)) !== "draft") throw new Error("X says it is published");
       made = existing;
     }
     const cover = coverTaken(article, TAKES);

@@ -12,7 +12,7 @@ const local = (url: string) => {
   refuseUnlisted(manifest, url, "site.example");
   return x.local(url);
 };
-const seen = { opened: [] as string[], fills: [] as { parts: unknown[] }[], toasts: [] as string[], order: [] as string[], files: {} as Record<string, string>, ct0: "" };
+const seen = { opened: [] as string[], fills: [] as { parts: unknown[] }[], toasts: [] as string[], order: [] as string[], files: {} as Record<string, string>, ct0: "", signedOut: false };
 
 /** The refusal is in the log, and no file is left in the site folder. */
 function onlyLogged(refusal: string) {
@@ -21,7 +21,7 @@ function onlyLogged(refusal: string) {
 }
 
 vi.mock("@symbiosis-lab/moss-api", () => ({
-  getPluginCookie: async () => [
+  getPluginCookie: async () => seen.signedOut ? [] : [
     { name: "auth_token", value: SESSION.auth_token },
     { name: "ct0", value: seen.ct0 || SESSION.ct0 },
     { name: "twid", value: SESSION.twid },
@@ -62,7 +62,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   httpGet: async () => ({ status: 500, ok: false, text: () => "" }),
 }));
 
-const { publish_copy, update_copy } = await import("../main");
+const { find_copy, publish_copy, update_copy } = await import("../main");
 const { contentState, htmlBlocks, draftAddress } = await import("../web-draft");
 
 const PICTURES = {
@@ -102,7 +102,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   await x?.stop();
-  Object.assign(seen, { opened: [], fills: [], toasts: [], order: [], files: {}, ct0: "" });
+  Object.assign(seen, { opened: [], fills: [], toasts: [], order: [], files: {}, ct0: "", signedOut: false });
 });
 
 describe("an X article made through X's web calls", () => {
@@ -258,6 +258,44 @@ describe("an X article made through X's web calls", () => {
     expect(x.state.inits.map((i: { media_type: string }) => i.media_type)).toEqual(["image/png"]);
     const [[, draft]] = [...x.state.drafts];
     expect(pictureTypes(draft)).toEqual(["image/png"]);
+  });
+});
+
+describe("where X says an article stands", () => {
+  const url = draftAddress(HELD);
+  const waiting = { success: true, copy: { handoff: { text: "", open_url: url, id: HELD } } };
+  async function find(held: { lifecycle?: string; post?: string }, options: Record<string, unknown> = {}, previous = { id: HELD, url }) {
+    x = await start({ existing: { [HELD]: { title: "Old", ...held } }, ...options });
+    vi.stubGlobal("fetch", (at: string, init?: RequestInit) => realFetch(local(at), init));
+    return find_copy({ ...job([]), op: "find", previous });
+  }
+
+  it("says it is a draft, and writes and opens nothing", async () => {
+    expect(await find({ lifecycle: "Draft" })).toEqual({ success: true, copy: { draft: true, ...waiting.copy } });
+    expect(x.state.graphql.map((c: { name: string }) => c.name)).toEqual(["articleComposerQuery"]);
+    expect(seen.opened).toEqual([]);
+  });
+
+  it("answers a published one by the post X made for it", async () => {
+    const post = "https://x.com/i/status/1999000000000000001";
+    expect(await find({ lifecycle: "Published", post: "1999000000000000001" })).toEqual({ success: true, copy: { id: post, url: post } });
+  });
+
+  it.each([
+    ["published, with no post named", { lifecycle: "Published" }, {}],
+    ["published, with a post that is no id", { lifecycle: "Published", post: "../ada" }, {}],
+    ["in a state moss does not know", { lifecycle: "Scheduled", post: "1999000000000000001" }, {}],
+    ["asked for by an id X changed", { lifecycle: "Draft" }, { ids: { ...IDS, articleComposerQuery: "Changed000000000000000" } }],
+    ["another article", { lifecycle: "Draft" }, { answers: { article_result_by_rest_id: { result: { rest_id: "1", lifecycle_state: { lifecycle: "Draft" } } } } }],
+  ])("says nothing of one that is %s", async (_, held, options) => {
+    await expect(find(held, options)).rejects.toThrow("X refused articleComposerQuery");
+  });
+
+  it("does not call it a draft signed out, nor a copy known only by its address, and asks X for neither", async () => {
+    expect(await find({}, {}, { id: url, url })).toEqual({ success: true, copy: { handoff: { text: "", open_url: url, id: url } } });
+    seen.signedOut = true;
+    expect(await find({})).toEqual(waiting);
+    expect(x.state.graphql).toEqual([]);
   });
 });
 

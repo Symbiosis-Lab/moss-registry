@@ -164,7 +164,7 @@ export async function start({ ids = IDS, answers = {}, hold = 0, holdMs = 1500, 
         draft.cover = media_id;
         return answer("articleentity_update_cover_media", article(variables.articleEntityId));
       }
-      if (name === "articleComposerQuery") return answer("article_result_by_rest_id", { result: { __typename: "ArticleEntity", rest_id: variables.articleEntityId, lifecycle_state: { lifecycle: draft.lifecycle ?? "Draft" } } });
+      if (name === "articleComposerQuery") return answer("article_result_by_rest_id", { result: { __typename: "ArticleEntity", rest_id: variables.articleEntityId, lifecycle_state: { lifecycle: draft.lifecycle ?? "Draft" }, ...(draft.post && { metadata: { tweet_results: { result: { rest_id: draft.post } } } }) } });
       if (name === "articleComposerDeleteMutation") {
         state.drafts.delete(variables.articleEntityId);
         return answer("articleentity_delete", "Done");
