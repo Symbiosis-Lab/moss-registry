@@ -5,7 +5,7 @@
   "icon": "icon.svg",
   "description": "Let people choose a time, pay and manage a booking on your site",
   "author": "Symbiosis Lab",
-  "min_moss_version": "0.15.23",
+  "min_moss_version": "0.15.34",
   "preview": true,
   "contributes": {
     "blocks": {
