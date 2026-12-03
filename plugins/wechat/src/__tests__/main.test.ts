@@ -23,7 +23,10 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   get fillEditor() {
     return filler.on ? async (f: Fill) => (site.fills.push(f), site.fill(f)) : undefined;
   },
-  fetchUrl: vi.fn(async () => ({ ok: true, contentType: "image/png", body: new Uint8Array([1, 2, 3]) })),
+  fetchUrl: vi.fn(async (url: string) => {
+    refuseUnlisted(manifest, url, "example.org");
+    return { ok: true, contentType: "image/png", body: new Uint8Array([1, 2, 3]) };
+  }),
   openBrowser: vi.fn(async (url: string) => { panel.opened.push(url); return { closed: panel.scanning && url === "https://mp.weixin.qq.com/" ? new Promise(() => {}) : Promise.resolve() }; }),
   closeBrowser: vi.fn(async () => {}),
   openBrowserWithHtml: vi.fn(async (html: string) => { panel.pages.push(html); }),
@@ -39,6 +42,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   }),
   getPluginCookie: vi.fn(async () => site.jar()),
   httpGet: vi.fn(async (url: string, opts: { headers: Record<string, string> }) => {
+    refuseUnlisted(manifest, url, "example.org");
     site.asked.push({ url, cookie: opts.headers.cookie });
     return { status: 200, ok: true, text: () => site.page() };
   }),
@@ -50,6 +54,8 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   writePluginFile: vi.fn(async (path: string, content: string) => { site.files[path] = content; }),
 }));
 
+import { refuseUnlisted } from "../../../manifest-hosts";
+import manifest from "../../assets/manifest.json";
 import WechatPlugin, { consoleIn, copy_account, find_copy, login, publish_copy, withoutOutsideLinks, type CopyJob } from "../main";
 
 const HOME = "https://mp.weixin.qq.com/";

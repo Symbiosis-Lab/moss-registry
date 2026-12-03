@@ -9,6 +9,12 @@
   "entry": "main.bundle.js",
   "icon": "icon.svg",
   "global_name": "WechatPlugin",
+  "network": {
+    "hosts": [
+      "mp.weixin.qq.com"
+    ],
+    "site": true
+  },
   "domain": "mp.weixin.qq.com",
   "domains": [
     "mp.weixin.qq.com"

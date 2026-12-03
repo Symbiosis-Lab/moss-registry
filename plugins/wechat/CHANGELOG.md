@@ -3,6 +3,7 @@
 ## 0.1.1
 
 - The page's description goes into the editor's own summary field (摘要). One longer than the field's 120 characters is left out.
+- Signing in works, and an article's pictures can be read from your site. Before, moss refused both, since the plugin did not list the addresses it reaches.
 
 ## 0.1.0
 
