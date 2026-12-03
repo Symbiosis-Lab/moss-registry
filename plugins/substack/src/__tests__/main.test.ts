@@ -134,6 +134,15 @@ describe("update_copy", () => {
     expect([site.posted, site.files]).toEqual([[], {}]);
   });
 
+  it.each([["401", { held: { status: 401, body: {} } }], ["500", { held: { status: 500, body: {} } }], ["signed out", { jar: () => [] }]])("logs why a draft was not read: %s", async (why, answer) => {
+    Object.assign(site, answer);
+    site.fill = vi.fn();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await update_copy(job({ op: "update", previous }));
+    expect(warn.mock.calls.flat().join()).toContain(`does not say where the draft stands (${why})`);
+    warn.mockRestore();
+  });
+
   it("leaves a published post as it is", async () => {
     const r = await update_copy(job({ op: "update", previous: { id: PAGE, url: PAGE } }));
     expect(r).toMatchObject({ success: false, copy: { refused: { cause: "locked" } } });
@@ -236,8 +245,11 @@ describe("a draft's subtitle and cover", () => {
 
   it("are left alone where Substack's answer does not have them", async () => {
     set({ draft_subtitle: undefined, cover_image: undefined });
+    const log = vi.spyOn(console, "log");
     await send();
     expect([puts, site.posted]).toEqual([[], []]);
+    expect(log.mock.calls.flat()).toEqual(["Substack's answer has no draft_subtitle, so it is left alone", "Substack's answer has no cover_image, so it is left alone"]);
+    log.mockRestore();
   });
 
   it.each([

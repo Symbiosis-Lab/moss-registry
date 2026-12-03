@@ -93,7 +93,8 @@ async function dress(article: Article, home: string, sid: string, now: HeldDraft
   let coverPlaced = true;
   const mine = (key: keyof Dress) => {
     const own = ours(key, now, was);
-    if (!own) console.log(`the draft's ${key} was changed on Substack and stays`);
+    if (now[key] === undefined) console.log(`Substack's answer has no ${key}, so it is left alone`);
+    else if (!own) console.log(`the draft's ${key} was changed on Substack and stays`);
     return own;
   };
   // A page that has lost its description or cover takes away only what moss wrote.
@@ -176,7 +177,7 @@ export async function update_copy(job: CopyJob): Promise<CopyResult> {
     const held = await heldDraft(job, url, p.id);
     if ((await standing(job, url, p.id, held)) !== "draft") return null;
     const sid = sessionOf((await getPluginCookie()) ?? [])!;
-    return { ...p, coverPlaced: await dress(job.article!, substackHome(job.config, url), sid, { ...held, id: p.id }) };
+    return { ...p, coverPlaced: await dress(job.article!, substackHome(job.config, url), sid, { ...(held as HeldDraft), id: p.id }) };
   });
 }
 
@@ -204,12 +205,13 @@ interface HeldDraft extends Dress {
   postSchedules?: unknown;
 }
 
-/** The draft by the dashboard's own call, with the panel's session; null where it does not answer one. */
-async function heldDraft(job: CopyJob, url: string, id: string): Promise<HeldDraft | null> {
+/** The draft by the dashboard's own call, with the panel's session; else why there is none. */
+async function heldDraft(job: CopyJob, url: string, id: string): Promise<HeldDraft | string> {
   const cookies = await getPluginCookie();
   const sid = cookies && sessionOf(cookies);
   const r = sid ? await httpGet(`${substackHome(job.config, url)}/api/v1/drafts/${encodeURIComponent(id)}`, { headers: { cookie: `substack.sid=${sid}`, accept: "application/json" } }) : null;
-  return r?.ok ? JSON.parse(r.text()) : null;
+  if (!r) return "signed out";
+  return r.ok ? JSON.parse(r.text()) : String(r.status);
 }
 
 /**
@@ -217,8 +219,8 @@ async function heldDraft(job: CopyJob, url: string, id: string): Promise<HeldDra
  * the public post for one that is out. A scheduled post is unpublished too, so
  * a draft needs its list of schedules, empty. Anything else is thrown.
  */
-async function standing(job: CopyJob, url: string, id: string, d: HeldDraft | null): Promise<Standing> {
-  if (d && String(d.id) === id && d.is_published === false) {
+async function standing(job: CopyJob, url: string, id: string, d: HeldDraft | string): Promise<Standing> {
+  if (typeof d !== "string" && String(d.id) === id && d.is_published === false) {
     if (Array.isArray(d.postSchedules)) {
       if (d.postSchedules.length) return "scheduled";
       if (d.post_date == null && d.email_sent_at == null) return "draft";
@@ -227,7 +229,7 @@ async function standing(job: CopyJob, url: string, id: string, d: HeldDraft | nu
     const live = await publishedAt(job, url, id);
     if (live) return { url: live };
   }
-  throw new Error(`Substack does not say where the draft stands (${d ? "an answer moss does not know" : "no draft"})`);
+  throw new Error(`Substack does not say where the draft stands (${typeof d === "string" ? d : "an answer moss does not know"})`);
 }
 
 /** How many of the latest posts are read: the copy is looked for soon after it is published. */
