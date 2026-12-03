@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- The page's description goes into the editor's own summary field (摘要). One longer than the field's 120 characters is left out.
+
 ## 0.1.0
 
 - Sign in to your WeChat Official Account by scanning the console's own QR code in moss's panel. moss remembers the sign-in and shows the account's name.

@@ -88,6 +88,32 @@ describe("publish_copy", () => {
     expect(sent).toEqual({ success: true, copy: { handoff: { text: "", open_url: HOME } } });
   });
 
+  it("puts the page's description into the console's own summary field, and nowhere in the text", async () => {
+    signIn();
+    await publish_copy(job({ article: { title: "On rivers", html: "<p>Long.</p>", description: " Where they begin " } }));
+    expect(site.fills.map((f) => [f.editor.title, f.title, f.parts])).toEqual([
+      ["#js_description", "Where they begin", []],
+      ["#title", "On rivers", [{ html: "<p>Long.</p>" }]],
+    ]);
+  });
+
+  it("leaves the summary field alone without a description, or with one it does not hold whole", async () => {
+    signIn();
+    for (const description of [undefined, null, "  ", "河".repeat(121)]) {
+      site.fills = [];
+      await publish_copy(job({ article: { title: "On rivers", html: "<p>Long.</p>", description } }));
+      expect(site.fills.map((f) => f.editor.title)).toEqual(["#title"]);
+    }
+  });
+
+  it("fills the article where the console has no summary field", async () => {
+    signIn();
+    site.fill = (f) => ({ result: "filled", placed: f.parts.length, missing: f.editor.title === "#title" ? [] : ["title"], url: EDITOR });
+    const sent = await publish_copy(job({ article: { title: "On rivers", html: "<p>Long.</p>", description: "Where they begin" } }));
+    expect(site.fills).toHaveLength(2);
+    expect(sent).toEqual({ success: true, copy: { handoff: { text: "", open_url: HOME } } });
+  });
+
   it("gives each picture to the editor as a file, since the console drops one hosted elsewhere", async () => {
     signIn();
     await publish_copy(job({ article: { title: "On rivers", html: "", blocks: [{ html: "<p>One.</p>" }, { picture: { url: "https://example.org/img/delta.png", alt: "The delta" } }] } }));

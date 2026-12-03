@@ -32,7 +32,7 @@ const HOME = "https://mp.weixin.qq.com/";
 const newArticle = (token: string) => `${HOME}cgi-bin/appmsg?t=media/appmsg_edit_v2&action=edit&isNew=1&type=77&createType=0&token=${token}&lang=zh_CN`;
 
 /** The console's editor. It drops a picture hosted elsewhere, and uploads one pasted as a file. */
-const FILL = { editor: { title: "#title", body: ".rich_media_content .ProseMirror" }, pictures: "files" as const };
+const FILL = { editor: { title: "#title", body: ".rich_media_content .ProseMirror" }, summary: { field: "#js_description", max: 120 }, pictures: "files" as const };
 
 interface Console {
   token: string;

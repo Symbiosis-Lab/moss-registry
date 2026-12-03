@@ -1,6 +1,6 @@
 {
   "name": "wechat",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "display_name": "WeChat Official Account",
   "description": "Put each article into your WeChat Official Account's own editor, ready to publish",
   "author": "Symbiosis Lab",

@@ -12,7 +12,7 @@ cascade:
 ---
 ```
 
-After the site is published, moss opens a new article in the console's editor with the title, the text and the pictures in place. Add a cover, then save or publish it there. Once it is published, list its address in the article so moss knows the copy is out:
+After the site is published, moss opens a new article in the console's editor with the title, the summary, the text and the pictures in place. The summary is the page's `description`, when it has one of at most 120 characters. Add a cover, then save or publish it there. Once it is published, list its address in the article so moss knows the copy is out:
 
 ```markdown
 syndicated:

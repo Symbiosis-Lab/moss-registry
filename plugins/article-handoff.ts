@@ -100,6 +100,8 @@ export interface EditorShape {
   takes?: string[];
   /** How the editor takes the article's cover; without it no cover is sent. */
   cover?: CoverControl & { takes: string[] };
+  /** The editor's own field for the page's description, and the most characters it holds; a longer one is left out, never cut. */
+  summary?: { field: string; max: number };
   /** The network takes a cover only as the draft is made (`Ways.draft`): a fill names it missing. */
   draftCover?: { takes: string[] };
 }
@@ -385,8 +387,8 @@ async function fillIn(api: PanelApi, at: string, shape: EditorShape, article: Ar
   const { closed } = await api.openBrowser(at, { reveal: "after-fill" });
   // The wait ends at the network's missing page too, not only at the editor.
   const editor = shape.absent ? { ...shape.editor, ready: `${shape.editor.ready ?? shape.editor.body}, ${shape.absent}` } : shape.editor;
-  const fill = async (f: Omit<Fill, "editor" | "rules">) => {
-    const job = { editor, rules: shape.rules, ...f };
+  const fill = async (f: Omit<Fill, "editor" | "rules">, at = editor) => {
+    const job = { editor: at, rules: shape.rules, ...f };
     try {
       return await api.fillEditor!(job);
     } catch {
@@ -401,6 +403,12 @@ async function fillIn(api: PanelApi, at: string, shape: EditorShape, article: Ar
     const left = cover && answer.cover !== "placed" ? cover.picture.url : unread;
     return left && answer.result === "filled" ? { ...answer, missing: [...answer.missing, left] } : answer;
   };
+  const summary = article.description?.trim();
+  if (shape.summary && summary && [...summary].length <= shape.summary.max) {
+    // moss writes a field through its title step. An editor without the field still gets the article.
+    const put = await fill({ title: summary, parts: [], more: true }, { ...editor, title: shape.summary.field });
+    if (put.result !== "filled") return { answer: put, closed };
+  }
   if (!shape.draftAddress) return { answer: await withCover({ title: article.title, parts }), closed };
   const titled = await fill({ title: article.title, parts: [], more: true });
   if (titled.result !== "filled") return { answer: titled, closed };
