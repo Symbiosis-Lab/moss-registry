@@ -120,11 +120,7 @@ be exactly backwards. Read them, build them:
 cd plugins/github && npm ci && npm run build
 ```
 
-Their directories carry a `.generated` marker, because their source of truth is
-the moss repository — moss copies them here on each release, with
-`@symbiosis-lab/moss-api` pinned to a published version and a lockfile
-committed so this repository can build them standalone. CI refuses a pull
-request that edits a marked directory; send the change to moss instead.
+`github` is written here. The `matters` directory carries a `.generated` marker, because its source of truth is the moss repository — moss copies it here on each release, with `@symbiosis-lab/moss-api` pinned to a published version and a lockfile committed so this repository can build them standalone. CI refuses a pull request that edits a marked directory; send the change to moss instead.
 
 ## Repository layout
 

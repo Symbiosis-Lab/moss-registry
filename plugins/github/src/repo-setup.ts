@@ -1,7 +1,7 @@
 /**
  * Repository Setup Module (Consolidated)
  *
- * Feature 20: Smart Repo Setup
+ * Smart repo setup:
  * - Auto-creates {username}.github.io when available (no UI needed)
  * - Shows UI only when root is already taken
  *
@@ -49,7 +49,7 @@ interface DeployChoice {
 export async function ensureGitHubRepo(token: string): Promise<RepoSetupResult | null> {
   console.log("   Ensuring GitHub repository...");
 
-  // Step 1: Get authenticated user info
+  // Get authenticated user info
   let username: string;
   try {
     const user = await getAuthenticatedUser(token);
@@ -60,11 +60,11 @@ export async function ensureGitHubRepo(token: string): Promise<RepoSetupResult |
     return null;
   }
 
-  // Step 2: Check if {username}.github.io exists
+  // Check if {username}.github.io exists
   const rootRepoName = `${username}.github.io`;
   const rootExists = await checkRepoExists(username, rootRepoName, token);
 
-  // Step 3: Auto-create or show deploy choice UI
+  // Auto-create or show deploy choice UI
   if (!rootExists) {
     // Root is available - auto-create (no UI needed!)
     return await createRootRepo(username, rootRepoName, token);
@@ -134,11 +134,9 @@ async function showBrowserWithProgress<T>(
 ): Promise<T | null> {
   let unlisten: (() => void) | null = null;
 
-  // The hook is now waiting on a person, and moss must be told so: its 60 s
+  // The hook is waiting on a person, and moss must be told so: its 60 s
   // inactivity watchdog spares a hook that is `awaiting` or blocked in a host
-  // call, and reading a form is neither. This is what the deleted heartbeat
-  // was faking — an awaiting task says the true thing, and the panel shows the
-  // user what it is waiting for instead of a progress bar that says "working".
+  // call, and reading a form is neither. The panel shows what the task waits for.
   const task = await startTask("GitHub repository", {
     hook: "deploy",
     trigger: "manual_one",

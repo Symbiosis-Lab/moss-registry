@@ -1,6 +1,6 @@
 {
   "name": "github",
-  "version": "1.6.5",
+  "version": "1.6.6",
   "display_name": "GitHub",
   "description": "Deploy to GitHub Pages via GitHub Actions",
   "author": "moss team",
@@ -27,8 +27,7 @@
     "video_max_size_mb": "number"
   },
   "requires": [
-    "execute_binary:git",
-    "execute_binary:rm"
+    "execute_binary:git"
   ],
   "contributes": {
     "deploy_target": {
