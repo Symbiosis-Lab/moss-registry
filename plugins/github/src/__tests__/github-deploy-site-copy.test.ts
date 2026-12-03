@@ -27,6 +27,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
       // get-url prints the address after insteadOf, so it must not see the test's redirect.
       env: { ...cleanEnv(), ...(o.args.includes("get-url") && { GIT_CONFIG_GLOBAL: "/dev/null" }), ...o.env },
     });
+    child.stdin.on("error", () => {}); // a git that reads no input may be gone already
     child.stdin.end(o.stdin ?? "");
     const [stdout, stderr, [exitCode]] = await Promise.all([text(child.stdout), text(child.stderr), once(child, "close")]);
     ran.push({ args: o.args, workingDir: o.workingDir, stderr });
@@ -77,7 +78,7 @@ describe("deployViaGitPush with real git", { timeout: 60_000 }, () => {
     root = mkdtempSync(join(tmpdir(), "moss-gh-copy-"));
     projectDir = join(root, "project");
     bare = join(root, "remote.git");
-    const local = `[url "file://${bare}"]\n\tinsteadOf = ${TARGET}\n\tinsteadOf = https://x-access-token:${TOKEN}@github.com/${OWNER}/${REPO}.git\n`;
+    const local = `[url "file://${bare}"]\n\tinsteadOf = ${TARGET}\n\tpushInsteadOf = ${TARGET}\n\tinsteadOf = https://x-access-token:${TOKEN}@github.com/${OWNER}/${REPO}.git\n`;
     writeFileSync(join(root, "gitconfig"), `${local}[init]\n\tdefaultBranch = main\n`);
     git(root, "init", "-q", "--bare", bare);
     git(bare, "config", "uploadpack.allowFilter", "true"); // as github.com
@@ -248,8 +249,14 @@ describe("deployViaGitPush with real git", { timeout: 60_000 }, () => {
     expect(files.filter((f) => readFileSync(f).includes(TOKEN))).toEqual([]);
   });
 
+  it("pushes with the token when the person's git sends GitHub's addresses over SSH", async () => {
+    writeFileSync(join(root, "gitconfig"), `[url "git@github.com:"]\n\tinsteadOf = https://github.com/\n\tpushInsteadOf = https://github.com/\n`);
+    // Only local files may be reached here, so git names the transport it was about to use.
+    await expect(publish()).rejects.toThrow(/^git push failed: .*transport 'https' not allowed/);
+  });
+
   it("keeps the token out of git's error", async () => {
-    writeFileSync(join(root, "gitconfig"), `[url "file:///nowhere/${TOKEN}"]\n\tinsteadOf = ${TARGET}\n`);
+    writeFileSync(join(root, "gitconfig"), `[url "file:///nowhere/${TOKEN}"]\n\tpushInsteadOf = ${TARGET}\n`);
     await expect(publish()).rejects.toThrow(/^git push failed: (?![\s\S]*tok-secret)[\s\S]*\/nowhere\/\*\*\*/);
   });
 

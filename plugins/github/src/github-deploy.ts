@@ -250,7 +250,8 @@ export async function deployViaGitPush(options: DeployViaGitPushOptions): Promis
   const repoUrl = `https://github.com/${owner}/${repo}.git`;
   const gitDir = `${options.indexFile}.git`;
   // On the command line only, so the token is never in a git config on disk.
-  const signedIn = ["-c", `url.https://x-access-token:${token}@github.com/${owner}/${repo}.git.insteadOf=${repoUrl}`];
+  // pushInsteadOf too: git asks it first, and the person's own may send GitHub's addresses over SSH.
+  const signedIn = ["insteadOf", "pushInsteadOf"].flatMap((rule) => ["-c", `url.https://x-access-token:${token}@github.com/${owner}/${repo}.git.${rule}=${repoUrl}`]);
 
   const run = (args: string[], more: Partial<ExecuteOptions> = {}) =>
     executeBinary({
