@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+- An editor nothing was put into is reported as a failure, not as a saved draft.
+- The log says whether the filled editor was at the address moss expects, and nothing else of it.
+
 ## 0.1.2
 
 - Publishing to several networks opens their editors one after another. Closing this one leaves the rest for your next Publish, and nothing is made on WeChat before its turn. Needs moss 0.15.33.
