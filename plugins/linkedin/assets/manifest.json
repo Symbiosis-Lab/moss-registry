@@ -1,6 +1,6 @@
 {
   "name": "linkedin",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "display_name": "LinkedIn",
   "description": "Post a copy of each new post to your LinkedIn profile, linked back to your site",
   "author": "Symbiosis Lab",
@@ -32,7 +32,23 @@
         "forms": ["short", "long", "teaser"],
         "max_chars": 3000,
         "counting": "utf16",
-        "editor": ["short", "long", "teaser"]
+        "editor": ["short", "long", "teaser"],
+        "signals": {
+          "address": "https://www.linkedin.com/article/edit/{id}/",
+          "answers": [
+            {
+              "on": "load",
+              "method": "GET",
+              "path": "/voyager/api/voyagerPublishingDashFirstPartyArticles",
+              "id": "included.*.entityUrn",
+              "id_as": "urn:li:fsd_firstPartyArticle:{id}",
+              "state": "included.*.state",
+              "url": "included.*.permalink",
+              "url_as": "https://www.linkedin.com/pulse/{url}/"
+            }
+          ],
+          "states": { "draft": ["DRAFT", "AUTOSAVED"], "published": ["PUBLISHED"], "scheduled": ["SCHEDULED"] }
+        }
       }
     }
   }

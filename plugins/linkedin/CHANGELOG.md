@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.7
+
+- moss reads from LinkedIn's own editor whether an article is still a draft. One you published or scheduled there is recorded and not written into again. Needs a moss that has this reading; an older 0.15.33 test build refuses the plugin.
+- An editor nothing was put into is reported as a failure, not as a saved draft.
+- Sending an article leaves no file of its own in the site folder.
+
 ## 0.4.6
 
 - Publishing to several networks opens their editors one after another. Closing this one leaves the rest for your next Publish, and nothing is made on LinkedIn before its turn. Needs moss 0.15.33.

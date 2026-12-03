@@ -1,0 +1,24 @@
+{
+  "id": "7000000000000000001",
+  "draft_load": [
+    {
+      "source": "Put together, not recorded by us. gtm-api/linkedin-mcp @b5ebe42b (2026-11-21) measured that latestDraftById answers DRAFT, SCHEDULED and PUBLISHED by the article's id, and a permalink for a published one only; daigotanaka/social-blog-skills @b8f704e has the answer's shape (included, entityUrn, state); LinkedIn's own editor script names the request and permalink. The id and the permalink are made up.",
+      "method": "GET",
+      "path": "/voyager/api/voyagerPublishingDashFirstPartyArticles",
+      "status": 200,
+      "id": "urn:li:fsd_firstPartyArticle:7000000000000000001",
+      "state": "DRAFT"
+    }
+  ],
+  "published_load": [
+    {
+      "source": "As draft_load. That Publish saves under the draft's own id: xbill9/publishing-kit @c495926 (2026-11-19).",
+      "method": "GET",
+      "path": "/voyager/api/voyagerPublishingDashFirstPartyArticles",
+      "status": 200,
+      "id": "urn:li:fsd_firstPartyArticle:7000000000000000001",
+      "state": "PUBLISHED",
+      "url": "an-article-abcde"
+    }
+  ]
+}
