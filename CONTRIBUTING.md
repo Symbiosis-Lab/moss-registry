@@ -7,7 +7,7 @@ the registry that distributes them, so a merged PR is what publishes your plugin
 > That restriction is gone; the patch-via-Discussion workflow it required is no
 > longer necessary.
 
-- **Bug reports**: open an [Issue](../../issues).
+- **Bug reports, and services you'd like a plugin for**: open an [Issue](../../issues/new/choose).
 - **Questions / ideas**: use [Discussions](../../discussions).
 - **Security**: see [SECURITY.md](SECURITY.md). Never file a public issue for a
   vulnerability.
