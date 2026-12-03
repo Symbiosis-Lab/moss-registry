@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4
+
+- Publishing a page again leaves an article you have already published on Substack as it is, however old.
+
 ## 0.2.3
 
 - Publishing an article again opens its Substack draft, filled with the page as it is now.

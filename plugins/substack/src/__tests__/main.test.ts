@@ -77,12 +77,27 @@ afterEach(() => {
 });
 
 describe("update_copy", () => {
+  beforeEach(() => serve(404));
+
   it("fills the draft an earlier send left in the editor again, and makes no second draft", async () => {
     const previous = { id: "225", url: `${HOME}/publish/post/225` };
     const titles: unknown[] = [];
     site.fill = async (f) => { titles.push(f.title); return { result: "filled", placed: 1, missing: [], url: previous.url }; };
     expect(await update_copy(job({ op: "update", previous }))).toEqual({ success: true, copy: { handoff: { text: "", open_url: previous.url, id: "225" } } });
     expect([panel.opened, titles]).toEqual([[previous.url], ["On rivers"]]);
+  });
+
+  it("puts nothing into an article Substack shows as published, nor into one it cannot tell of, and opens it", async () => {
+    const previous = { id: "225", url: `${HOME}/publish/post/225` };
+    site.fill = vi.fn();
+    for (const answer of [[200, JSON.stringify({ post: { is_published: true, canonical_url: `${HOME}/p/on-rivers` } })], [503, ""], [200, "{}"]] as const) {
+      serve(...answer);
+      panel.opened = [];
+      expect((await update_copy(job({ op: "update", previous }))).success).toBe(false);
+      expect(panel.opened).toEqual([previous.url]);
+      expect(vi.mocked(fetch).mock.calls[0][0]).toBe(`${HOME}/api/v1/posts/by-id/225`);
+    }
+    expect(site.fill).not.toHaveBeenCalled();
   });
 
   it("leaves a published post as it is", async () => {
@@ -138,6 +153,17 @@ describe("find_copy", () => {
     const link = `<p><a href="${PAGE}">the original</a></p>`;
     serve(200, posts(item(`${HOME}/p/a-year-on`, link), item(post, link)));
     expect((await find_copy(job({ op: "find" }))).copy?.url).toBe(post);
+  });
+
+  it("finds the post its draft became by the draft's id, however old", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (at: string) => ({ ok: true, status: 200, json: async () => (at.endsWith("/by-id/225") ? { post: { is_published: true, canonical_url: post } } : { posts: [] }) })));
+    expect(await find_copy(job({ op: "find", previous: { id: "225", url: `${HOME}/publish/post/225` } }))).toEqual({ success: true, copy: { id: post, url: post } });
+  });
+
+  it("still finds the post by its link when Substack cannot answer for the draft's id", async () => {
+    const listed = JSON.parse(posts(item(post, `<p><a href="${PAGE}">the original</a></p>`)));
+    vi.stubGlobal("fetch", vi.fn(async (at: string) => (at.includes("/by-id/") ? { ok: false, status: 503, json: async () => ({}) } : { ok: true, status: 200, json: async () => listed })));
+    expect((await find_copy(job({ op: "find", previous: { id: "225", url: `${HOME}/publish/post/225` } }))).copy?.url).toBe(post);
   });
 
   it("keeps waiting when no listed post links back, or shows no body", async () => {

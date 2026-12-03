@@ -87,31 +87,46 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
 
 /**
  * Fill the draft an earlier send left again. A post known by its address is
- * published, and moss does not edit it. A draft published long ago, past the
- * posts find_copy reads, is filled in its editor, where nothing reaches readers
- * until the author presses Update. No `gone`: Substack's answer for a deleted
- * draft is not known, so a draft that cannot be filled is a failure.
+ * published, and moss does not edit it; one Substack shows under the draft's id,
+ * or whose id cannot be asked about, is opened with nothing put into it. No
+ * `gone`: Substack's answer for a deleted draft is not known, so a draft that
+ * cannot be filled is a failure.
  */
 export async function update_copy(job: CopyJob): Promise<CopyResult> {
   const url = editor(job);
   if (typeof url !== "string") return url;
   if (job.previous && listedByAddress(job.previous)) return { success: false, copy: { refused: { cause: "locked" } } };
-  return updateArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, { name: "Substack", url, fill: FILL }, job.previous);
+  return updateArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, { name: "Substack", url, fill: FILL }, job.previous, undefined, async (p) => ((await publishedAt(job, url, p.id)) ? null : p));
 }
 
 const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&");
+
+/**
+ * The address of the post published from a draft, which keeps the draft's id;
+ * null while Substack shows none under it. Any other answer is thrown.
+ */
+async function publishedAt(job: CopyJob, url: string, id: string): Promise<string | null> {
+  const at = `${substackHome(job.config, url)}/api/v1/posts/by-id/${encodeURIComponent(id)}`;
+  const r = await fetch(at);
+  if (r.status === 404) return null;
+  const post: { is_published?: unknown; canonical_url?: unknown } | undefined = r.ok ? (await r.json().catch(() => null))?.post : undefined;
+  if (typeof post?.canonical_url !== "string") throw new Error(`${at} answered ${r.status} with no post`);
+  return post.is_published === false ? null : post.canonical_url;
+}
 
 /** How many of the latest posts are read: the copy is looked for soon after it is published. */
 const LATEST = 20;
 
 /**
- * The published post whose body links back to the page. Posts that do not
+ * The post published from the draft, else the one whose body links back to the page. Posts that do not
  * include it say only that it is not among the latest, so the copy keeps
  * waiting; posts that cannot be read say nothing, and that is thrown.
  */
 export async function find_copy(job: CopyJob): Promise<CopyResult> {
   const url = editor(job);
   if (typeof url !== "string") return url;
+  const live = job.previous && !listedByAddress(job.previous) ? await publishedAt(job, url, job.previous.id).catch(() => null) : null;
+  if (live) return { success: true, copy: { id: live, url: live } };
   // The posts API answers on the substack.com address; its /feed redirects to a custom domain moss will not fetch.
   const latest = `${substackHome(job.config, url)}/api/v1/posts?limit=${LATEST}`;
   const r = await fetch(latest);
