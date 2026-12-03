@@ -171,6 +171,22 @@ test("a one-hour minimum goes unsaid", async () => {
   assert.doesNotMatch(choose, /minimum/);
 });
 
+/** Every field of the settings form, at any depth. */
+const everyField = (fields) => fields.flatMap((f) => [f, ...everyField([...(f.fields ?? []), ...(f.items ? [f.items] : [])])]);
+
+test("every price in the settings is typed in the currency's own decimals: a yen or won price is stored whole", () => {
+  const prices = everyField(MANIFEST.contributes.site_settings.settings).filter((f) => f.scale || /^(price|per_hour)$/.test(f.key));
+  assert.deepEqual(prices.map((f) => [f.key, f.format]), [["per_hour", "money"], ["price", "money"], ["price", "money"], ["price", "money"]]);
+});
+
+test("the page reads a stored price in the currency's smallest unit: whole yen and won, cents for dollars", async () => {
+  for (const [currency, shown] of [["jpy", "¥12,000"], ["krw", "₩12,000"], ["usd", "$120"]]) {
+    const { choose, book } = await bookScreens(null, { currency, services: { only: { name: "Walk", per_hour: 12000, hours: { min: 1, max: 4 } } } });
+    assert.ok(choose.includes(`${shown} an hour`), currency);
+    assert.ok(book.includes(`Pay ${shown}<`), currency);
+  }
+});
+
 test("Choose states the minimum of a service priced by its choice, as of one with its own rate", async () => {
   const boats = { name: "Boats", hours: { min: 3, max: 4 }, choice: { label: "Boat", options: { row: { name: "Row", per: "hour", price: 11000 } } } };
   assert.match((await bookScreens(boats)).choose, /From \$110 an hour · 3-hour minimum/);
