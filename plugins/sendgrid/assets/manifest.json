@@ -1,6 +1,6 @@
 {
   "name": "sendgrid",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "display_name": "SendGrid",
   "description": "Copy your site's subscribers to your own SendGrid list, and send their mail from your SendGrid account",
   "author": "Symbiosis Lab",

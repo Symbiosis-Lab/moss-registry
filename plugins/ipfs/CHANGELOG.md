@@ -1,5 +1,11 @@
 # Changelog — moss-plugin-ipfs
 
+## 0.1.5
+
+### Changed
+
+- The icon is IPFS's own mark.
+
 ## 0.1.4
 
 ### Changed
