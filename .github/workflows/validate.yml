@@ -350,6 +350,14 @@ jobs:
           # The sync itself is the one thing allowed to change them, and it
           # pushes a branch to this repository — a fork cannot impersonate it.
           if [ "$HEAD_REPO" = "${{ github.repository }}" ] && [ "$HEAD_REF" = "sync/first-party" ]; then
+            # A directory that is here without the marker is written here; the
+            # sync would put moss's older copy over it.
+            for dir in $touched; do
+              if git cat-file -e "${BASE_SHA}:$dir" 2>/dev/null && ! git cat-file -e "${BASE_SHA}:$dir/.generated" 2>/dev/null; then
+                echo "::error::$dir is written in this repository, and the sync may not replace it. Leave it out of the sync in moss."
+                exit 1
+              fi
+            done
             printf 'sync updating generated directories:\n%s\n' "$touched"
             exit 0
           fi
