@@ -303,18 +303,17 @@ describe("an article", () => {
     expect(li.calls).toEqual([]);
   });
 
-  it("writes which of its probes the page held when the editor is not found, with no content, then shows the copy page", async () => {
+  it.each(["no-editor", "filled"])("leaves no file in the site folder: %s", async (result) => {
     fakeLinkedin();
-    site.fill = async (f) => ({ result: ['[contenteditable="true"]', "main"].includes(f.editor.body) ? "filled" : "no-editor", placed: 0, missing: [], url: "https://www.linkedin.com/article/new/?trk=x" });
+    site.fill = async () => ({ result, placed: 0, missing: [], url: (site.at = "https://www.linkedin.com/article/edit/7/") });
     const sent = publish_copy(job({ form: "long", parts: [], article: { title: "On rivers", html: "<p>Long.</p>" } }));
-    for (let i = 0; i < 400 && !panel.pages.length; i++) await new Promise((r) => setTimeout(r, 10));
-    const probe = JSON.parse(site.files["editor-probe.json"]);
-    expect(probe.found).toEqual(['[contenteditable="true"]', "main"]);
-    expect(probe.url).toBe("https://www.linkedin.com/article/new/");
-    expect(JSON.stringify(probe)).not.toContain("On rivers");
-    expect(panel.pages[0]).toContain("Copy and open LinkedIn");
-    panel.on["article-handoff:copied"]();
-    await sent;
+    if (result === "no-editor") {
+      for (let i = 0; i < 400 && !panel.pages.length; i++) await new Promise((r) => setTimeout(r, 10));
+      expect(panel.pages[0]).toContain("Copy and open LinkedIn");
+      panel.on["article-handoff:copied"]();
+    }
+    expect((await sent).success).toBe(true);
+    expect(site.files).toEqual({});
   }, 20000);
 
   it("hands over each picture in the text as a file with its bytes, never as an <img> in the paste", async () => {

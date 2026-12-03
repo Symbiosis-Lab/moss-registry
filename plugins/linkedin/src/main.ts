@@ -99,14 +99,6 @@ export const littleText = (s: string) => s.replace(/[|{}@[\]()<>#\\*_~]/g, (c) =
 const address = (urn: string) => `https://www.linkedin.com/feed/update/${urn}/`;
 const postPath = (urn: string) => `/rest/posts/${encodeURIComponent(urn)}`;
 
-/** What a missed fill looks for, by role, label and placeholder; the answer holds no content. */
-const PROBE = [
-  "#article-editor-headline__textarea", 'textarea[placeholder="Title"]', "textarea", 'input[placeholder="Title"]', '[aria-label*="title" i]',
-  "[data-test-article-editor-content-textbox]", '[contenteditable="true"]', '[role="textbox"]', '[contenteditable="true"][role="textbox"]',
-  '[aria-placeholder^="Write here"]', '[data-placeholder^="Write here"]', '[placeholder^="Write here"]', ".ProseMirror", ".ql-editor", ".DraftEditor-root",
-  '[aria-label*="article" i]', '[aria-multiline="true"]', "iframe", '[data-testid]', "main",
-];
-
 /**
  * LinkedIn's API makes posts, not articles: an article goes into its own
  * editor. The editor makes the draft from the title and moves to the draft's
@@ -133,14 +125,8 @@ const ARTICLES = {
       done: '[aria-label="Click to remove the cover image of article"]',
       takes: ["image/jpeg", "image/png", "image/webp"],
     },
-    probe: PROBE,
   },
 };
-
-/** The missed fill's answer, beside the plugin's settings, for whoever fixes the editor's selectors. */
-async function missed(found: string[], url: string): Promise<void> {
-  await writePluginFile("editor-probe.json", JSON.stringify({ at: new Date().toISOString(), url: url.split("?")[0], found, looked: PROBE }, null, 2));
-}
 
 /** LinkedIn's own composer, filled with `text`; LinkedIn does not document these two parameters. */
 const COMPOSER = "https://www.linkedin.com/feed/?shareActive=true&text=";
@@ -161,7 +147,7 @@ async function toComposer(job: CopyJob): Promise<CopyResult> {
 }
 
 export async function publish_copy(job: CopyJob): Promise<CopyResult> {
-  if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, showToast }, job.article, ARTICLES, { previous: job.previous, signIn, missed });
+  if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, showToast }, job.article, ARTICLES, { previous: job.previous, signIn });
   let a: Account;
   let author: string;
   try {

@@ -94,8 +94,6 @@ export interface EditorShape {
   draftAddress?: RegExp;
   /** The network's page saying there is no such page, as it answers an account without this editor. */
   absent?: string;
-  /** Selectors looked for on the page when the fill finds no editor, so the miss says what the page holds. */
-  probe?: string[];
   /** The picture types the editor takes; others are named to the author before the panel opens and left out. */
   takes?: string[];
   /** How the editor takes the article's cover; without it no cover is sent. */
@@ -125,8 +123,6 @@ export interface Ways {
   signIn?: () => Promise<boolean>;
   /** What the channel sends in the panel instead, where the network shows `absent` for the editor. */
   without?: () => Promise<HandoffResult>;
-  /** Told which `probe` selectors the page held when the fill missed, before the copy page. */
-  missed?: (found: string[], url: string) => Promise<void>;
 }
 
 export interface PanelApi {
@@ -511,11 +507,6 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
         return true;
       }
       if (gone) return false;
-      if (shape.probe && ways.missed) {
-        const found: string[] = [];
-        for (const selector of shape.probe) if (await shows(api, selector)) found.push(selector);
-        await ways.missed(found, start).catch(() => {});
-      }
       const page = await copyPage(api, article, editor);
       try {
         return await page.result();
