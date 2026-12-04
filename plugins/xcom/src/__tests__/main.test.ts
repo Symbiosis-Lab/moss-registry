@@ -255,9 +255,8 @@ describe("the Articles switch", () => {
   });
 
   it("fills X's article editor, with no setting, where the account has Articles", async () => {
-    const filled: { title?: string }[] = [];
+    const filled: { title?: string; editor: { body: string } }[] = [];
     x.fill = async (f: { title?: string; editor: { body: string } }) => {
-      expect(f.editor).toMatchObject({ at: ["https://x.com/compose/articles"] });
       filled.push(f);
       return { result: "filled", placed: 1, missing: [], url: "https://x.com/compose/articles/edit/9" };
     };
@@ -265,6 +264,7 @@ describe("the Articles switch", () => {
     const article = { title: "On rivers", html: "<p>Long.</p>" };
     const r = await publish_copy(job({ form: "long", parts: [], article, config: {} }));
     expect(filled[0].title).toBe("On rivers");
+    expect(filled[0].editor).toMatchObject({ at: ["https://x.com/compose/articles"] });
     expect(r.copy?.handoff?.open_url).toBe("https://x.com/compose/articles/edit/9");
     expect(panel.opened).toEqual(["https://x.com/compose/articles?action=create"]);
   });
