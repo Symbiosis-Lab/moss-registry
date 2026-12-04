@@ -7,7 +7,7 @@
  */
 
 import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, httpPost, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, showToast, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
-import { base64, coverTaken, foundStanding, handoffResult, listedByAddress, readPicture, updateArticle, writeArticle, type Article, type Draft, type HandoffResult, type Standing } from "../../article-handoff";
+import { base64, coverTaken, draftNotes, foundStanding, handoffResult, listedByAddress, noteDraft, readPicture, updateArticle, writeArticle, type Article, type Draft, type HandoffResult, type Standing } from "../../article-handoff";
 import { panelAccount, panelSignIn, panelSignOut, SessionEnded, SignInRefused, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface CopyJob {
@@ -50,16 +50,7 @@ interface Dress {
   cover_image?: string | null;
 }
 
-/** What moss last put into each draft, by the draft's id, as Substack answered it. */
-const WROTE = "drafts.json";
-
-async function wrote(): Promise<Record<string, Dress>> {
-  try {
-    return (await pluginFileExists(WROTE)) ? JSON.parse(await readPluginFile(WROTE)) : {};
-  } catch {
-    return {};
-  }
-}
+const files = { pluginFileExists, readPluginFile, writePluginFile };
 
 /** Whether a draft's field is moss's to write: still as moss left it, or not known to be moss's and empty. */
 function ours(key: keyof Dress, now: HeldDraft, was: Dress): boolean {
@@ -87,8 +78,7 @@ async function uploaded(home: string, headers: Record<string, string>, cover: st
  */
 async function dress(article: Article, home: string, sid: string, now: HeldDraft & { id: string }): Promise<boolean> {
   const headers = { cookie: `substack.sid=${sid}`, "content-type": "application/json", accept: "application/json" };
-  const all = await wrote();
-  const was = all[now.id] ?? {};
+  const was = (await draftNotes<Dress>(files))[now.id] ?? {};
   const set: Dress = {};
   let coverPlaced = true;
   const mine = (key: keyof Dress) => {
@@ -115,7 +105,7 @@ async function dress(article: Article, home: string, sid: string, now: HeldDraft
     if (!r.ok) throw new Error(`Substack answered ${r.status}`);
     const answer = (await r.json()) as Dress;
     const kept = Object.fromEntries(Object.entries(set).map(([key, sent]) => [key, answer[key as keyof Dress] === undefined ? sent : answer[key as keyof Dress]]));
-    await writePluginFile(WROTE, JSON.stringify({ ...all, [now.id]: { ...was, ...kept } }, null, 2));
+    await noteDraft(files, now.id, kept);
     const refused = Object.keys(set).filter((key) => set[key as keyof Dress] && !kept[key]);
     console.log(`the draft took ${Object.keys(set).length - refused.length} of ${Object.keys(set).join(" and ")}`);
     if (refused.length) console.warn(`Substack left out the draft's ${refused.join(" and ")}`);
@@ -324,7 +314,7 @@ const SITE = {
   // Substack sets substack.sid before anyone signs in, and signing in keeps it.
   sessionBeforeSignIn: true,
 };
-const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
+const api = { startTask, getPluginCookie, openBrowser, closeBrowser, ...files };
 
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
   // The session cookie names no account, so without this read there is nothing to show or tie copies to.

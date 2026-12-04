@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.8
+
+- When a draft still shows an earlier cover and your page now has another one, the cover is listed as not placed. Before, it counted as placed.
+
 ## 0.4.7
 
 - moss reads from LinkedIn's own editor whether an article is still a draft. One you published or scheduled there is recorded and not written into again. Needs moss 0.15.34.

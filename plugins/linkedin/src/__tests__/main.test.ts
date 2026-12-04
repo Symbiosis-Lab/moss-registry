@@ -58,7 +58,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
 
 import { refuseUnlisted } from "../../../manifest-hosts";
 import manifest from "../../assets/manifest.json";
-import { getPluginCookie, getSecret } from "@symbiosis-lab/moss-api";
+import { fetchUrl, getPluginCookie, getSecret, writePluginFile } from "@symbiosis-lab/moss-api";
 import LinkedinPlugin, { copy_account, delete_copy, littleText, login, publish_copy, update_copy, type CopyJob } from "../main";
 
 const SIGN_IN = "https://www.linkedin.com/login";
@@ -415,6 +415,35 @@ describe("an article", () => {
       const again = await send((f) => (f.cover ? { cover: "placed" } : {}));
       expect(again.r).toEqual({ success: true, copy: { handoff: { text: "", open_url: draft, id: "7" } } });
     }, 40000);
+
+    describe("in a draft sent again", () => {
+      const previous = { id: "7", url: draft, parts: [] };
+      const again = async (bytes: number[], answer: () => Promise<{ cover?: "placed" | "missing"; cover_kept?: boolean; missing?: string[] }> = async () => ({ cover: "placed", cover_kept: true })) => {
+        vi.mocked(fetchUrl).mockResolvedValueOnce({ ok: true, contentType: "image/jpeg", body: new Uint8Array(bytes) } as never);
+        site.fill = async () => ({ result: "filled", placed: 0, missing: [], url: draft, ...(await answer()) });
+        return (await update_copy(job({ op: "update", form: "long", parts: [], article, previous }))).copy?.handoff?.missing;
+      };
+
+      it("is named once when the page's cover is another one than moss placed, also under the same address", async () => {
+        await send((f) => (f.cover ? { cover: "placed" } : {}));
+        expect(await again([1, 2, 3])).toBeUndefined();
+        expect(await again([4, 5, 6])).toEqual([cover]);
+        expect(await again([4, 5, 6])).toBeUndefined();
+        expect(await again([7, 8, 9])).toEqual([cover]);
+      }, 40000);
+
+      it("is the person's when moss placed none, and is not named", async () => {
+        fakeLinkedin();
+        site.files["drafts.json"] = "{";
+        expect(await again([4, 5, 6])).toBeUndefined();
+      });
+
+      it("still has the pictures it lacks named when what moss placed cannot be remembered", async () => {
+        fakeLinkedin();
+        vi.mocked(writePluginFile).mockRejectedValueOnce(new Error("no room"));
+        expect(await again([1, 2, 3], async () => ({ cover: "placed", missing: ["river.png"] }))).toEqual(["river.png"]);
+      });
+    });
 
     it("is named missing when the editor did not take it, as a moss without the cover step answers", async () => {
       const { r } = await send(() => ({}));

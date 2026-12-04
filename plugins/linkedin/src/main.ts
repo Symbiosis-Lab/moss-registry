@@ -128,6 +128,8 @@ const ARTICLES = {
   },
 };
 
+const files = { pluginFileExists, readPluginFile, writePluginFile };
+
 /** LinkedIn's own composer, filled with `text`; LinkedIn does not document these two parameters. */
 const COMPOSER = "https://www.linkedin.com/feed/?shareActive=true&text=";
 
@@ -147,7 +149,7 @@ async function toComposer(job: CopyJob): Promise<CopyResult> {
 }
 
 export async function publish_copy(job: CopyJob): Promise<CopyResult> {
-  if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, showToast }, job.article, ARTICLES, { previous: job.previous, signIn });
+  if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, showToast, files }, job.article, ARTICLES, { previous: job.previous, signIn });
   let a: Account;
   let author: string;
   try {
@@ -192,7 +194,7 @@ export async function update_copy(job: CopyJob): Promise<CopyResult> {
   const previous = job.previous;
   if (!previous) return { success: false, message: "no copy to edit", copy: { refused: { cause: "unknown", message: "no copy to edit" } } };
   if (listedByAddress(previous)) return refusedContent(`edit it on LinkedIn: ${previous.url}`);
-  if (job.form === "long") return updateArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, ARTICLES, previous);
+  if (job.form === "long") return updateArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, files }, job.article, ARTICLES, previous);
   try {
     const a = await account(job);
     await call(a, "POST", postPath(previous.id), { patch: { $set: { commentary: littleText(job.parts?.[0]?.text ?? "") } } }, { "X-RestLi-Method": "PARTIAL_UPDATE" });
@@ -256,7 +258,7 @@ const SITE = {
     return key ? { key, cookies } : null;
   },
 };
-const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
+const api = { startTask, getPluginCookie, openBrowser, closeBrowser, ...files };
 
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
   // li_at names no member, so without this read there is nothing to show or tie copies to.

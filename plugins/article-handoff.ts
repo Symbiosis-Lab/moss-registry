@@ -10,6 +10,7 @@
  * into moss-api when moss fills the editor itself or a plugin outside this
  * repository needs it.
  */
+import { sha256 } from "./browser-sign-in";
 
 export type ArticleBlock = { html: string } | { picture: { url: string; alt: string } };
 
@@ -53,6 +54,8 @@ export interface FillAnswer {
   url: string;
   /** Absent from a moss without the cover step. */
   cover?: "placed" | "missing";
+  /** The draft already showed a cover, and it stayed. */
+  cover_kept?: boolean;
 }
 
 /** The answer for a copy that waits in an editor: moss records where, and nothing to paste by hand. */
@@ -123,6 +126,28 @@ export interface EditorShape {
   draftCover?: { takes: string[] };
 }
 
+export interface DraftFiles {
+  pluginFileExists(path: string): Promise<boolean>;
+  readPluginFile(path: string): Promise<string>;
+  writePluginFile(path: string, content: string): Promise<void>;
+}
+
+const DRAFTS = "drafts.json";
+
+/** What the plugin last put into each draft, by the draft's id; a file that cannot be read says nothing. */
+export async function draftNotes<T>(files: DraftFiles): Promise<Record<string, T>> {
+  try {
+    return (await files.pluginFileExists(DRAFTS)) ? JSON.parse(await files.readPluginFile(DRAFTS)) : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function noteDraft<T>(files: DraftFiles, id: string, note: T): Promise<void> {
+  const all = await draftNotes<T>(files);
+  await files.writePluginFile(DRAFTS, JSON.stringify({ ...all, [id]: { ...all[id], ...note } }, null, 2));
+}
+
 /** A draft made or written through the network's calls. `complete`: it already holds the whole article but for `missing`, so the panel only opens it. */
 export interface Draft {
   id: string;
@@ -153,6 +178,8 @@ export interface PanelApi {
   fillEditor?(fill: Fill): Promise<FillAnswer>;
   /** moss-api's `fetchUrl`, for the pictures an editor takes as files. */
   fetchUrl?(url: string): Promise<{ ok: boolean; contentType: string | null; body: Uint8Array }>;
+  /** The plugin's own files, for what it remembers of its drafts. */
+  files?: DraftFiles;
   showToast?(toast: { message: string; variant?: "warning"; persistent?: boolean }): Promise<void>;
   startTask(
     label: string,
@@ -397,7 +424,7 @@ const READ_WIDTH = 4;
  * page before, so the first fill that cannot reach the editor is tried once
  * more. `put` is told of each fill that went in.
  */
-async function fillIn(api: PanelApi, shape: EditorShape, article: Article, put?: () => void): Promise<FillAnswer> {
+async function fillIn(api: PanelApi, shape: EditorShape, article: Article, put?: () => void): Promise<FillAnswer & { coverSum?: string }> {
   // The wait ends at the network's missing page too, not only at the editor.
   const editor = shape.absent ? { ...shape.editor, ready: `${shape.editor.ready ?? shape.editor.body}, ${shape.absent}` } : shape.editor;
   const fill = async (f: Omit<Fill, "editor" | "rules">, at = editor) => {
@@ -414,7 +441,8 @@ async function fillIn(api: PanelApi, shape: EditorShape, article: Article, put?:
   const withCover = async (f: Omit<Fill, "editor" | "rules">) => {
     const answer = await fill(cover ? { ...f, cover } : f);
     const left = cover && answer.cover !== "placed" ? cover.picture.url : unread;
-    return left && answer.result === "filled" ? { ...answer, missing: [...answer.missing, left] } : answer;
+    if (left) return answer.result === "filled" ? { ...answer, missing: [...answer.missing, left] } : answer;
+    return cover ? { ...answer, coverSum: await sha256(cover.picture.base64) } : answer;
   };
   const summary = article.description?.trim();
   if (shape.summary && summary && [...summary].length <= shape.summary.max) {
@@ -447,6 +475,19 @@ async function coverPicture(api: Pick<PanelApi, "fetchUrl">, article: Article, s
 function coverLeft(article: Article, shape: EditorShape, draft: Draft | null): string[] {
   const cover = shape.draftCover && !draft?.coverPlaced && coverTaken(article, shape.draftCover.takes);
   return cover ? [cover] : [];
+}
+
+/**
+ * Remembers the cover a fill placed, and names the page's cover once where the
+ * draft kept another one: from then on it is the person's to put in. A cover
+ * moss knows nothing of is the person's too.
+ */
+async function coverChanged(api: PanelApi, id: string | undefined, article: Article, { cover_kept: kept, coverSum }: { cover_kept?: boolean; coverSum?: string }): Promise<string[]> {
+  if (!api.files || !id || !coverSum) return [];
+  const was = kept && (await draftNotes<{ cover?: string }>(api.files))[id]?.cover;
+  if (kept && (!was || was === coverSum)) return [];
+  await noteDraft(api.files, id, { cover: coverSum }).catch((e) => console.warn(`cover not remembered: ${e instanceof Error ? e.message : e}`));
+  return kept ? [article.cover!] : [];
 }
 
 /** A fill of nothing: "filled" where the panel's page shows `selector` now, with that page's address. Null while the page cannot answer. */
@@ -521,7 +562,7 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
         // The draft's own address, once the editor has moved to it.
         // Its id is the address's last segment, never the address, which would read as one the author listed.
         if (!draft && answer.url !== editor.url) open = { url: answer.url, id: draftId(answer.url) };
-        missing = [...answer.missing, ...coverLeft(article, shape, draft)];
+        missing = [...answer.missing, ...coverLeft(article, shape, draft), ...(await coverChanged(api, open.id, article, answer))];
         await closed;
         return true;
       }
@@ -633,7 +674,7 @@ export async function updateArticle(
       });
       if (answer?.result !== "filled") return false;
       refilled = true;
-      missing = [...answer.missing, ...coverLeft(article, shape, draft)];
+      missing = [...answer.missing, ...coverLeft(article, shape, draft), ...(await coverChanged(api, previous.id, article, answer))];
       await closed;
       return true;
     }),
