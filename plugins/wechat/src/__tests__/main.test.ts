@@ -275,8 +275,17 @@ describe("consoleIn", () => {
 });
 
 describe("withoutOutsideLinks", () => {
+  it("leaves nothing of a heading's link to itself, and a footnote's number", async () => {
+    const article = (at: string) => ({ title: "T", html: "", blocks: [{ html: `<h2 id="a-heading">A heading<a class="moss-heading-anchor" href="${at}#a-heading" aria-label="Permalink to this section"></a></h2><p>Words<sup id="fnref-1"><a href="${at}#fn-1">1</a></sup>, <a href="${at}more/">more</a>.</p>` }] });
+    const clean = (at: string) => [{ html: `<h2 id="a-heading">A heading</h2><p>Words<sup id="fnref-1">1</sup>, more (${at}more/).</p>` }];
+    signIn();
+    await publish_copy(job({ article: article(PAGE) }));
+    expect(site.fills[0].parts).toEqual(clean(PAGE));
+    expect(withoutOutsideLinks(article("https://example.org/%E6%B2%B3/"), "https://example.org/河/").blocks).toEqual(clean("https://example.org/%E6%B2%B3/"));
+  });
+
   it("drops the link and keeps its words when the words already are the address, or it has none", () => {
-    expect(withoutOutsideLinks({ title: "T", html: `<a href="https://example.org/">https://example.org/</a> <a name="top">Top</a> <a href='/about'>About</a>` }).html).toBe("https://example.org/ Top About");
+    expect(withoutOutsideLinks({ title: "T", html: `<a href="https://example.org/">https://example.org/</a> <a name="top">Top</a> <a href='/about'>About</a>` }, PAGE).html).toBe("https://example.org/ Top About");
   });
 });
 

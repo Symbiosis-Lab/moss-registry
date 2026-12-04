@@ -83,18 +83,30 @@ function session(cookies: Cookie[]): Session | null {
 /** The address written into a link's place: the console refuses to save a link that leaves WeChat. */
 const WECHAT_LINK = /^https?:\/\/mp\.weixin\.qq\.com\//i;
 
-function unlink(html: string): string {
+/** An address without its place in the page; one spelling of a Chinese address. */
+const pageOf = (address: string) => {
+  const page = address.split("#")[0];
+  try {
+    return new URL(page).href;
+  } catch {
+    return page;
+  }
+};
+
+function unlink(html: string, page: string): string {
   return html.replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (whole, attrs: string, inner: string) => {
     const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
     const address = href?.[1] ?? href?.[2] ?? "";
     if (WECHAT_LINK.test(address)) return whole;
+    // A heading links to itself and a footnote within the article: only the words go.
+    if (pageOf(address) === pageOf(page)) return inner;
     return /^https?:\/\//i.test(address) && !inner.includes(address) ? `${inner} (${address})` : inner;
   });
 }
 
-/** The article with every link out of WeChat written as its text and address. */
-export function withoutOutsideLinks(article: Article): Article {
-  return { ...article, html: unlink(article.html), ...(article.blocks ? { blocks: article.blocks.map((b) => ("html" in b ? { html: unlink(b.html) } : b)) } : {}) };
+/** The article, published at `page`, with every link out of WeChat written as its text and address. */
+export function withoutOutsideLinks(article: Article, page: string): Article {
+  return { ...article, html: unlink(article.html, page), ...(article.blocks ? { blocks: article.blocks.map((b) => ("html" in b ? { html: unlink(b.html, page) } : b)) } : {}) };
 }
 
 const unset = (message: string): CopyResult => ({ success: false, message, copy: { refused: { cause: "auth", message } } });
@@ -118,7 +130,7 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
     if (answer.result === "filled" && f.parts.length) console.info(`editor address: ${answer.url.startsWith(EDITOR) ? "expected" : "other"}`);
     return answer;
   });
-  const sent = await writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor: fill, fetchUrl }, job.article && withoutOutsideLinks(job.article), { name: NAME, url: newArticle(at.token), fill: FILL });
+  const sent = await writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor: fill, fetchUrl }, job.article && withoutOutsideLinks(job.article, job.post.url), { name: NAME, url: newArticle(at.token), fill: FILL });
   // The editor's address holds the token, which is no part of the copy's record.
   return sent.copy.handoff ? handoffResult(HOME) : sent;
 }

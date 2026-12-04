@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+- A heading no longer ends in its own address, and a footnote's number stays a number.
+
 ## 0.1.3
 
 - An editor nothing was put into is reported as a failure, not as a saved draft.

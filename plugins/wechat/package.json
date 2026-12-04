@@ -1,6 +1,6 @@
 {
   "name": "@symbiosis-lab/moss-plugin-wechat",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Put each article into your WeChat Official Account's editor, ready to publish",
   "main": "dist/main.bundle.js",
   "scripts": {
