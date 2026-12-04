@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.8
+
+- Retry reading an already signed-in account's handle when X rotates its session's CSRF cookie. Settings never opens a browser in the background to check the name.
+- When a person signs in, recognize the profile tab's absolute or decorated link. Do not keep a name from a session that changed while the name was being read.
+
 ## 0.5.7
 
 - Only fill at X’s article editor address. Needs moss 0.15.34 with editor address guards.

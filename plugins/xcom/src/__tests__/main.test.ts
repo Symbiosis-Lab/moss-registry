@@ -307,7 +307,7 @@ describe("login", () => {
     x.settings = { status: 403, body: {} };
     panel.landed = "https://x.com/alex_w";
     // The fixture page: a signed-in tab bar whose profile link is /alex_w.
-    x.fill = async (f) => ({ result: f.editor.body === '[data-testid="AppTabBar_Profile_Link"][href="/alex_w" i]' ? "filled" : "no-editor", placed: 0, missing: [], url: "https://x.com/alex_w" });
+    x.fill = async (f) => ({ result: f.editor.body.includes('[data-testid="AppTabBar_Profile_Link"][href="/alex_w" i]') ? "filled" : "no-editor", placed: 0, missing: [], url: "https://x.com/alex_w" });
     vi.useFakeTimers();
     const done = login({});
     await vi.runAllTimersAsync();
@@ -315,6 +315,34 @@ describe("login", () => {
     expect(panel.opened).toEqual(["https://x.com/i/user/42"]);
     expect(config()).toEqual({ boundUserName: "alex_w", boundUserId: "42" });
     expect((await copy_account({ channel: "xcom", config: config() })).copy).toEqual({ account: "42", name: "@alex_w" });
+  });
+
+  it("reads the profile handle when the tab uses an absolute, decorated link", async () => {
+    x.jar = () => signedIn();
+    x.settings = { status: 403, body: {} };
+    const url = "https://x.com/alex_w/";
+    panel.landed = url;
+    x.fill = async (f) => ({
+      result: f.editor.body.includes('[data-testid="AppTabBar_Profile_Link"][href^="https://x.com/alex_w?" i]') ? "filled" : "no-editor",
+      placed: 0, missing: [], url,
+    });
+    vi.useFakeTimers();
+    const done = login({});
+    await vi.runAllTimersAsync();
+    expect(await done).toEqual({ success: true, message: "Signed in to X as @alex_w" });
+    expect(config()).toMatchObject({ boundUserName: "alex_w", boundUserId: "42" });
+  });
+
+  it("does not name the account if the panel navigates away before confirming its profile link", async () => {
+    x.jar = () => signedIn();
+    x.settings = { status: 403, body: {} };
+    panel.landed = "https://x.com/alex_w";
+    x.fill = async () => ({ result: "filled", placed: 0, missing: [], url: "https://example.test/alex_w" });
+    vi.useFakeTimers();
+    const done = login({});
+    await vi.runAllTimersAsync();
+    expect((await done).success).toBe(true);
+    expect(config()).toEqual({ boundUserId: "42" });
   });
 
   it("opens no window for a background sign-in, and records no name", async () => {
@@ -491,6 +519,32 @@ describe("copy_account", () => {
     expect(config()).toMatchObject({ boundUserName: "alex", boundUserId: "42" });
     expect(config().nameTriedAt).toBeUndefined();
     expect(x.asked).toHaveLength(1);
+  });
+
+  it("recovers an existing sign-in's handle after X rotates its CSRF cookie", async () => {
+    await unnamed();
+    x.answer = (headers) => {
+      if (headers["x-csrf-token"] === "fresh") return { status: 200, body: { screen_name: "alex" } };
+      x.jar = () => signedIn().map((c) => c.name === "ct0" ? { ...c, value: "fresh" } : c);
+      return { status: 403, body: {} };
+    };
+    vi.useFakeTimers();
+    const checked = copy_account(query(config()));
+    await vi.runAllTimersAsync();
+    expect(await checked).toEqual({ success: true, copy: { account: "42", name: "@alex" } });
+    expect(config()).toMatchObject({ boundUserName: "alex", boundUserId: "42" });
+    expect(panel.opened).toEqual([]);
+    expect(x.asked).toHaveLength(2);
+  });
+
+  it("does not keep a handle if the X session changes while the name request is in flight", async () => {
+    await unnamed();
+    x.answer = () => {
+      x.jar = () => signedIn("new").map((c) => c.name === "twid" ? { ...c, value: "u%3D7" } : c);
+      return { status: 200, body: { screen_name: "alex" } };
+    };
+    await copy_account(query(config()));
+    expect(config().boundUserName).toBeUndefined();
   });
 
   it("asks X for the name at most once in ten minutes", async () => {
