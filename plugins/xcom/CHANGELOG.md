@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.7
+
+- Only fill at X’s article editor address. Needs moss 0.15.34 with editor address guards.
+
 ## 0.5.6
 
 - moss asks X for an article by its draft's id. One you published is recorded with its post's address and not written into again. Needs moss 0.15.34.

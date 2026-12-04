@@ -185,7 +185,18 @@ describe("a draft's subtitle and cover", () => {
     expect(now()).toEqual(["Where they begin", COVER]);
     expect(site.posted).toEqual([{ url: `${HOME}/api/v1/image`, body: { image: "data:image/jpeg;base64,AQID" }, cookie: "substack.sid=s%3Asid1" }]);
     expect(puts).toEqual([{ url: `PUT ${HOME}/api/v1/drafts/225`, body: { draft_subtitle: "Where they begin", cover_image: COVER }, cookie: "substack.sid=s%3Asid1" }]);
-    expect(site.fill).toHaveBeenCalledOnce();
+    expect(site.fill).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      editor: expect.objectContaining({ at: [`${HOME}/publish/`] }),
+    }));
+  });
+
+  it("allows only the two known editor origins for a custom domain", async () => {
+    const publication = "https://rivers.example";
+    const r = await update_copy(job({ op: "update", previous, config: { publication, substack_address: HOME } }));
+    expect(r.success).toBe(true);
+    expect(site.fill).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      editor: expect.objectContaining({ at: [`${publication}/publish/`, `${HOME}/publish/`] }),
+    }));
   });
 
   it("are the page's in a new draft, and follow it from there", async () => {

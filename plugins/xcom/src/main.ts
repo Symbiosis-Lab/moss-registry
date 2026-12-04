@@ -62,7 +62,7 @@ const ARTICLES = {
   name: "X",
   url: "https://x.com/compose/articles?action=create",
   fill: {
-    editor: { title: 'textarea[placeholder="Add a title"], textarea[name="Article Title"]', body: '.DraftEditor-editorContainer [contenteditable="true"]' },
+    editor: { at: ["https://x.com/compose/articles"], title: 'textarea[placeholder="Add a title"], textarea[name="Article Title"]', body: '.DraftEditor-editorContainer [contenteditable="true"]' },
     rules: { headings: "two-levels" as const, tables: "rows" as const, code: "paragraphs" as const },
     pictures: "files" as const,
     takes: TAKES,

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.9
+
+- Only fill at the publication’s editor addresses, including a known Substack address when the publication uses a custom domain. Needs moss 0.15.34 with editor address guards.
+
 ## 0.2.8
 
 - The page's description is the Substack draft's subtitle, and its cover the draft's cover, in a draft that already exists as well as in a new one. They follow the page each time you publish it. One you changed or emptied on Substack stays as you have it. A cover Substack does not take is named as not placed. Needs moss 0.15.34.

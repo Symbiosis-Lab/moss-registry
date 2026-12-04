@@ -256,7 +256,11 @@ describe("the Articles switch", () => {
 
   it("fills X's article editor, with no setting, where the account has Articles", async () => {
     const filled: { title?: string }[] = [];
-    x.fill = async (f: { title?: string; editor: { body: string } }) => { filled.push(f); return { result: "filled", placed: 1, missing: [], url: "https://x.com/compose/articles/edit/9" }; };
+    x.fill = async (f: { title?: string; editor: { body: string } }) => {
+      expect(f.editor).toMatchObject({ at: ["https://x.com/compose/articles"] });
+      filled.push(f);
+      return { result: "filled", placed: 1, missing: [], url: "https://x.com/compose/articles/edit/9" };
+    };
     x.jar = () => signedIn();
     const article = { title: "On rivers", html: "<p>Long.</p>" };
     const r = await publish_copy(job({ form: "long", parts: [], article, config: {} }));

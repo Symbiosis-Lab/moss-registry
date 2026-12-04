@@ -284,7 +284,11 @@ describe("an article", () => {
     secrets.access_token = null;
     const previous = { id: "75", url: "https://www.linkedin.com/article/edit/75/", parts: [] };
     const titles: unknown[] = [];
-    site.fill = async (f) => { titles.push((f as { title?: string }).title); return { result: "filled", placed: 1, missing: [], url: previous.url }; };
+    site.fill = async (f) => {
+      expect(f.editor).toMatchObject({ at: ["https://www.linkedin.com/article/"] });
+      titles.push((f as { title?: string }).title);
+      return { result: "filled", placed: 1, missing: [], url: previous.url };
+    };
     const r = await update_copy(job({ op: "update", form: "long", parts: [], article: { title: "On rivers", html: "<p>New.</p>" }, previous }));
     expect(r).toEqual({ success: true, copy: { handoff: { text: "", open_url: previous.url, id: "75" } } });
     expect([panel.opened, titles, li.calls]).toEqual([[previous.url], ["On rivers"], []]);

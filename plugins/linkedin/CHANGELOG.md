@@ -2,6 +2,8 @@
 
 ## 0.4.8
 
+- Only fill at LinkedIn’s article editor address. Needs moss 0.15.34 with editor address guards.
+
 - When a draft still shows an earlier cover and your page now has another one, the cover is listed as not placed. Before, it counted as placed.
 
 ## 0.4.7

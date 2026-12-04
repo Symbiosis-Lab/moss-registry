@@ -110,6 +110,7 @@ const ARTICLES = {
   fill: {
     // The editor is ProseMirror; the older ids and placeholders stay for accounts still on the previous editor.
     editor: {
+      at: ["https://www.linkedin.com/article/"],
       title: '#article-editor-headline__textarea, textarea[placeholder="Title"]',
       body: '.ProseMirror[contenteditable="true"], [data-test-article-editor-content-textbox], [contenteditable="true"][aria-placeholder^="Write here"], [contenteditable="true"][data-placeholder^="Write here"]',
     },

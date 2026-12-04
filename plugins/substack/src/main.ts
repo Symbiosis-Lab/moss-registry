@@ -44,6 +44,11 @@ function editor(job: CopyJob): string | CopyResult {
 /** Substack's editor: its body takes pasted pictures and copies them to Substack's own storage. */
 const FILL = { editor: { title: "[data-testid=post-title]", body: "[data-testid=editor]" }, rules: { tables: "rows" as const }, pictures: "inline" as const, draftCover: { takes: ["image/jpeg", "image/png", "image/webp", "image/gif"] } };
 
+function articleEditor(config: Record<string, unknown>, url: string) {
+  const at = [...new Set([new URL(url).origin, substackHome(config, url)])].map((origin) => `${origin}/publish/`);
+  return { name: "Substack", url, fill: { ...FILL, editor: { ...FILL.editor, at } } };
+}
+
 /** A draft's subtitle and cover as Substack has them: null or empty where there is none. */
 interface Dress {
   draft_subtitle?: string | null;
@@ -150,7 +155,7 @@ async function signIn(): Promise<boolean> {
 export async function publish_copy(job: CopyJob): Promise<CopyResult> {
   const url = editor(job);
   if (typeof url !== "string") return url;
-  return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, showToast }, job.article, { name: "Substack", url, fill: FILL }, { previous: job.previous, draft: () => makeDraft(job, url), signIn });
+  return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, showToast }, job.article, articleEditor(job.config, url), { previous: job.previous, draft: () => makeDraft(job, url), signIn });
 }
 
 /**
@@ -163,7 +168,7 @@ export async function update_copy(job: CopyJob): Promise<CopyResult> {
   const url = editor(job);
   if (typeof url !== "string") return url;
   if (job.previous && listedByAddress(job.previous)) return { success: false, copy: { refused: { cause: "locked" } } };
-  return updateArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, showToast }, job.article, { name: "Substack", url, fill: FILL }, job.previous, undefined, async (p) => {
+  return updateArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, showToast }, job.article, articleEditor(job.config, url), job.previous, undefined, async (p) => {
     const held = await heldDraft(job, url, p.id);
     if ((await standing(job, url, p.id, held)) !== "draft") return null;
     const sid = sessionOf((await getPluginCookie()) ?? [])!;
