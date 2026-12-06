@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.9
+
+- When X will not say the account's name, the app's log says why.
+
 ## 0.5.8
 
 - Retry reading an already signed-in account's handle when X rotates its session's CSRF cookie. Settings never opens a browser in the background to check the name.

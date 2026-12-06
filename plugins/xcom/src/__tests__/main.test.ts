@@ -547,6 +547,16 @@ describe("copy_account", () => {
     expect(config().boundUserName).toBeUndefined();
   });
 
+  it("logs why X would not say the name, and keeps it out of config.json", async () => {
+    await unnamed();
+    x.settings = { status: 403, body: {} };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await copy_account(query(config()));
+    expect(warn).toHaveBeenCalledWith("X: no account name (X answered 403)");
+    expect(config().nameError).toBeUndefined();
+    warn.mockRestore();
+  });
+
   it("asks X for the name at most once in ten minutes", async () => {
     await unnamed();
     x.settings = { status: 500, body: {} };

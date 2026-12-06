@@ -168,7 +168,7 @@ class NameRefused extends Error {
 /** Between reads of the name: x.com's own script replaces `ct0` just after sign-in, and X answers a stale one with 403. */
 const NAME_RETRY_MS = 1500;
 const NAME_READS = 3;
-const HANDLE_PATH = /^\/([A-Za-z0-9_]{1,15})\/?$/;
+const HANDLE = /^[A-Za-z0-9_]{1,15}$/;
 const X_ORIGIN = "https://x.com";
 
 /** The account's screen name, from the same call x.com makes for its own settings page. */
@@ -178,7 +178,7 @@ async function screenName(s: Session): Promise<string> {
   if (r.status === 401) throw new SessionEnded("X answered 401");
   if (!r.ok) throw new NameRefused(r.status);
   const name = JSON.parse(r.text())?.screen_name;
-  if (typeof name !== "string" || !/^[A-Za-z0-9_]{1,15}$/.test(name)) throw new Error("X's settings carry no screen name");
+  if (typeof name !== "string" || !HANDLE.test(name)) throw new Error("X's settings carry no screen name");
   return name;
 }
 
@@ -188,7 +188,8 @@ function handleAt(address?: string): string | undefined {
   if (!address) return undefined;
   try {
     const url = new URL(address);
-    return url.origin === X_ORIGIN ? HANDLE_PATH.exec(url.pathname)?.[1] : undefined;
+    const handle = url.pathname.replace(/^\/|\/$/g, "");
+    return url.origin === X_ORIGIN && HANDLE.test(handle) ? handle : undefined;
   } catch {
     return undefined;
   }
@@ -235,31 +236,42 @@ async function handleFromPage(s: Session): Promise<string | undefined> {
   return undefined;
 }
 
-/** The name the settings row shows, or undefined when no handle can be read; copy_account asks again later. A refused session the panel already held is thrown. */
-async function nameOf(s: Session, kept: boolean, pressed: boolean): Promise<string | undefined> {
+/** The name the settings row shows, or why X would not say it; copy_account asks again later. A refused session the panel already held is thrown. */
+async function nameOf(s: Session, kept: boolean, pressed: boolean): Promise<{ name: string } | { error: string }> {
+  const changed = { error: "the session changed during the read" };
   for (let read = 1; ; read++) {
     try {
       const name = await screenName(s);
-      return (await currentSession(s)) ? name : undefined;
+      return (await currentSession(s)) ? { name } : changed;
     } catch (e) {
       if (kept && e instanceof SessionEnded) throw e;
+      const error = e instanceof Error ? e.message : String(e);
       if (e instanceof NameRefused && e.status === 403 && read < NAME_READS) {
         await new Promise((r) => setTimeout(r, NAME_RETRY_MS));
         const now = await currentSession(s);
-        if (!now || (!pressed && now.csrf === s.csrf)) return undefined;
+        if (!now) return changed;
+        if (!pressed && now.csrf === s.csrf) return { error };
         s = now;
         continue;
       }
-      if (!pressed) return undefined;
-      console.warn(`X: the settings call gave no screen name (${e instanceof Error ? e.message : e}); reading it from the page`);
+      if (!pressed) return { error };
+      console.warn(`X: the settings call gave no screen name (${error}); reading it from the page`);
       // A window opens only for a sign-in a person pressed.
-      return handleFromPage(s);
+      const name = await handleFromPage(s);
+      return name ? { name } : { error: `${error}; the page showed no handle` };
     }
   }
 }
 
+/** The name, or undefined with X's reason in the log: the settings row shows no name, and the log says why. */
+function named(read: { name: string } | { error: string }): string | undefined {
+  if ("name" in read) return read.name;
+  console.warn(`X: no account name (${read.error})`);
+  return undefined;
+}
+
 /** Signed in once X has named the account (`twid`) and set the CSRF token its API requires (`ct0`). */
-const SITE = { name: "X", url: LOGIN, session, ready: (s: Session) => !!s.id && !!s.csrf, readName: async (s: Session) => (await nameOf(s, false, false)) ?? null };
+const SITE = { name: "X", url: LOGIN, session, ready: (s: Session) => !!s.id && !!s.csrf, readName: async (s: Session) => named(await nameOf(s, false, false)) ?? null };
 const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
 
 /** Signs in in the panel; answers whether X's session is there afterwards. */
@@ -272,7 +284,7 @@ async function signIn(): Promise<boolean> {
 
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
   return panelSignIn(api, { ...SITE, account: async (s, _config, kept) => {
-        const name = await nameOf(s, kept, context.trigger !== "background");
+        const name = named(await nameOf(s, kept, context.trigger !== "background"));
         return { boundUserId: s.id!, ...(name ? { boundUserName: name } : {}) };
       } }, context.trigger);
 }
