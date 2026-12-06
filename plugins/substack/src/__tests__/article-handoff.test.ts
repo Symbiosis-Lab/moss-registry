@@ -1,6 +1,6 @@
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { COPIED, handOffArticle, handoffPage, openAndWait, type PanelApi } from "../../../article-handoff";
+import { COPIED, handOffArticle, handoffPage, openAndWait, readPicture, type PanelApi } from "../../../article-handoff";
 
 const editor = { name: "Substack", url: "https://rivers.substack.com/publish/post" };
 
@@ -129,5 +129,20 @@ describe("openAndWait", () => {
     log.length = 0;
     await expect(openAndWait({ ...api, openBrowser: async () => { throw new Error("no app"); } }, "post", "X", "https://x.test/")).rejects.toThrow("no app");
     expect(log).toEqual([]);
+  });
+});
+
+describe("readPicture", () => {
+  const answer = (contentType: string) => ({ fetchUrl: async () => ({ ok: true, status: 200, contentType, body: new Uint8Array([1, 2, 3]) }) }) as unknown as Pick<PanelApi, "fetchUrl">;
+
+  it("takes a picture the site answers with, as the type it says", async () => {
+    const p = await readPicture(answer("image/png"), "https://site.example/assets/a.jpg");
+    expect(p).toMatchObject({ name: "a.jpg", type: "image/png" });
+    expect(p.bytes).toHaveLength(3);
+  });
+
+  it("gives no picture when the site answers with a page in its place", async () => {
+    const p = await readPicture(answer("text/html; charset=utf-8"), "https://site.example/assets/a.jpg");
+    expect(p.bytes).toBeUndefined();
   });
 });

@@ -348,7 +348,13 @@ export async function readPicture(api: Pick<PanelApi, "fetchUrl">, url: string):
       console.warn(`${url} not read: the site answered no picture`);
       return { url, name, type };
     }
-    if (r.contentType?.startsWith("image/")) type = r.contentType.split(";")[0];
+    // A page answered in its place (a sign-in, a 404 page served as 200) is not the picture.
+    if (r.contentType && !r.contentType.startsWith("image/")) {
+      console.warn(`${url} not read: the site answered ${r.contentType.split(";")[0]}`);
+      return { url, name, type };
+    }
+    if (r.contentType) type = r.contentType.split(";")[0];
+    console.log(`${url} read: ${r.body.length} bytes, ${type}`);
     return { url, name, type, bytes: r.body };
   } catch (e) {
     console.warn(`${url} not read: ${e instanceof Error ? e.message : e}`);
