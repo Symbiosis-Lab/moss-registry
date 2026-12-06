@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.11
+
+- Substack's panel opens the moment you publish, with moss's loading state, while the draft is made.
+
 ## 0.2.10
 
 - The editor opens with the article already in it, not blank first. Needs moss with the after-fill reveal.

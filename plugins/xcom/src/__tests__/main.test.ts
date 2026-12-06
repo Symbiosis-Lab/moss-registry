@@ -22,9 +22,9 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   fetchUrl: undefined,
   showToast: vi.fn(async () => {}),
   httpPostMultipart: vi.fn(async () => { throw new Error("no upload in these tests"); }),
-  openBrowser: vi.fn(async (url: string) => {
+  openBrowser: vi.fn(async (url?: string) => {
     if (!panel.app) throw new Error("open_action_panel needs the moss app");
-    panel.opened.push(url);
+    if (url) panel.opened.push(url);
     return { closed: panel.closed };
   }),
   closeBrowser: vi.fn(async () => { panel.closes++; }),

@@ -41,7 +41,8 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
     seen.order.push("toast");
     seen.toasts.push(t.message);
   },
-  openBrowser: async (url: string) => {
+  openBrowser: async (url?: string) => {
+    if (!url) return void seen.order.push(`loading with ${x.state.drafts.size} drafts`), { closed: Promise.resolve({ type: "user" }) };
     seen.order.push("open");
     seen.opened.push(url);
     return { closed: Promise.resolve({ type: "user" }) };
@@ -117,6 +118,8 @@ describe("an X article made through X's web calls", () => {
       ["header-one", "Autumn"], ["unstyled", "A walk by the river."], ["atomic", " "], ["unstyled", "After a.png."], ["atomic", " "], ["unstyled", "After b.jpg."], ["atomic", " "], ["unstyled", "After c.webp."],
     ]);
     expect(seen.opened).toEqual([draftAddress(id)]);
+    // The press is answered before X is asked for anything.
+    expect(seen.order[0]).toBe("loading with 0 drafts");
     expect(seen.fills).toEqual([]);
     expect(result.copy?.handoff).toMatchObject({ open_url: draftAddress(id), id });
     expect(x.state.graphql.every((c: { transaction: string | null }) => c.transaction === null)).toBe(true);

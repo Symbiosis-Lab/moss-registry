@@ -80,7 +80,20 @@ describe("writeArticle into the editor", () => {
     await until(() => p.fills.length === 1);
     p.closePanel();
     expect((await run).copy.handoff).toEqual({ text: "", open_url: "https://pub.example/publish/post/7", id: "7" });
-    expect(p.log[0]).toBe("open https://pub.example/publish/post/7");
+    expect(p.log.slice(0, 2)).toEqual(["open undefined", "open https://pub.example/publish/post/7"]);
+  });
+
+  it("opens the panel in its loading state on the press, while X's draft is still being made", async () => {
+    const p = panel([]);
+    let made: (d: { id: string; url: string }) => void = () => {};
+    const run = writeArticle(p.api, article, editor, { draft: () => new Promise((r) => (made = r)) });
+    await until(() => p.log.length === 1);
+    expect(p.log).toEqual(["open undefined"]);
+    made({ id: "9", url: "https://x.example/compose/articles/edit/9" });
+    await until(() => p.fills.length === 1);
+    p.closePanel();
+    await run;
+    expect(p.log[1]).toBe("open https://x.example/compose/articles/edit/9");
   });
 
   it("reopens a draft an earlier send left, and fills nothing", async () => {
@@ -173,7 +186,7 @@ describe("writeArticle into the editor", () => {
     p.closePanel();
     answer({ result: "no-editor", placed: 0, missing: [], url: "about:blank" });
     expect((await run).copy.handoff).toEqual({ text: "", open_url: "https://pub.example/publish/post/7", id: "7" });
-    expect(p.log).toEqual(["open https://pub.example/publish/post/7", "left"]);
+    expect(p.log).toEqual(["open undefined", "open https://pub.example/publish/post/7", "left"]);
   });
 
   describe("with nothing put in", () => {

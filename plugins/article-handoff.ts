@@ -171,7 +171,8 @@ export interface Ways {
 
 export interface PanelApi {
   /** `reveal: "after-fill"`: the panel stays out of sight until a fill has put the article in. */
-  openBrowser(url: string, options?: { reveal?: "after-fill" }): Promise<{ closed: Promise<unknown> }>;
+  /** No `url`: the panel opens in its loading state, and a later call navigates it in place. */
+  openBrowser(url?: string, options?: { reveal?: "after-fill" }): Promise<{ closed: Promise<unknown> }>;
   openBrowserWithHtml(html: string): Promise<void>;
   onEvent<T>(name: string, handler: (payload: T) => void): Promise<() => void>;
   /** moss-api's `fillEditor`; absent where moss has none. */
@@ -522,6 +523,9 @@ export async function writeArticle(api: PanelApi, article: Article | null | unde
   let asked: Promise<boolean> | null = null;
   const signIn = ways.signIn && (() => (asked ??= ways.signIn!()));
   let draft: Draft | null = null;
+  // Making a draft takes seconds: the panel answers the press with moss's loading state meanwhile.
+  // A panel that cannot open is reported by the editor's own open below.
+  if (ways.draft) await api.openBrowser().catch(() => {});
   try {
     draft = (await ways.draft?.()) ?? null;
     if (ways.draft && !draft && (await signIn?.())) draft = await ways.draft();
