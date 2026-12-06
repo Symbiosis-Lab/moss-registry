@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.10
+
+- The editor opens with the article already in it, not blank first. Needs moss with the after-fill reveal.
+
 ## 0.5.9
 
 - When X will not say the account's name, the app's log says why.

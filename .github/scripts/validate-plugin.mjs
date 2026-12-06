@@ -463,6 +463,12 @@ if (manifest?.entry) {
       fail(`${id}: the bundle hands an article to an editor with the site's own pictures, so the manifest needs "network": { "site": true }; without it moss refuses to read them`);
     }
 
+    // A moss-api built without `reveal` drops it, and the person sees a blank editor before the fill.
+    const panels = [...bundle.matchAll(/invoke\(\s*"open_action_panel"\s*,\s*\{([^}]*)\}/g)];
+    if (bundle.includes('"after-fill"') && panels.some(([, args]) => !args.includes("reveal"))) {
+      fail(`${id}: the bundle asks to fill its editor out of sight but opens the panel without "reveal"; build it against a moss-api whose openBrowser forwards it`);
+    }
+
     // moss opens one editor after another, and leaves the rest for the next
     // publish, only for a channel whose manifest names the forms that open one.
     const syndication = manifest.contributes?.channel?.syndication;

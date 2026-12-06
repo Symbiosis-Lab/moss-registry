@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.10
+
+- The editor opens with the article already in it, not blank first. Needs moss with the after-fill reveal.
+
 ## 0.2.9
 
 - Only fill at the publication’s editor addresses, including a known Substack address when the publication uses a custom domain. Needs moss 0.15.34 with editor address guards.

@@ -141,6 +141,19 @@ test("a plugin that hands over an article says its articles open an editor", () 
   }
 });
 
+test("a bundle that keeps its editor hidden until filled passes reveal to moss", () => {
+  const opens = (args) => `var JsPlugin = {}; invoke("open_action_panel", { url: url ?? null, belowTitlebar: true${args} }); api.openBrowser(at, { reveal: "after-fill" });`;
+  for (const [bundle, ok] of [[opens(""), false], [opens(", reveal: options.reveal"), true]]) {
+    const p = jsPlugin(({ dir }) => writeFileSync(join(dir, "dist", "main.bundle.js"), bundle));
+    try {
+      const { out } = validate(p.dir);
+      assert.equal(/opens the panel without "reveal"/.test(out), !ok, out);
+    } finally {
+      p.cleanup();
+    }
+  }
+});
+
 test("a built JavaScript plugin passes", () => {
   const p = jsPlugin();
   try {
