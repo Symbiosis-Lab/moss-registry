@@ -258,6 +258,8 @@ const SITE = {
     const key = cookie(cookies, "li_at");
     return key ? { key, cookies } : null;
   },
+  // li_at outlives a restart and JSESSIONID does not; loading a page with li_at issues a new one.
+  ready: (s: { key: string; cookies: Cookie[] }) => !!cookie(s.cookies, "JSESSIONID"),
 };
 const api = { startTask, getPluginCookie, openBrowser, closeBrowser, ...files };
 
