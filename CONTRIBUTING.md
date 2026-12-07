@@ -18,7 +18,7 @@ A JavaScript plugin is a TypeScript package bundled into one IIFE that moss runs
 sandboxed QuickJS engine. It talks to moss only through
 [`@symbiosis-lab/moss-api`](https://www.npmjs.com/package/@symbiosis-lab/moss-api).
 
-The closest working examples are the first-party plugins in this repository — [`github`](./plugins/github) (a `deploy` plugin) and [`matters`](./plugins/matters) (`syndicate` + `import` + `login`). Read them and copy the shape. `github` is written here, like any other plugin; `matters` carries a `.generated` marker and is copied in from moss on each release, so don't *edit* that one here.
+The closest working examples are the first-party plugins in this repository — [`github`](./plugins/github) (a `deploy` plugin) and [`matters`](./plugins/matters) (`syndicate` + `import` + `login`). Read them and copy the shape. Both are written here, like any other plugin.
 
 The SDK's own documentation is the reference for what a hook receives and
 returns; everything below is what this repository additionally requires. A

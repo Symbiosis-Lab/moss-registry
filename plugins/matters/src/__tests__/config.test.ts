@@ -117,7 +117,7 @@ describe("Config Module", () => {
 
     it("supports both userName and language", async () => {
       const config: MattersPluginConfig = {
-        userName: "刘果",
+        userName: "潮汐",
         language: "zh_hant",
       };
       ctx.filesystem.setFile(
@@ -126,7 +126,7 @@ describe("Config Module", () => {
       );
 
       const result = await getConfig();
-      expect(result.userName).toBe("刘果");
+      expect(result.userName).toBe("潮汐");
       expect(result.language).toBe("zh_hant");
     });
 

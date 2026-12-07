@@ -41,7 +41,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   readPluginFile: vi.fn(),
   writePluginFile: vi.fn().mockResolvedValue(undefined),
   pluginFileExists: vi.fn(),
-  // T8a escape hatch — undefined return = no test profile = production
+  // Test-profile escape hatch — undefined return = no test profile = production
   // path (which is what these binding-guard tests exercise).
   getPluginEnvVar: vi.fn().mockResolvedValue(undefined),
   // clearPluginCookies — called by promptLogin() before opening the browser.
@@ -218,7 +218,7 @@ describe("process hook binding guard", () => {
     mockGetAccessToken.mockResolvedValue(null); // no token
 
     // A present-user trigger is required to reach promptLogin at all — the
-    // background gate exits before it (spec §3.3). Without this trigger the
+    // background gate exits before it. Without this trigger the
     // window-close mocks above are dead setup and the path is uncovered.
     const result = await process({ ...baseContext, trigger: "onboarding_flow" });
 

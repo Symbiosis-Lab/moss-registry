@@ -1,5 +1,5 @@
 /**
- * Unit tests for the social-fetch loop fixes in main.ts (issue #793).
+ * Unit tests for the social-fetch loop fixes in main.ts.
  *
  * These tests cover the two logical conditions that were broken:
  *
@@ -22,7 +22,7 @@ import { shouldSkipSocialFetch, resolveSinceTimestamp } from "../comments";
 // Count-skip unlock tests
 // ============================================================================
 
-describe("shouldSkipSocialFetch — count-skip unlock (issue #793)", () => {
+describe("shouldSkipSocialFetch — count-skip unlock", () => {
   it("does NOT skip when remoteCount=57, storedCount=57, existingComments=0 (poisoned entry)", () => {
     // This is the core regression: a poisoned entry where lastSyncedAt caused
     // an empty fetch but the count was recorded. The old code would skip here,
@@ -65,7 +65,7 @@ describe("shouldSkipSocialFetch — count-skip unlock (issue #793)", () => {
 // First-fetch poisoning fix tests
 // ============================================================================
 
-describe("resolveSinceTimestamp — first-fetch poisoning fix (issue #793)", () => {
+describe("resolveSinceTimestamp — first-fetch poisoning fix", () => {
   const oldTimestamp = "2024-01-01T00:00:00.000Z";
 
   it("returns undefined for a new key with no prior data (no comments, no storedCount)", () => {

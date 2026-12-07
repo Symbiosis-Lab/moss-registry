@@ -1,5 +1,5 @@
 /**
- * Tests for the MOSS_MATTERS_TEST_PROFILE escape hatch (T8a, 2026-05-28).
+ * Tests for the MOSS_MATTERS_TEST_PROFILE escape hatch.
  *
  * Verifies both layers of the escape hatch:
  *   1. API layer: apiConfig.queryMode flips to "user" and apiConfig.testUserName
@@ -108,9 +108,9 @@ describe("MOSS_MATTERS_TEST_PROFILE escape hatch", () => {
     vi.resetModules();
     mockGetConfig.mockResolvedValue({});
     // Ensure auth-check route reads as "unauth + saved userName" so the
-    // process hook progresses past Phase 1 without prompting login again.
+    // process hook progresses past the auth step without prompting login again.
     mockDetectBoundUser.mockResolvedValue(null);
-    mockFetchUserProfile.mockResolvedValue({ userName: "guo", displayName: "Guo", language: "en" });
+    mockFetchUserProfile.mockResolvedValue({ userName: "alice", displayName: "Alice", language: "en" });
     // apiConfig is a module singleton — reset its escape-hatch fields so
     // a prior test that flipped queryMode doesn't leak into the next.
     const { apiConfig } = await import("../api");
@@ -119,7 +119,7 @@ describe("MOSS_MATTERS_TEST_PROFILE escape hatch", () => {
   });
 
   it("API layer: flips apiConfig.queryMode to 'user' when env var is set", async () => {
-    mockGetPluginEnvVar.mockResolvedValue("@guo");
+    mockGetPluginEnvVar.mockResolvedValue("@alice");
 
     // Fresh import so module-level cache + apiConfig are reset.
     const main = await import("../main");
@@ -134,15 +134,15 @@ describe("MOSS_MATTERS_TEST_PROFILE escape hatch", () => {
 
     // Post-state: user mode, profile bound
     expect(apiConfig.queryMode).toBe("user");
-    expect(apiConfig.testUserName).toBe("guo");
+    expect(apiConfig.testUserName).toBe("alice");
   });
 
   it("API layer: strips leading @ from profile name", async () => {
-    mockGetPluginEnvVar.mockResolvedValue("@guo");
+    mockGetPluginEnvVar.mockResolvedValue("@alice");
     const main = await import("../main");
     const { apiConfig } = await import("../api");
     await main.process({ config: {} } as Parameters<typeof main.process>[0]);
-    expect(apiConfig.testUserName).toBe("guo");
+    expect(apiConfig.testUserName).toBe("alice");
   });
 
   it("API layer: accepts profile without leading @", async () => {
@@ -154,28 +154,28 @@ describe("MOSS_MATTERS_TEST_PROFILE escape hatch", () => {
   });
 
   it("UI layer: skips openBrowser when env var is set", async () => {
-    mockGetPluginEnvVar.mockResolvedValue("@guo");
+    mockGetPluginEnvVar.mockResolvedValue("@alice");
     const main = await import("../main");
     await main.process({ config: {} } as Parameters<typeof main.process>[0]);
     expect(mockOpenBrowser).not.toHaveBeenCalled();
   });
 
   it("UI layer: auto-binds project to test profile", async () => {
-    mockGetPluginEnvVar.mockResolvedValue("@guo");
+    mockGetPluginEnvVar.mockResolvedValue("@alice");
     const main = await import("../main");
     await main.process({ config: {} } as Parameters<typeof main.process>[0]);
 
-    // saveConfig is called with boundUserName + userName = "guo" at some
+    // saveConfig is called with boundUserName + userName = "alice" at some
     // point in the run (not necessarily the last call: the lastSyncedAt save
     // follows the binding save).
     expect(mockSaveConfig).toHaveBeenCalledWith(
-      expect.objectContaining({ boundUserName: "guo", userName: "guo" })
+      expect.objectContaining({ boundUserName: "alice", userName: "alice" })
     );
   });
 
   it("production path: env var unset → apiConfig stays in 'viewer' mode", async () => {
     mockGetPluginEnvVar.mockResolvedValue(undefined);
-    // Saved username so auth Phase 1 doesn't prompt login
+    // Saved username so the auth step doesn't prompt login
     mockGetConfig.mockResolvedValue({ boundUserName: "real-user", userName: "real-user" });
 
     const main = await import("../main");
@@ -185,13 +185,13 @@ describe("MOSS_MATTERS_TEST_PROFILE escape hatch", () => {
     // queryMode might be flipped by the saved-username unauthenticated
     // fallback (matters' legacy code path) — what we care about is that
     // the test-profile branch did NOT fire (no openBrowser call, the
-    // bound user matches the saved one not "guo").
+    // bound user matches the saved one not "alice").
     expect(mockOpenBrowser).not.toHaveBeenCalled();
     // The escape hatch did not auto-rebind to a test profile.
     const lastCall = mockSaveConfig.mock.calls[mockSaveConfig.mock.calls.length - 1];
     if (lastCall) {
-      expect(lastCall[0].boundUserName).not.toBe("guo");
+      expect(lastCall[0].boundUserName).not.toBe("alice");
     }
-    expect(apiConfig.testUserName).not.toBe("guo");
+    expect(apiConfig.testUserName).not.toBe("alice");
   });
 });

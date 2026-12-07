@@ -370,7 +370,7 @@ describe("cleanupTar", () => {
 });
 
 // ============================================================================
-// Reachability (moss#917)
+// Reachability
 // ============================================================================
 
 const BASE_URL = "http://127.0.0.1:8080/wp-json/onionpress/v1";
@@ -416,7 +416,7 @@ describe("fetchStatus", () => {
   it("returns null, rather than throwing, when executeBinary rejects outright", async () => {
     // This runs post-commit — the site is already live. A rejection here
     // (not just a success:false result) must degrade to "unknown", never
-    // propagate and get mistaken for a failed publish (moss#917).
+    // propagate and get mistaken for a failed publish.
     mockExecuteBinary.mockRejectedValueOnce(new Error("called outside a hook"));
 
     await expect(fetchStatus(BASE_URL)).resolves.toBeNull();

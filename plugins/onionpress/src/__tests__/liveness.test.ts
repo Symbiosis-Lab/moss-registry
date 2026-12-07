@@ -31,7 +31,7 @@ describe("classifyLiveness", () => {
   it("OnionHeaven answering is NOT live, whatever the boolean says", () => {
     // Failover serves 302s to a Wayback snapshot. For the post the user just
     // published, that snapshot predates it; for a new site there is nothing
-    // there at all. Reporting it as live is moss#917.
+    // there at all. Reporting it as live is the bug.
     expect(classifyLiveness(false, "takeover")).toBe("not-live");
     expect(classifyLiveness(true, "takeover")).toBe("not-live");
   });

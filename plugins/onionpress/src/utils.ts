@@ -11,18 +11,10 @@ import {
   reportError as sdkReportError,
 } from "@symbiosis-lab/moss-api";
 
-// ============================================================================
-// Plugin Configuration
-// ============================================================================
-
 const PLUGIN_NAME = "onionpress";
 
 // Initialize message context on load
 setMessageContext(PLUGIN_NAME, "deploy");
-
-// ============================================================================
-// Re-exports from SDK (with plugin context)
-// ============================================================================
 
 /** Set the current hook name for message routing. */
 export function setCurrentHookName(name: string): void {

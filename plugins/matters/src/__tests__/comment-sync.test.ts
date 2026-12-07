@@ -54,7 +54,7 @@ const POSTED = `---
 title: Spring notes
 uid: page-uid-1
 syndicated:
-  - https://matters.town/@guo/spring-notes-bafyabc123
+  - https://matters.town/@alice/spring-notes-bafyabc123
 ---
 Body.
 `;
@@ -77,7 +77,7 @@ describe("comment sync-back in a build's run", () => {
     ctx = setupMockTauri({ projectPath: PROJECT, pluginName: "matters" });
     ctx.filesystem.setFile(`${PROJECT}/posts/spring.md`, POSTED);
     ctx.filesystem.setFile(`${PROJECT}/posts/plain.md`, "---\ntitle: Plain\n---\nNo copy.\n");
-    ctx.filesystem.setFile(`${PROJECT}/.moss/plugins/matters/config.json`, JSON.stringify({ boundUserName: "guo", userName: "guo" }));
+    ctx.filesystem.setFile(`${PROJECT}/.moss/plugins/matters/config.json`, JSON.stringify({ boundUserName: "alice", userName: "alice" }));
     mockFetchCounts.mockReset().mockResolvedValue(new Map([["bafyabc123", 1]]));
     mockFetchComments.mockReset().mockResolvedValue([comment]);
   });

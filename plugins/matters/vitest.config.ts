@@ -3,7 +3,7 @@ import { createSocialPluginConfig } from "../vitest.shared.ts";
 
 export default createSocialPluginConfig(import.meta.dirname, {
   coverageExclude: ["src/**/*.test.ts", "src/__generated__/**"],
-  // Cap fork-worker heap to prevent the orphan swap-storm (2026-06-14):
+  // Cap fork-worker heap to prevent swap storms:
   // main.ts is large; loading syndication-toast-law.test.ts in the same
   // worker after main.test.ts OOMs without a cap.
   poolOptions: {
