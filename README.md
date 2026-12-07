@@ -120,7 +120,7 @@ be exactly backwards. Read them, build them:
 cd plugins/github && npm ci && npm run build
 ```
 
-`github` is written here. The `matters` directory carries a `.generated` marker, because its source of truth is the moss repository — moss copies it here on each release, with `@symbiosis-lab/moss-api` pinned to a published version and a lockfile committed so this repository can build them standalone. CI refuses a pull request that edits a marked directory; send the change to moss instead.
+`github`, `matters` and `onionpress` are written here, like any other plugin. Each pins `@symbiosis-lab/moss-api` to a published version and commits a lockfile, so this repository builds it standalone.
 
 ## Repository layout
 
@@ -130,7 +130,7 @@ plugins/<id>/        a published plugin
   assets/            manifest.json + icon, copied verbatim into the bundle
   package.json       standalone; pins @symbiosis-lab/moss-api, own lockfile
   dist/              build output — gitignored; CI builds it from src/
-  .generated         only on generated dirs — source of truth is moss
+  .generated         only on a directory a sync writes — hand edits are refused
                      a native plugin has no src/, package.json or dist/; it has
   native/            the program's source, Cargo.toml and a build-<platform>.sh per
                      platform, and an assets/manifest.json whose artifacts carry no

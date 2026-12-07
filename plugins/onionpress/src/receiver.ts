@@ -1,8 +1,7 @@
 /**
  * OnionPress receiver client.
  *
- * Speaks the static-receiver wire contract — `docs/static-publish-protocol.md`
- * in the OnionPress fork — over plain loopback HTTP, using the sanctioned
+ * Speaks the loopback publish contract the OnionPress receiver implements, over plain loopback HTTP, using the sanctioned
  * `execute_binary` escape hatch to run `curl` and `tar` — exactly as the github
  * plugin uses `execute_binary` for git. NO moss-api HTTP host-fn is used for
  * the tar upload (moss-api only offers multipart; the receiver reads a raw tar
@@ -28,10 +27,6 @@ import type {
   GenerationUploadResponse,
   CommitResponse,
 } from "./types";
-
-// ============================================================================
-// Small helpers
-// ============================================================================
 
 /** Base URL for the receiver REST API on a given loopback port. */
 export function baseUrlFor(port: number): string {
@@ -63,9 +58,7 @@ function parseJsonObject(stdout: string): Record<string, unknown> | null {
   }
 }
 
-// ============================================================================
 // 1. Port discovery
-// ============================================================================
 
 /**
  * Probe a single port's `/status`. Returns the parsed status when the body is
@@ -118,7 +111,7 @@ export async function fetchStatus(baseUrl: string): Promise<ReceiverStatus | nul
   // deploy is fine), this runs AFTER commit — the site is already live.
   // executeBinary can reject outright (not just resolve success:false), and
   // this is a non-essential confirmation step: any failure here must
-  // degrade to "unknown", never surface as a failed publish (moss#917).
+  // degrade to "unknown", never surface as a failed publish.
   try {
     const result = await executeBinary({
       binaryPath: "curl",
@@ -137,7 +130,7 @@ export async function fetchStatus(baseUrl: string): Promise<ReceiverStatus | nul
 /**
  * Does this receiver's `/status` reply carry `onion_reachable` at all?
  *
- * Receivers older than 1.1 never send the field (moss#917 introduced it) —
+ * Receivers older than 1.1 never send the field —
  * polling one for up to `REACHABILITY_POLL_TIMEOUT_MS` would just burn the
  * full timeout on every single deploy for no information. Compares
  * major.minor numerically (`"1"` → 1.0, `"1.1"` → 1.1) rather than string
@@ -176,7 +169,7 @@ export interface ReachabilityOutcome {
 
 /**
  * Poll a known receiver's `/status` until `onion_reachable` resolves to a
- * real boolean, or the timeout elapses (moss#917).
+ * real boolean, or the timeout elapses.
  *
  * `/commit` only confirms the local containers came up — the receiver's own
  * dual-probe Tor-network check runs on its health-poll cycle and can lag a
@@ -235,9 +228,7 @@ export async function discoverReceiver(
   return null;
 }
 
-// ============================================================================
 // 2. Pack the sealed generation
-// ============================================================================
 
 /**
  * Environment for the packing `tar`.
@@ -284,9 +275,7 @@ export async function packGeneration(genId: string, siteDir: string, siteFiles: 
   return tarPath;
 }
 
-// ============================================================================
 // 3. Upload the tar
-// ============================================================================
 
 /**
  * `POST /generation?id=<genId>`, carrier chosen by the receiver's advertised
@@ -339,9 +328,7 @@ export async function uploadGeneration(
   }
 }
 
-// ============================================================================
 // 4. Commit (atomic flip)
-// ============================================================================
 
 /**
  * `POST /commit` with `{ generation: <genId> }`. On success the receiver flips
@@ -380,9 +367,7 @@ export async function commitGeneration(baseUrl: string, genId: string): Promise<
   return { ok: true, url: body.url };
 }
 
-// ============================================================================
 // 5. Cleanup
-// ============================================================================
 
 /**
  * Remove the temporary tar. Best-effort: never throws — a leftover tar in /tmp

@@ -13,10 +13,6 @@ import { readPluginFile, writePluginFile, getPluginEnvVar } from "@symbiosis-lab
 import { getConfig } from "./config";
 import { apiConfig } from "./api";
 
-// ============================================================================
-// State
-// ============================================================================
-
 const DEFAULT_DOMAIN = "matters.town";
 let currentDomain = DEFAULT_DOMAIN;
 
@@ -25,10 +21,6 @@ let currentDomain = DEFAULT_DOMAIN;
 // `__dev__access_token`. Derived from currentDomain in initializeDomain() so the
 // login poll reads the right cookie and login is actually detected.
 let currentTokenCookieName = "__access_token";
-
-// ============================================================================
-// Initialization
-// ============================================================================
 
 /**
  * Initialize domain configuration from plugin config.
@@ -46,8 +38,7 @@ export async function initializeDomain(): Promise<string> {
   currentDomain = config.domain || DEFAULT_DOMAIN;
 
   // Allow MOSS_MATTERS_DOMAIN env var to override config.domain — enables
-  // test-env switching (e.g. matters.icu) via moss-claude.sh without
-  // pre-seeding .moss/plugins/matters/config.json. Must happen before the
+  // test-env switching (e.g. matters.icu) without pre-seeding .moss/plugins/matters/config.json. Must happen before the
   // endpoint is set so the whole init uses the env-specified domain.
   const envDomain = await getPluginEnvVar("MOSS_MATTERS_DOMAIN");
   if (envDomain && envDomain.length > 0) {
@@ -97,10 +88,6 @@ export function resetDomain(): void {
   apiConfig.endpoint = `https://server.${DEFAULT_DOMAIN}/graphql`;
 }
 
-// ============================================================================
-// Getters
-// ============================================================================
-
 /**
  * Get the current configured domain
  */
@@ -116,10 +103,6 @@ export function getDomain(): string {
 export function accessTokenCookieName(): string {
   return currentTokenCookieName;
 }
-
-// ============================================================================
-// URL Builders
-// ============================================================================
 
 /**
  * Get the login page URL
@@ -143,10 +126,6 @@ export function articleUrl(
 ): string {
   return `https://${currentDomain}/@${userName}/${slug}-${shortHash}`;
 }
-
-// ============================================================================
-// URL Matchers
-// ============================================================================
 
 /**
  * Check if a URL belongs to the configured Matters domain

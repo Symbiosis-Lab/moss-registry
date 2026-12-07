@@ -10,8 +10,7 @@ A moss deploy plugin that hands the sealed build generation to a locally-running
 onion service. Deploy is loopback-only: the plugin probes for the receiver on
 `127.0.0.1`, uploads a tar of `.moss/build/current`, and commits it.
 
-The wire protocol between this plugin and the receiver is pinned in
-`docs/static-publish-protocol.md` in the OnionPress fork.
+The wire protocol between this plugin and the receiver is the loopback publish contract the OnionPress receiver implements.
 
 ## How it works
 

@@ -2,10 +2,6 @@
 
 import type { ParsedFrontmatter } from "./types";
 
-// ============================================================================
-// Frontmatter Handling
-// ============================================================================
-
 /**
  * Parse frontmatter from markdown content
  */
