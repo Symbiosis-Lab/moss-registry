@@ -28,22 +28,23 @@ export interface Article {
 /** moss-api's `EditorFill` and its answer. */
 export type FillPicture = { url: string; name: string; type: string; base64: string };
 export type FillPart = { html: string } | { picture: FillPicture };
-/** The editor's own cover control; a control is a selector or `text:<words>`, a button's text or label. */
-export interface CoverControl {
+/** An editor's own control that takes one picture; each is a selector or `text:<words>`, a button's text or label. */
+export interface EditorControl {
   open: string;
   field: string;
   confirm?: string;
-  /** Present once the cover is set. */
+  /** One more of these shows once the picture is in. */
   done: string;
 }
 export interface Fill {
-  editor: { body: string; title?: string; ready?: string; rehosts?: boolean; at?: string[] };
+  /** `picture`: the editor's control for a picture at the caret; each picture goes through it. */
+  editor: { body: string; title?: string; ready?: string; rehosts?: boolean; at?: string[]; picture?: EditorControl };
   title?: string;
   parts: FillPart[];
   rules?: { headings?: "two-levels"; tables?: "rows"; code?: "paragraphs" };
   timeout_ms?: number;
   /** Set before the body is filled. */
-  cover?: CoverControl & { picture: FillPicture };
+  cover?: EditorControl & { picture: FillPicture };
   /** Another fill follows: the panel stays out of sight. */
   more?: boolean;
 }
@@ -110,8 +111,8 @@ export interface Editor {
 export interface EditorShape {
   editor: Fill["editor"];
   rules?: Fill["rules"];
-  /** "inline": pictures travel in the pasted HTML; "files": each is pasted as its own image file. */
-  pictures: "inline" | "files";
+  /** "inline": pictures travel in the pasted HTML; "files": each is pasted as its own image file; a control: each file goes through the editor's own picture control, for an editor that only previews a pasted one. */
+  pictures: "inline" | "files" | EditorControl;
   /** The editor makes its draft from the title and then moves to the draft's own address, which this matches; the body is filled there. */
   draftAddress?: RegExp;
   /** The network's page saying there is no such page, as it answers an account without this editor. */
@@ -119,7 +120,7 @@ export interface EditorShape {
   /** The picture types the editor takes; others are named to the author before the panel opens and left out. */
   takes?: string[];
   /** How the editor takes the article's cover; without it no cover is sent. */
-  cover?: CoverControl & { takes: string[] };
+  cover?: EditorControl & { takes: string[] };
   /** The editor's own field for the page's description, and the most characters it holds; a longer one is left out, never cut. */
   summary?: { field: string; max: number };
   /** The network takes a cover only as the draft is made (`Ways.draft`): a fill names it missing. */
@@ -409,7 +410,7 @@ async function nameRefused(api: PanelApi, article: Article, editor: Editor): Pro
  * one the editor does not take is left out, already named.
  */
 export async function fillParts(api: Pick<PanelApi, "fetchUrl">, article: Article, shape: Pick<EditorShape, "pictures" | "takes">): Promise<FillPart[]> {
-  const urls = shape.pictures === "files" ? pictures(article, shape.takes).taken : [];
+  const urls = shape.pictures === "inline" ? [] : pictures(article, shape.takes).taken;
   const read = new Map((await pool(urls, READ_WIDTH, (url) => readPicture(api, url))).map((p) => [p.url, p]));
   const parts: FillPart[] = [];
   for (const block of article.blocks ?? [{ html: article.html }]) {
@@ -433,7 +434,8 @@ const READ_WIDTH = 4;
  */
 async function fillIn(api: PanelApi, shape: EditorShape, article: Article, put?: () => void): Promise<FillAnswer & { coverSum?: string }> {
   // The wait ends at the network's missing page too, not only at the editor.
-  const editor = shape.absent ? { ...shape.editor, ready: `${shape.editor.ready ?? shape.editor.body}, ${shape.absent}` } : shape.editor;
+  const control = typeof shape.pictures === "object" ? { picture: shape.pictures } : {};
+  const editor = { ...shape.editor, ...control, ...(shape.absent && { ready: `${shape.editor.ready ?? shape.editor.body}, ${shape.absent}` }) };
   const fill = async (f: Omit<Fill, "editor" | "rules">, at = editor) => {
     const job = { editor: at, rules: shape.rules, ...f };
     const answer = await api.fillEditor!(job).catch(async () => {

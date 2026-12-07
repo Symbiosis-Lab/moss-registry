@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.11
+
+- The article's pictures are uploaded through LinkedIn's own image button, so they stay in the draft. A pasted picture only showed a preview that LinkedIn never saved. Needs moss with the editor picture control; an older moss pastes them as before.
+
 ## 0.4.10
 
 - Sign in finishes on its own when LinkedIn kept you signed in but moss's copy of the session had lapsed.

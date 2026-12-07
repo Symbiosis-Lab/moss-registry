@@ -386,6 +386,28 @@ describe("an article", () => {
       expect(r).toEqual({ success: true, copy: { handoff: { text: "", open_url: draft, id: "7" } } });
     }, 20000);
 
+    it("sends the body's pictures as files through LinkedIn's own image control, which a pasted file only previews", async () => {
+      const picture = "https://notes.example.org/media/bank.png";
+      fakeLinkedin();
+      pictures[picture] = "image/png";
+      const jobs: { editor: { picture?: unknown }; parts?: { picture?: { name: string } }[] }[] = [];
+      site.fill = async (f) => {
+        jobs.push(f as never);
+        if (jobs.length === 1) site.at = draft;
+        return { result: "filled", placed: 1, missing: [], url: draft };
+      };
+      const blocks = [{ html: "<p>Long.</p>" }, { picture: { url: picture, alt: "" } }];
+      await publish_copy(job({ form: "long", parts: [], article: { title: "On rivers", html: "<p>Long.</p>", blocks } }));
+      const body = jobs[jobs.length - 1];
+      expect(body.parts?.[1]).toMatchObject({ picture: { name: "bank.png" } });
+      expect(body.editor.picture).toEqual({
+        open: ".article-editor-toolbar .article-editor-toolbar__button-group:last-child button.scaffold-formatted-text-editor-icon-button",
+        field: "#media-editor-file-selector__file-input",
+        confirm: "text:Next",
+        done: "figure img.article-editor-inline-image__image[data-media-urn]",
+      });
+    }, 20000);
+
     it("that cannot be read is named missing, and LinkedIn's upload control is never opened for it", async () => {
       const unread = "https://notes.example.org/covers/gone.jpg";
       fakeLinkedin();

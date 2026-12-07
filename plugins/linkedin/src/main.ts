@@ -115,8 +115,14 @@ const ARTICLES = {
       body: '.ProseMirror[contenteditable="true"], [data-test-article-editor-content-textbox], [contenteditable="true"][aria-placeholder^="Write here"], [contenteditable="true"][data-placeholder^="Write here"]',
     },
     rules: { tables: "rows" as const },
-    // Its editor kept no <img> from a paste; where it ignores a pasted file too, the app drops the file on it.
-    pictures: "files" as const,
+    // A pasted picture only gets a local preview and is never uploaded: each goes through the toolbar's
+    // unlabelled image button, the same file field as the cover, and Next. A placed one carries its media id.
+    pictures: {
+      open: ".article-editor-toolbar .article-editor-toolbar__button-group:last-child button.scaffold-formatted-text-editor-icon-button",
+      field: "#media-editor-file-selector__file-input",
+      confirm: "text:Next",
+      done: "figure img.article-editor-inline-image__image[data-media-urn]",
+    },
     draftAddress: /^https:\/\/www\.linkedin\.com\/article\/edit\/\d+/,
     // Its "Upload from computer" opens a dialog with the file field; the remove button shows once the cover is set.
     cover: {
