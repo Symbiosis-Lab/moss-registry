@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.10
+
+- Sign in finishes on its own when LinkedIn kept you signed in but moss's copy of the session had lapsed.
+- A page LinkedIn sends back in a picture's place is no longer taken as the picture.
+
 ## 0.4.9
 
 - The editor opens with the article already in it, not blank first. Needs moss with the after-fill reveal.
