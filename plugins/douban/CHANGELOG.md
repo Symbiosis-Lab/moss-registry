@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- Built against moss-api 0.24, which sends the app the after-fill reveal: the editor stays out of sight until the article is in, instead of showing blank first.
+
 ## 0.1.1
 
 - Publishing to several networks opens their editors one after another. Closing this one leaves the rest for your next Publish, and nothing is made on Douban before its turn. Needs moss 0.15.34.

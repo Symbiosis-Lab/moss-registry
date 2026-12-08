@@ -3,6 +3,8 @@
     "target": "ES2021",
     "module": "ESNext",
     "moduleResolution": "node",
+    "baseUrl": ".",
+    "paths": { "@symbiosis-lab/moss-api": ["node_modules/@symbiosis-lab/moss-api"] },
     "outDir": "./dist",
     "rootDir": "./src",
     "strict": true,

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5
+
+- Built against moss-api 0.24, which sends the app the after-fill reveal: the editor stays out of sight until the article is in, instead of showing blank first.
+
 ## 0.1.4
 
 - A heading no longer ends in its own address, and a footnote's number stays a number.

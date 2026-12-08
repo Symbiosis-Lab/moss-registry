@@ -10,6 +10,7 @@
  * into moss-api when moss fills the editor itself or a plugin outside this
  * repository needs it.
  */
+import type { openBrowser } from "@symbiosis-lab/moss-api";
 import { sha256 } from "./browser-sign-in";
 
 export type ArticleBlock = { html: string } | { picture: { url: string; alt: string } };
@@ -171,9 +172,8 @@ export interface Ways {
 }
 
 export interface PanelApi {
-  /** `reveal: "after-fill"`: the panel stays out of sight until a fill has put the article in. */
-  /** No `url`: the panel opens in its loading state, and a later call navigates it in place. */
-  openBrowser(url?: string, options?: { reveal?: "after-fill" }): Promise<{ closed: Promise<unknown> }>;
+  /** moss-api's own, so a call's options are checked against the version the plugin bundles. */
+  openBrowser: typeof openBrowser;
   openBrowserWithHtml(html: string): Promise<void>;
   onEvent<T>(name: string, handler: (payload: T) => void): Promise<() => void>;
   /** moss-api's `fillEditor`; absent where moss has none. */

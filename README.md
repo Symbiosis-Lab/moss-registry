@@ -181,6 +181,8 @@ npm test
 npm run dev        # rebuild on change, for live development against moss
 ```
 
+Development builds against local moss-api source, so it is never blocked by an npm release: `scripts/use-local-moss-api.sh <id>` builds the sibling moss checkout's `packages/moss-api` and installs it into the plugin without saving (pass a directory, or set `MOSS_API_DIR`, for another checkout). `package.json` and the lockfile keep the published version, which a release pins and CI installs with `npm ci`; run `npm ci` to go back to it. Never commit a `file:` dependency.
+
 ## Stability
 
 All plugins are 0.x and track the moss plugin API, which may change between

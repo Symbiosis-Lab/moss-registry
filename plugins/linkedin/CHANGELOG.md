@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.13
+
+- Built against moss-api 0.24, which sends the app the after-fill reveal: the editor stays out of sight until the article is in, instead of showing blank first.
+
 ## 0.4.12
 
 - Signing in again keeps the member already recorded and sends nothing to LinkedIn, so LinkedIn no longer ends the session moss had just opened.

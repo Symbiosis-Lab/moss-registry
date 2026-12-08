@@ -1,6 +1,6 @@
 {
   "name": "@symbiosis-lab/moss-plugin-douban",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Hand each post to Douban's own share form or note editor, ready to post",
   "main": "dist/main.bundle.js",
   "scripts": {
@@ -30,7 +30,7 @@
     "directory": "plugins/douban"
   },
   "devDependencies": {
-    "@symbiosis-lab/moss-api": "^0.22.0",
+    "@symbiosis-lab/moss-api": "^0.24.0",
     "@tauri-apps/api": "^2.9.1",
     "@types/node": "^20.0.0",
     "esbuild": "^0.27.0",

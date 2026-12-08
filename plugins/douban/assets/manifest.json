@@ -1,6 +1,6 @@
 {
   "name": "douban",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "display_name": "Douban",
   "description": "Hand each post to Douban's own share form or note editor, ready to post",
   "author": "Symbiosis Lab",

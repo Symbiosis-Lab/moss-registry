@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.12
+
+- Built against moss-api 0.24, which sends the app the after-fill reveal: the editor stays out of sight until the article is in, instead of showing blank first.
+
 ## 0.2.11
 
 - Substack's panel opens the moment you publish, with moss's loading state, while the draft is made.

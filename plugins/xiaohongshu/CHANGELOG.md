@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Built against moss-api 0.24, which sends the app the after-fill reveal: the editor stays out of sight until the article is in, instead of showing blank first.
+
 ## 0.2.0
 
 - An article goes into Red Note's 长文 (long-form) editor whole, its pictures in place, with a title of up to 64 characters. An account without 写长文 gets the picture note as before, in the same panel.
