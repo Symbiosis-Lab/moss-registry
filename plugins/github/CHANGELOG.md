@@ -4,6 +4,8 @@
 
 ### Changed
 
+- (`1.6.7`) Each publish replaces the `gh-pages` branch instead of adding to it, so a page you take off your site is gone from the branch too. Earlier versions kept every publish in the branch's history, where anyone could still read a page you had taken off. The first publish with this version removes those earlier versions from the branch. GitHub may still show an old commit to someone who has its address for a while, and forks and clones of your repository keep their own copies. If something must be gone for good, ask GitHub Support to remove it, or delete the repository and publish to a new one. A publish still sends only the files that changed.
+- (`1.6.7`) If a rule on your repository forbids force pushes to `gh-pages`, publishing stops and says where to allow them on GitHub.
 - (`1.6.5`) The manifest lists the hosts the plugin contacts: `github.com`, `api.github.com`, `*.github.io` and the site's own address. moss refuses a plugin's request to any host it does not list.
 
 ### Fixed

@@ -226,9 +226,27 @@ describe("deployViaGitPush with real git", { timeout: 60_000 }, () => {
     const ownDir = `${indexFile}.git`;
     const missing = git(ownDir, "rev-list", "--objects", "--missing=print", first.orphanSha).split("\n").filter((l) => l.startsWith("?"));
     expect(missing).toHaveLength(1); // the old notes/7.html; every other file is in the new copy
-    expect(git(bare, "rev-parse", "gh-pages^").trim()).toBe(first.orphanSha);
     expect(second.treeChanged).toBe(true);
     expect((await publish({ ...big, "notes/7.html": "<p>changed</p>" })).treeChanged).toBe(false);
+  });
+
+  it("leaves a page taken off the site in no commit gh-pages reaches", async () => {
+    const words = "a page I took off my site";
+    await publish({ ...SITE, "notes/private.html": `<p>${words}</p>` });
+    await publish();
+    await publish({ ...SITE, "index.html": "<h1>changed</h1>" });
+
+    const reached = git(bare, "rev-list", "gh-pages").split("\n").filter(Boolean);
+    expect(reached).toHaveLength(1);
+    expect(spawnSync("git", ["grep", "-l", words, ...reached], { cwd: bare, env: cleanEnv(), encoding: "utf8" }).stdout).toBe("");
+    expect(remoteFiles("gh-pages")).toEqual([".nojekyll", ...Object.keys(SITE)].sort());
+  });
+
+  it("says what to change on GitHub when a rule forbids replacing gh-pages", async () => {
+    await publish();
+    // What GitHub answers a force push under a ruleset that blocks it.
+    writeFileSync(join(bare, "hooks", "pre-receive"), "#!/bin/sh\necho 'error: GH013: Repository rule violations found for refs/heads/gh-pages.' >&2\necho '- Cannot force-push to this branch' >&2\nexit 1\n", { mode: 0o755 });
+    await expect(publish({ ...SITE, "index.html": "<h1>changed</h1>" })).rejects.toThrow(/rule on o\/r forbids force pushes to gh-pages.*allow force pushes to gh-pages/);
   });
 
   it("starts again without the old commits when gh-pages was deleted on GitHub", async () => {
