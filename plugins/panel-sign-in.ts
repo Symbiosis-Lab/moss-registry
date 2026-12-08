@@ -106,7 +106,11 @@ const named = (fields: Record<string, unknown>): string => {
   return typeof fields.boundUserHandle === "string" && fields.boundUserHandle ? `@${fields.boundUserHandle}` : String(fields.boundUserId ?? "");
 };
 
-export async function panelSignIn<S extends { key: string }>(api: SignInApi, site: SignInSite<S>, trigger: Trigger = "settings_manual"): Promise<{ success: boolean; message?: string }> {
+/**
+ * `ended`: the network's own page showed no sign-in, so the session in the jar
+ * is dead whatever a read of it says: the panel opens and waits for a new one.
+ */
+export async function panelSignIn<S extends { key: string }>(api: SignInApi, site: SignInSite<S>, trigger: Trigger = "settings_manual", ended = false): Promise<{ success: boolean; message?: string }> {
   const task = await api.startTask(`Sign in to ${site.name}`, { trigger, hasProgress: false, cancellable: false });
   // Awaiting holds off the host's inactivity watchdog for as long as the person takes. moss shows
   // no cancel for it and tells the plugin of none, so closing the panel is the only way out.
@@ -125,8 +129,8 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
     if (cookies === null) throw new Error(`${site.name}'s cookies can be read only in the moss app`);
     const ready = (x: S | null): x is S => !!x && (site.ready?.(x) ?? true);
     // A refused session means not signed in yet: the panel stays open for the next one.
-    let refused: { key: string; at: number } | undefined;
     const kept = site.session(cookies);
+    let refused: { key: string; at: number } | undefined = ended && kept ? { key: kept.key, at: Date.now() } : undefined;
     const read = async (s: S) => {
       try {
         return await site.account(s, config, s.key === kept?.key);
@@ -137,7 +141,7 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
       }
     };
     const due = (s: S) => s.key !== refused?.key || (!!site.sessionBeforeSignIn && Date.now() - refused.at >= RETRY_MS);
-    if (ready(kept)) {
+    if (!ended && ready(kept)) {
       const fields = await read(kept);
       if (fields) return await done(fields);
     }

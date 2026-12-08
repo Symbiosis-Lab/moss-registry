@@ -269,14 +269,25 @@ const SITE = {
 };
 const api = { startTask, getPluginCookie, openBrowser, closeBrowser, ...files };
 
-export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
-  // li_at names no member, so without this read there is nothing to show or tie copies to.
-  return panelSignIn(api, { ...SITE, account: (s) => me(s.cookies) }, context.trigger);
+/**
+ * li_at names no member, so the first sign-in reads it with me(). LinkedIn ends a
+ * session replayed from outside the browser, so a later one keeps the member recorded.
+ */
+const member = (s: { cookies: Cookie[] }, config: Record<string, unknown>): ReturnType<typeof me> => {
+  const id = config.boundUserId;
+  if (typeof id !== "string" || !id) return me(s.cookies);
+  const text = (v: unknown) => (typeof v === "string" ? v : "");
+  const name = text(config.boundUserName);
+  return Promise.resolve({ ...(name && { boundUserName: name }), boundUserId: id, boundUserHandle: text(config.boundUserHandle) });
+};
+
+export async function login(context: { trigger?: TriggerContext } = {}, ended = false): Promise<{ success: boolean; message?: string }> {
+  return panelSignIn(api, { ...SITE, account: member }, context.trigger, ended);
 }
 
-/** Signs in in the panel; answers whether LinkedIn's session is there afterwards. */
+/** Signs in in the panel, LinkedIn's editor having shown no sign-in; answers whether LinkedIn's session is there afterwards. */
 async function signIn(): Promise<boolean> {
-  await login({ trigger: "manual_one" });
+  await login({ trigger: "manual_one" }, true);
   const cookies = await getPluginCookie();
   return !!(cookies && SITE.session(cookies));
 }

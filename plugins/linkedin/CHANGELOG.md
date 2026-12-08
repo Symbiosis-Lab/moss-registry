@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.12
+
+- Signing in again keeps the member already recorded and sends nothing to LinkedIn, so LinkedIn no longer ends the session moss had just opened.
+- When LinkedIn's editor shows no sign-in but moss still holds a session, LinkedIn's sign-in page opens instead of the paste page.
+
 ## 0.4.11
 
 - The article's pictures are uploaded through LinkedIn's own image button, so they stay in the draft. A pasted picture only showed a preview that LinkedIn never saved. Needs moss with the editor picture control; an older moss pastes them as before.

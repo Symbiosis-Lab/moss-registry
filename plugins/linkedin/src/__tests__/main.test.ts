@@ -320,6 +320,17 @@ describe("an article", () => {
     expect(site.files).toEqual({});
   }, 20000);
 
+  it("opens LinkedIn's sign-in, not the paste page, when the editor shows no sign-in while the jar still holds a session", async () => {
+    fakeLinkedin();
+    site.jar = () => signedIn();
+    site.fill = async () => ({ result: "no-editor", placed: 0, missing: [], url: (site.at = "https://www.linkedin.com/article/edit/7/") });
+    const sent = publish_copy(job({ form: "long", parts: [], article: { title: "On rivers", html: "<p>Long.</p>" } }));
+    for (let i = 0; i < 400 && !panel.pages.length; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(panel.opened).toContain(SIGN_IN);
+    panel.on["article-handoff:copied"]?.();
+    await sent;
+  }, 20000);
+
   it("hands over each picture in the text as a file with its bytes, never as an <img> in the paste", async () => {
     fakeLinkedin();
     pictures["https://notes.example.org/river.png"] = "image/png";
@@ -565,13 +576,24 @@ describe("login", () => {
   it("shows the member's name, with no @, when LinkedIn gives no public profile name, and stores no name when it gives neither", async () => {
     site.jar = () => signedIn();
     expect((await login({})).success).toBe(true);
+    delete site.files["config.json"];
     site.me = { status: 200, body: { plainId: 123456, miniProfile: { firstName: "Ada", lastName: "Lovelace" } } };
     expect(await login({})).toEqual({ success: true, message: "Signed in to LinkedIn as Ada Lovelace" });
     expect(config()).toEqual({ boundUserName: "Ada Lovelace", boundUserId: "123456", boundUserHandle: "" });
     expect(await copy_account({ channel: "linkedin", config: config() })).toEqual({ success: true, copy: { account: "123456", name: "Ada Lovelace" } });
+    delete site.files["config.json"];
     site.me = { status: 200, body: { plainId: 123456, miniProfile: {} } };
     expect((await login({})).success).toBe(true);
     expect(config()).toEqual({ boundUserId: "123456", boundUserHandle: "" });
+  });
+
+  it("signs in again as the member recorded, sending nothing to LinkedIn", async () => {
+    site.jar = () => signedIn();
+    expect((await login({})).success).toBe(true);
+    site.asked = [];
+    const r = await login({});
+    expect(r).toEqual({ success: true, message: "Signed in to LinkedIn as @ada-lovelace" });
+    expect(site.asked).toEqual([]);
   });
 
   it("fails after one refused request, never asking again, and records nothing", async () => {
