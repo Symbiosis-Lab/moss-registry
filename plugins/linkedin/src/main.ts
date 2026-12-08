@@ -270,19 +270,22 @@ const SITE = {
 const api = { startTask, getPluginCookie, openBrowser, closeBrowser, ...files };
 
 /**
- * li_at names no member, so the first sign-in reads it with me(). LinkedIn ends a
- * session replayed from outside the browser, so a later one keeps the member recorded.
+ * li_at names no member. LinkedIn ends a session whose cookies are replayed from outside the
+ * browser, so a session signed in during this panel is never asked about: its member is
+ * recorded as unknown, and the first draft written in the panel settles it. The session that was
+ * already there keeps the member recorded for it, and is asked only when none is recorded.
  */
-const member = (s: { cookies: Cookie[] }, config: Record<string, unknown>): ReturnType<typeof me> => {
+const member = async (s: { cookies: Cookie[] }, config: Record<string, unknown>, kept: boolean): Promise<Record<string, string | undefined>> => {
+  if (!kept) return { boundUserId: undefined, boundUserName: undefined, boundUserHandle: undefined };
   const id = config.boundUserId;
   if (typeof id !== "string" || !id) return me(s.cookies);
   const text = (v: unknown) => (typeof v === "string" ? v : "");
   const name = text(config.boundUserName);
-  return Promise.resolve({ ...(name && { boundUserName: name }), boundUserId: id, boundUserHandle: text(config.boundUserHandle) });
+  return { ...(name && { boundUserName: name }), boundUserId: id, boundUserHandle: text(config.boundUserHandle) };
 };
 
 export async function login(context: { trigger?: TriggerContext } = {}, ended = false): Promise<{ success: boolean; message?: string }> {
-  return panelSignIn(api, { ...SITE, account: member }, context.trigger, ended);
+  return panelSignIn<{ key: string; cookies: Cookie[] }>(api, { ...SITE, account: member }, context.trigger, ended);
 }
 
 /** Signs in in the panel, LinkedIn's editor having shown no sign-in; answers whether LinkedIn's session is there afterwards. */

@@ -46,7 +46,7 @@ export interface SignInSite<S extends { key: string }> {
   /** The network sets its session cookie before anyone signs in, and signing in need not change it, so a refused one is read again every 10 s. Otherwise it is read once, and the next read waits for a new one. */
   sessionBeforeSignIn?: boolean;
   /** The read of the account: config.json's fields, `boundUserId` among them and `boundUserName` when the network said it; `config` is config.json as it is; `kept` says the session was there before the panel opened. Throws SessionEnded when the network refuses the session. */
-  account(session: S, config: Record<string, unknown>, kept: boolean): Promise<Record<string, string>>;
+  account(session: S, config: Record<string, unknown>, kept: boolean): Promise<Record<string, string | undefined>>;
   /** The account's name alone, or null when the network will not say it: `copy_account` reads it later for a sign-in that recorded none. */
   readName?(session: S): Promise<string | null>;
 }
@@ -115,10 +115,10 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
   // Awaiting holds off the host's inactivity watchdog for as long as the person takes. moss shows
   // no cancel for it and tells the plugin of none, so closing the panel is the only way out.
   await task.awaiting(`Sign in to ${site.name}`, "");
-  const done = async (fields: Record<string, string>) => {
+  const done = async (fields: Record<string, string | undefined>) => {
     // A new sign-in whose name went unread must not keep the last account's.
     await bind(api, { boundUserName: undefined, nameTriedAt: undefined, sessionUserId: undefined, sessionUserName: undefined, ...fields });
-    const message = `Signed in to ${site.name} as ${named(fields)}`;
+    const message = fields.boundUserId ? `Signed in to ${site.name} as ${named(fields)}` : `Signed in to ${site.name}`;
     await task.succeeded(message);
     return { success: true, message };
   };

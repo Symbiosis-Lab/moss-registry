@@ -521,7 +521,7 @@ describe("login", () => {
     return done;
   }
 
-  it("opens LinkedIn's own sign-in page in the panel, and shows the member once signed in, with one request", async () => {
+  it("opens LinkedIn's own sign-in page in the panel, and records no member for a session signed in there, and sends LinkedIn nothing", async () => {
     site.files["config.json"] = JSON.stringify({ kept: 1 });
     const r = await signIn(async (tick) => {
       expect(panel.opened).toEqual([SIGN_IN]);
@@ -531,11 +531,11 @@ describe("login", () => {
       site.jar = () => signedIn();
       await tick();
     });
-    expect(r).toEqual({ success: true, message: "Signed in to LinkedIn as @ada-lovelace" });
-    expect(config()).toEqual({ kept: 1, boundUserName: "ada-lovelace", boundUserId: "123456", boundUserHandle: "ada-lovelace" });
-    expect(site.asked).toEqual([{ url: ME, headers: expect.objectContaining({ cookie: 'li_at=AQEDAT; JSESSIONID="ajax:42"', "csrf-token": "ajax:42" }) }]);
+    expect(r).toEqual({ success: true, message: "Signed in to LinkedIn" });
+    expect(config()).toEqual({ kept: 1 });
+    expect(site.asked).toEqual([]);
     expect(panel.closes).toBe(1);
-    expect(site.tasks).toEqual(["Sign in to LinkedIn", "succeeded: Signed in to LinkedIn as @ada-lovelace"]);
+    expect(site.tasks).toEqual(["Sign in to LinkedIn", "succeeded: Signed in to LinkedIn"]);
   });
 
   it("records a member already signed in without opening the panel", async () => {
@@ -596,6 +596,24 @@ describe("login", () => {
     expect(site.asked).toEqual([]);
   });
 
+  it("never takes the member recorded for the session before as the next session's: a new li_at records none, and LinkedIn is not asked", async () => {
+    site.files["config.json"] = JSON.stringify({ boundUserName: "old", boundUserId: "999", boundUserHandle: "old" });
+    site.jar = () => signedIn();
+    panel.closed = new Promise(() => {});
+    const done = (async () => {
+      vi.useFakeTimers();
+      const d = login({}, true);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(panel.opened).toEqual([SIGN_IN]);
+      site.jar = () => [{ name: "li_at", value: "AQEDAU" }, { name: "JSESSIONID", value: '"ajax:43"' }];
+      await vi.advanceTimersByTimeAsync(2000);
+      return d;
+    })();
+    expect(await done).toEqual({ success: true, message: "Signed in to LinkedIn" });
+    expect(config()).toEqual({});
+    expect(site.asked).toEqual([]);
+  });
+
   it("fails after one refused request, never asking again, and records nothing", async () => {
     site.jar = () => signedIn();
     site.me = { status: 999, body: {} };
@@ -613,8 +631,9 @@ describe("login", () => {
       site.jar = () => [{ name: "li_at", value: "AQEDAU" }, { name: "JSESSIONID", value: '"ajax:43"' }];
       await tick();
     });
-    expect(r).toEqual({ success: true, message: "Signed in to LinkedIn as @ada-lovelace" });
-    expect(site.asked).toHaveLength(2);
+    expect(r).toEqual({ success: true, message: "Signed in to LinkedIn" });
+    expect(site.asked).toHaveLength(1);
+    expect(config().boundUserId).toBeUndefined();
   });
 
   it("asks LinkedIn once about a refused li_at, however long the panel stays open, and waits for a new one", async () => {
@@ -628,8 +647,9 @@ describe("login", () => {
       site.jar = () => [{ name: "li_at", value: "AQEDAU" }, { name: "JSESSIONID", value: '"ajax:43"' }];
       await tick();
     });
-    expect(r).toEqual({ success: true, message: "Signed in to LinkedIn as @ada-lovelace" });
-    expect(site.asked).toHaveLength(2);
+    expect(r).toEqual({ success: true, message: "Signed in to LinkedIn" });
+    expect(site.asked).toHaveLength(1);
+    expect(config().boundUserId).toBeUndefined();
   });
 
 });
