@@ -14,6 +14,8 @@ A moss publishing plugin for GitHub Pages. See [moss.pub](https://mosspub.com) a
 
 Nothing else is contacted. The plugin sends only your built site and the repository settings you configure. It never sends your folder's own files, and it does not send analytics.
 
+The window where you choose a repository holds no token and contacts nothing. When the name you type is taken, the plugin says so as it creates the repository, and the window asks for another name.
+
 ## Stability
 
 This plugin is 0.x. APIs may change between minor versions until 1.0. See [CHANGELOG.md](./CHANGELOG.md).

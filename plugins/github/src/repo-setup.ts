@@ -12,7 +12,7 @@
  */
 
 import { openBrowserWithHtml, closeBrowser, onEvent, startTask } from "@symbiosis-lab/moss-api";
-import { getAuthenticatedUser, checkRepoExists, createRepository, getRepoSshUrl } from "./github-api";
+import { getAuthenticatedUser, checkRepoExists, createRepository, getRepoSshUrl, RepoNameTakenError } from "./github-api";
 
 /**
  * Result from the repo setup flow
@@ -41,7 +41,8 @@ interface DeployChoice {
  * 1. Ensures user is authenticated with GitHub
  * 2. Checks if {username}.github.io exists
  * 3. If available, auto-creates it (no UI needed)
- * 4. If taken, shows UI for user to enter custom repo name
+ * 4. If taken, shows UI for user to enter custom repo name; a name GitHub
+ *    reports as taken when the repository is created brings the window back
  * 5. Returns the repo info
  *
  * @returns Repository info, or null if cancelled/failed
@@ -68,9 +69,11 @@ export async function ensureGitHubRepo(token: string): Promise<RepoSetupResult |
   if (!rootExists) {
     // Root is available - auto-create (no UI needed!)
     return await createRootRepo(username, rootRepoName, token);
-  } else {
-    // Root is taken - show decision UI
-    const choice = await showDeployChoiceUI(username, token);
+  }
+
+  let taken: string | undefined;
+  for (;;) {
+    const choice = await showDeployChoiceUI(username, taken);
     if (!choice) {
       await closeBrowser();
       return null;
@@ -80,10 +83,14 @@ export async function ensureGitHubRepo(token: string): Promise<RepoSetupResult |
       const sshUrl = await getRepoSshUrl(username, rootRepoName, token);
       await closeBrowser();
       return { name: rootRepoName, sshUrl, fullName: `${username}/${rootRepoName}` };
-    } else {
+    }
+    try {
       const createdRepo = await createRepository(choice.repoName!, token, "Created with moss");
       await closeBrowser();
       return { name: createdRepo.name, sshUrl: createdRepo.sshUrl, fullName: createdRepo.fullName };
+    } catch (error) {
+      if (!(error instanceof RepoNameTakenError)) throw error;
+      taken = error.repoName;
     }
   }
 }
@@ -185,11 +192,11 @@ async function showBrowserWithProgress<T>(
  */
 async function showDeployChoiceUI(
   username: string,
-  token: string
+  taken?: string
 ): Promise<DeployChoice | null> {
   console.log("   Root repo already exists, showing deploy choice UI...");
 
-  const html = createDeployChoiceHtml(username, token);
+  const html = createDeployChoiceHtml(username, taken);
   return await showBrowserWithProgress<DeployChoice>(
     html,
     "github:deploy-choice",
@@ -201,10 +208,13 @@ async function showDeployChoiceUI(
 /**
  * Generate the HTML for the deploy choice browser UI.
  * Two-card layout: "Replace it" (deploy to existing root) or
- * "Use a custom domain" (create a project repo).
+ * "Use a custom domain" (create a project repo). The page holds no token and
+ * asks GitHub nothing: `taken` is a name the plugin was refused, shown again.
  */
-function createDeployChoiceHtml(username: string, token: string): string {
+function createDeployChoiceHtml(username: string, taken?: string): string {
   const rootRepoName = `${username}.github.io`;
+  // The name came back from this page, which allows only these characters.
+  const takenName = taken && /^[A-Za-z0-9._-]+$/.test(taken) ? taken : "";
 
   return `<!DOCTYPE html>
 <html>
@@ -221,7 +231,6 @@ function createDeployChoiceHtml(username: string, token: string): string {
       --text-muted: #8b949e;
       --primary: #238636;
       --primary-hover: #2ea043;
-      --success: #3fb950;
       --error: #f85149;
       --warning: #d29922;
       --border: #30363d;
@@ -350,10 +359,6 @@ function createDeployChoiceHtml(username: string, token: string): string {
       border-color: var(--error);
     }
 
-    .input-wrapper.success {
-      border-color: var(--success);
-    }
-
     .prefix {
       padding: 10px 0 10px 12px;
       color: var(--text-muted);
@@ -384,15 +389,6 @@ function createDeployChoiceHtml(username: string, token: string): string {
       min-height: 20px;
     }
 
-    .status.checking {
-      color: var(--text-muted);
-    }
-
-    .status.available {
-      color: var(--success);
-    }
-
-    .status.taken,
     .status.invalid {
       color: var(--error);
     }
@@ -498,12 +494,12 @@ function createDeployChoiceHtml(username: string, token: string): string {
 
       <div class="form-group">
         <label for="repo-name">Repository name</label>
-        <div class="input-wrapper" id="input-wrapper">
+        <div class="input-wrapper${takenName ? " error" : ""}" id="input-wrapper">
           <span class="prefix">github.com/${username}/</span>
-          <input type="text" id="repo-name" placeholder="my-website"
+          <input type="text" id="repo-name" placeholder="my-website" value="${takenName}"
                  autocomplete="off" autocorrect="off" spellcheck="false">
         </div>
-        <div class="status" id="status"></div>
+        <div class="status${takenName ? " invalid" : ""}" id="status">${takenName ? `✗ github.com/${username}/${takenName} already exists. Choose another name.` : ""}</div>
       </div>
 
       <button class="btn-secondary" id="custom-btn" disabled>Create & Deploy</button>
@@ -515,8 +511,6 @@ function createDeployChoiceHtml(username: string, token: string): string {
   </div>
 
   <script>
-    const token = '${token}';
-
     const input = document.getElementById('repo-name');
     const inputWrapper = document.getElementById('input-wrapper');
     const status = document.getElementById('status');
@@ -524,98 +518,26 @@ function createDeployChoiceHtml(username: string, token: string): string {
     const customBtn = document.getElementById('custom-btn');
     const cancelBtn = document.getElementById('cancel-btn');
 
-    let checkTimeout = null;
-    let isAvailable = false;
-    let currentName = '';
-
     const validNameRegex = /^[a-zA-Z0-9._-]+$/;
 
-    function setStatus(type, message) {
-      status.className = 'status ' + type;
-
-      if (type === 'checking') {
-        status.innerHTML = '<div class="spinner"></div>' + message;
-      } else if (type === 'available') {
-        status.innerHTML = '<span>✓</span> ' + message;
-      } else if (type === 'taken' || type === 'invalid') {
-        status.innerHTML = '<span>✗</span> ' + message;
-      } else {
-        status.innerHTML = message;
-      }
-
-      inputWrapper.className = 'input-wrapper ' +
-        (type === 'available' ? 'success' :
-         (type === 'taken' || type === 'invalid') ? 'error' : '');
-
-      customBtn.disabled = type !== 'available';
-      isAvailable = type === 'available';
+    function setInvalid(message) {
+      status.className = message ? 'status invalid' : 'status';
+      status.textContent = message ? '✗ ' + message : '';
+      inputWrapper.className = message ? 'input-wrapper error' : 'input-wrapper';
     }
 
-    function validateName(name) {
-      if (!name) {
-        setStatus('', '');
-        return false;
-      }
-
-      if (name.startsWith('.')) {
-        setStatus('invalid', 'Name cannot start with a period');
-        return false;
-      }
-
-      if (!validNameRegex.test(name)) {
-        setStatus('invalid', 'Only letters, numbers, hyphens, underscores, and periods allowed');
-        return false;
-      }
-
-      if (name.length > 100) {
-        setStatus('invalid', 'Name is too long (max 100 characters)');
-        return false;
-      }
-
-      return true;
-    }
-
-    async function checkAvailability(name) {
-      if (!validateName(name)) return;
-
-      currentName = name;
-      setStatus('checking', 'Checking availability...');
-
-      try {
-        const response = await fetch('https://api.github.com/repos/${username}/' + name, {
-          headers: {
-            'Accept': 'application/vnd.github.v3+json',
-            'Authorization': 'Bearer ' + token
-          }
-        });
-
-        if (name !== currentName) return;
-
-        if (response.status === 404) {
-          setStatus('available', 'Name is available');
-        } else if (response.ok) {
-          setStatus('taken', 'Repository already exists');
-        } else {
-          setStatus('invalid', 'Error checking availability');
-        }
-      } catch (error) {
-        if (name !== currentName) return;
-        setStatus('invalid', 'Error checking availability');
-      }
+    function nameProblem(name) {
+      if (name.startsWith('.')) return 'Name cannot start with a period';
+      if (!validNameRegex.test(name)) return 'Only letters, numbers, hyphens, underscores, and periods allowed';
+      if (name.length > 100) return 'Name is too long (max 100 characters)';
+      return '';
     }
 
     input.addEventListener('input', (e) => {
       const name = e.target.value.trim();
-
-      if (checkTimeout) {
-        clearTimeout(checkTimeout);
-      }
-
-      if (!validateName(name)) return;
-
-      checkTimeout = setTimeout(() => {
-        checkAvailability(name);
-      }, 300);
+      const problem = name ? nameProblem(name) : '';
+      setInvalid(problem);
+      customBtn.disabled = !name || !!problem;
     });
 
     replaceBtn.addEventListener('click', () => {
@@ -625,7 +547,6 @@ function createDeployChoiceHtml(username: string, token: string): string {
     });
 
     customBtn.addEventListener('click', () => {
-      if (!isAvailable) return;
       const name = input.value.trim();
       customBtn.disabled = true;
       customBtn.innerHTML = '<span style="display:flex;align-items:center;justify-content:center;gap:8px"><span class="spinner"></span>Creating...</span>';
