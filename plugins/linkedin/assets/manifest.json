@@ -1,6 +1,6 @@
 {
   "name": "linkedin",
-  "version": "0.4.8",
+  "version": "0.4.9",
   "display_name": "LinkedIn",
   "description": "Post a copy of each new post to your LinkedIn profile, linked back to your site",
   "author": "Symbiosis Lab",
@@ -38,6 +38,16 @@
           "answers": [
             {
               "on": "load",
+              "method": "GET",
+              "path": "/voyager/api/voyagerPublishingDashFirstPartyArticles",
+              "id": "included.*.entityUrn",
+              "id_as": "urn:li:fsd_firstPartyArticle:{id}",
+              "state": "included.*.state",
+              "url": "included.*.permalink",
+              "url_as": "https://www.linkedin.com/pulse/{url}/"
+            },
+            {
+              "on": "publish",
               "method": "GET",
               "path": "/voyager/api/voyagerPublishingDashFirstPartyArticles",
               "id": "included.*.entityUrn",

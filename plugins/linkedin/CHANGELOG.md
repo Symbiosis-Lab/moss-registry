@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.9
+
+- When you press Publish or Schedule in LinkedIn's editor, moss sees it and marks the article posted or scheduled, so the channel offers Post again instead of Send again. Needs moss 0.15.34 with press watching.
+
 ## 0.4.8
 
 - Only fill at LinkedIn’s article editor address. Needs moss 0.15.34 with editor address guards.

@@ -20,5 +20,34 @@
       "state": "PUBLISHED",
       "url": "an-article-abcde"
     }
+  ],
+  "publish": [
+    {
+      "source": "Derived from public code, not recorded by us; the first real sample replaces it. Publish shares the article and marks it PUBLISHED, which latestDraftById then answers with its permalink: gtm-api/linkedin-mcp @b5ebe42b packages/mcp.linkedin/linkedin_posting/mcp-tools.ts (~204-222, ~347-372). That the editor reads it after the press is unmeasured.",
+      "method": "GET",
+      "path": "/voyager/api/voyagerPublishingDashFirstPartyArticles",
+      "status": 200,
+      "id": "urn:li:fsd_firstPartyArticle:7000000000000000001",
+      "state": "PUBLISHED",
+      "url": "an-article-abcde"
+    }
+  ],
+  "schedule": [
+    {
+      "source": "Derived from public code, not recorded by us; the first real sample replaces it. Scheduling is a share with intendedShareLifeCycleState SCHEDULED: daigotanaka/social-blog-skills @b8f704e linkedin/scripts/linkedin.py:1140-1193; the read then answers SCHEDULED with no permalink (gtm-api @b5ebe42b, as publish).",
+      "method": "GET",
+      "path": "/voyager/api/voyagerPublishingDashFirstPartyArticles",
+      "status": 200,
+      "id": "urn:li:fsd_firstPartyArticle:7000000000000000001",
+      "state": "SCHEDULED"
+    }
+  ],
+  "refused": [
+    {
+      "source": "Derived from public code, not recorded by us; the first real sample replaces it. The share call that publishes, refused. No public code shows LinkedIn's own refusal; daigotanaka @b8f704e linkedin.py:1996-2001 only prints a non-2xx. The status is made up.",
+      "method": "POST",
+      "path": "/voyager/api/graphql",
+      "status": 403
+    }
   ]
 }
