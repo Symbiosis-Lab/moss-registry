@@ -10,7 +10,7 @@ This file lives in `.moss/` on purpose, so it is never built as a page. Delete i
 
 ## What to replace
 
-- `houses/` holds the entries, one Markdown page each. Replace them with yours. A new entry starts from the template `.moss/templates/house.md` and shows up in every list, count and the map without anything else changed. Rename the folder if your entries are not houses, and change the `/houses/` links in `index.md` to match.
+- `Houses/` holds the entries, one Markdown page each. Replace them with yours. A new entry starts from the template `.moss/templates/house.md` and shows up in every list, count and the map without anything else changed. Rename the folder if your entries are not houses, and change the `/houses/` links in `index.md` to match.
 - `index.md` is the home page: a picture, a sentence of counts, the map, the bars by affiliation and the grid of entries. Keep `home: true` in its frontmatter. Replace the picture in `assets/` and its credit in `About.md`.
 - `About.md` says where the entries come from. Rewrite it for your source.
 - `Add a house.md` is the contribution form, and `Thanks.md` is the page a person sees after sending it.
@@ -25,7 +25,7 @@ This file lives in `.moss/` on purpose, so it is never built as a page. Delete i
 
 ## Entries people send
 
-The form on `Add a house.md` asks for a name, a city and a source. Each entry a person sends arrives in your folder on the next publish as a page in `Inbox/`, which is never published. Read it, and move the page into `houses/` to publish it. A page you move to `Inbox/Rejected/` stays unpublished, and entries held as spam wait in `Inbox/On hold/`. `[forms.add-a-house] key = ["title", "city"]` in `.moss/config.toml` means a second entry with the same name and city gets no page.
+The form on `Add a house.md` asks for a name, a city and a source. Each entry a person sends arrives in your folder on the next publish as a page in `Inbox/`, which is never published. Read it, and move the page into `Houses/` to publish it. A page you move to `Inbox/Rejected/` stays unpublished, and entries held as spam wait in `Inbox/On hold/`. `[forms.add-a-house] key = ["title", "city"]` in `.moss/config.toml` means a second entry with the same name and city gets no page.
 
 The form needs somewhere to send its entries. On moss hosting it has one built in. On another host, set `[services.forms] endpoint` in `.moss/config.toml` to a receiver's address. Until then, the published site leaves the form out, and the preview shows it with sending simulated.
 
