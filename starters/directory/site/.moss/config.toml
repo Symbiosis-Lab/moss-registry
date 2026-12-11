@@ -1,0 +1,59 @@
+[site]
+lang = "en"
+locator = "align-right"
+
+[terms.cities]
+type = "place"
+fields = ["city"]
+title = "Cities"
+
+[terms.affiliations]
+fields = ["affiliation"]
+title = "Affiliations"
+
+[terms.activities]
+fields = ["activities"]
+title = "Activities"
+line = true
+
+[fields.city]
+label = "City"
+
+[fields.affiliation]
+type = "choice"
+of = ["Catholic", "College or university", "Independent", "Jewish", "Non-sectarian", "Other", "Protestant church", "Women's club or committee", "Women's organization"]
+place = "facts"
+label = "Affiliation"
+
+[fields.founded]
+type = "date"
+place = "facts"
+label = "Founded"
+
+[fields.activities]
+label = "Activities"
+
+[fields.status_1911]
+type = "choice"
+of = ["Active", "Discontinued"]
+place = "facts"
+label = "Status"
+
+[fields.status_note]
+type = "text"
+place = "facts"
+label = "Note"
+
+[fields.head]
+type = "text"
+place = "facts"
+label = "Head resident"
+
+[forms.add-a-house]
+key = ["title", "city"]
+title = "title"
+
+[fields.deck]
+type = "group"
+of = ["founded"]
+place = "subtitle"
