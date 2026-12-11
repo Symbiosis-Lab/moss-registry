@@ -107,7 +107,6 @@ const UNTOLD: [string, object, [number, string]][] = [
   ["published, with a public post that cannot be read", { held: held({ is_published: true }) }, [503, ""]],
   ["published, with a public answer that has no post", { held: held({ is_published: true }) }, [200, "{}"]],
   ["of no known state", { held: held({ is_published: undefined }) }, NO_POST],
-  ["not there", { held: { status: 404, body: {} } }, NO_POST],
   ["refused to this session", { held: { status: 403, body: {} } }, NO_POST],
   ["not asked for, signed out", { jar: () => [] }, NO_POST],
 ];
@@ -367,11 +366,23 @@ describe("find_copy", () => {
       await expect(ask()).rejects.toThrow();
     });
 
+    it("says a draft deleted on Substack is gone, so a new one can be made", async () => {
+      site.held = { status: 404, body: {} };
+      serve(...NO_POST);
+      expect(await ask()).toEqual({ success: true, copy: { absent: true } });
+    });
+
+    it.each([["unpublished", [200, JSON.stringify({ post: { is_published: false, canonical_url: LIVE } })]], ["unreadable", [503, ""]]] as [string, [number, string]][])("says nothing of a draft the dashboard lacks whose post is %s", async (_, live) => {
+      site.held = { status: 404, body: {} };
+      serve(...live);
+      await expect(ask()).rejects.toThrow();
+    });
+
     it("does not take another post that links to the page for it", async () => {
       site.held = { status: 404, body: {} };
       const listed = JSON.parse(posts(item(LIVE, `<p><a href="${PAGE}">the original</a></p>`)));
       vi.stubGlobal("fetch", vi.fn(async (at: string) => (at.includes("/by-id/") ? { ok: false, status: 404, json: async () => ({}) } : { ok: true, status: 200, json: async () => listed })));
-      await expect(ask()).rejects.toThrow("does not say");
+      expect(await ask()).toEqual({ success: true, copy: { absent: true } });
     });
   });
 

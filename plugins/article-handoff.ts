@@ -83,13 +83,18 @@ export const handoffResult = (url: string, id?: string, missing: string[] = []):
 });
 
 /** Where the network says an article stands that was asked for by its draft's id. */
-export type Standing = "draft" | "scheduled" | { url: string };
+export type Standing = "draft" | "scheduled" | "gone" | { url: string };
 
-/** `find_copy`'s answer for the draft `at`. Only "draft" lets moss write into it. */
+/** `find_copy`'s answer for the draft `at`. Only "draft" lets moss write into it; "gone" lets it make a new one. */
 export function foundStanding(at: { id: string; url: string }, standing: Standing): HandoffResult {
   if (typeof standing === "object") return { success: true, copy: { id: standing.url, url: standing.url } };
   const { copy } = handoffResult(at.url, at.id);
-  return { success: true, copy: standing === "draft" ? { ...copy, draft: true } : { handoff: { ...copy.handoff!, scheduled: true } } };
+  switch (standing) {
+    case "gone": return { success: true, copy: { absent: true } };
+    case "draft": return { success: true, copy: { ...copy, draft: true } };
+    case "scheduled": return { success: true, copy: { handoff: { ...copy.handoff!, scheduled: true } } };
+    default: return standing satisfies never;
+  }
 }
 
 /** A copy the author listed by its address under `syndicated:`: moss keeps the address as its id, and no API takes one. */

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.13
+
+- A draft deleted on Substack is reported gone, so Try again makes a new draft instead of saying the draft was left as it was.
+
 ## 0.2.12
 
 - Built against moss-api 0.24, which sends the app the after-fill reveal: the editor stays out of sight until the article is in, instead of showing blank first.

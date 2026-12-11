@@ -179,16 +179,17 @@ export async function update_copy(job: CopyJob): Promise<CopyResult> {
 const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&");
 
 /**
- * The address of the post published from a draft, which keeps the draft's id;
- * null while Substack shows none under it. Any other answer is thrown.
+ * The post under a draft's id, which a published post keeps: its address, or
+ * "unpublished", or "none" when Substack has no post under it. Any other answer
+ * is thrown.
  */
-async function publishedAt(job: CopyJob, url: string, id: string): Promise<string | null> {
+async function publishedAt(job: CopyJob, url: string, id: string): Promise<{ url: string } | "unpublished" | "none"> {
   const at = `${substackHome(job.config, url)}/api/v1/posts/by-id/${encodeURIComponent(id)}`;
   const r = await fetch(at);
-  if (r.status === 404) return null;
+  if (r.status === 404) return "none";
   const post: { is_published?: unknown; canonical_url?: unknown } | undefined = r.ok ? (await r.json().catch(() => null))?.post : undefined;
   if (typeof post?.canonical_url !== "string") throw new Error(`${at} answered ${r.status} with no post`);
-  return post.is_published === false ? null : post.canonical_url;
+  return post.is_published === false ? "unpublished" : { url: post.canonical_url };
 }
 
 interface HeldDraft extends Dress {
@@ -212,7 +213,8 @@ async function heldDraft(job: CopyJob, url: string, id: string): Promise<HeldDra
 /**
  * Where the post with this draft's id stands: by the dashboard's draft, and by
  * the public post for one that is out. A scheduled post is unpublished too, so
- * a draft needs its list of schedules, empty. Anything else is thrown.
+ * a draft needs its list of schedules, empty. A dashboard 404 with no post
+ * under the id is a deleted draft. Anything else is thrown.
  */
 async function standing(job: CopyJob, url: string, id: string, d: HeldDraft | string): Promise<Standing> {
   if (typeof d !== "string" && String(d.id) === id && d.is_published === false) {
@@ -222,7 +224,8 @@ async function standing(job: CopyJob, url: string, id: string, d: HeldDraft | st
     }
   } else {
     const live = await publishedAt(job, url, id);
-    if (live) return { url: live };
+    if (typeof live === "object") return live;
+    if (live === "none" && d === "404") return "gone";
   }
   throw new Error(`Substack does not say where the draft stands (${typeof d === "string" ? d : "an answer moss does not know"})`);
 }
