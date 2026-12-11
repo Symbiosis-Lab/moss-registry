@@ -108,6 +108,8 @@ const ARTICLES = {
   name: "LinkedIn",
   url: "https://www.linkedin.com/article/new/",
   fill: {
+    // A deleted draft's address opens no editor.
+    noEditorIsGone: true,
     // The editor is ProseMirror; the older ids and placeholders stay for accounts still on the previous editor.
     editor: {
       at: ["https://www.linkedin.com/article/"],

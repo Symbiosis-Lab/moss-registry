@@ -116,6 +116,8 @@ export interface Editor {
 
 export interface EditorShape {
   editor: Fill["editor"];
+  /** A recorded draft's page that shows no editor means the draft is gone; on a network without this it may be a passing fault. */
+  noEditorIsGone?: boolean;
   rules?: Fill["rules"];
   /** "inline": pictures travel in the pasted HTML; "files": each is pasted as its own image file; a control: each file goes through the editor's own picture control, for an editor that only previews a pasted one. */
   pictures: "inline" | "files" | EditorControl;
@@ -680,6 +682,9 @@ export async function updateArticle(
   if (draft?.complete) return reopen(api, editor.name, draft);
   let missing: string[] = [];
   let refilled = false;
+  let noEditor = false;
+  let shut = false;
+  const stop = await api.onEvent("browser-closed", () => (shut = true));
   const failed = await notShown(
     editor.name,
     whileAuthor(api, "check and publish the article", editor.name, async () => {
@@ -689,14 +694,17 @@ export async function updateArticle(
         console.warn(`${editor.name}: draft not filled again: ${e instanceof Error ? e.message : e}`);
         return null;
       });
+      // A throw is no evidence the draft is gone; a page that shows no editor, unless the author shut it, may be.
+      noEditor = answer?.result === "no-editor" && !shut;
       if (answer?.result !== "filled") return false;
       refilled = true;
       missing = [...answer.missing, ...coverLeft(article, shape, draft), ...(await coverChanged(api, previous.id, article, answer))];
       await closed;
       return true;
     }),
-  );
+  ).finally(stop);
   if (failed) return failed;
+  if (noEditor && shape.noEditorIsGone) return { success: true, copy: { absent: true } };
   if (!refilled) return asItWas;
   return handoffResult(previous.url, previous.id, missing);
 }

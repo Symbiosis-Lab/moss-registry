@@ -294,6 +294,34 @@ describe("an article", () => {
     expect([panel.opened, titles, li.calls]).toEqual([[previous.url], ["On rivers"], []]);
   });
 
+  describe("published again to a draft it cannot fill", () => {
+    const previous = { id: "75", url: "https://www.linkedin.com/article/edit/75/", parts: [] };
+    const again = () => update_copy(job({ op: "update", form: "long", parts: [], article: { title: "On rivers", html: "<p>New.</p>" }, previous }));
+
+    it("says a draft whose page shows no editor is gone", async () => {
+      fakeLinkedin();
+      site.fill = async () => ({ result: "no-editor", placed: 0, missing: [], url: previous.url });
+      expect(await again()).toEqual({ success: true, copy: { absent: true } });
+    }, 20000);
+
+    it("leaves the draft as it was when the fill throws", async () => {
+      fakeLinkedin();
+      site.fill = async () => {
+        throw new Error("the panel went away");
+      };
+      expect(await again()).toMatchObject({ success: false, message: "LinkedIn: the draft could not be filled again and is as it was" });
+    });
+
+    it("leaves the draft as it was when the author shut the panel first", async () => {
+      fakeLinkedin();
+      site.fill = async () => {
+        panel.on["browser-closed"]?.();
+        return { result: "no-editor", placed: 0, missing: [], url: previous.url };
+      };
+      expect((await again()).copy).not.toEqual({ absent: true });
+    }, 20000);
+  });
+
   it("is shown to copy, then LinkedIn's article editor opens; the API is not called", async () => {
     const li = fakeLinkedin();
     const sent = publish_copy(job({ form: "long", parts: [], article: { title: "On rivers", html: "<p>Long.</p>" } }));

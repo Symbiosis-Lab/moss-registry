@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.14
+
+- Publishing an update to an article whose LinkedIn draft was deleted no longer ends having done nothing: moss says the draft is gone, and Try again fills a fresh one. A fill that fails on the way, or a panel closed early, still leaves the draft as it was.
+
 ## 0.4.13
 
 - Built against moss-api 0.24, which sends the app the after-fill reveal: the editor stays out of sight until the article is in, instead of showing blank first.
