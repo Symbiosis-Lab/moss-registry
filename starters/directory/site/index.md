@@ -1,4 +1,5 @@
 ---
+home: true
 nav: false
 children: false
 ---

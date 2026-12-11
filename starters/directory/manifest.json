@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "directory",
+  "version": "1.0.0",
+  "name": "Directory",
+  "line": "A directory of places, with a map and a form for new entries.",
+  "credit": "Filled with the settlement houses of the Handbook of Settlements, 1911.",
+  "language": "en",
+  "min_moss_version": "0.15.36",
+  "order": 40,
+  "tour": [
+    {
+      "label": "Home, with the map and counts",
+      "path": "/"
+    },
+    {
+      "label": "An entry with its facts and source",
+      "path": "/houses/hull-house/"
+    },
+    {
+      "label": "Every entry in one city",
+      "path": "/cities/chicago/"
+    },
+    {
+      "label": "Entries by activity",
+      "path": "/activities/"
+    },
+    {
+      "label": "A form for new entries",
+      "path": "/add-a-house/"
+    }
+  ]
+}
