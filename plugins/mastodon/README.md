@@ -1,5 +1,42 @@
 # Mastodon
 
+[简体中文](README.zh-hans.md) · [繁體中文](README.zh-hant.md)
+
+moss copies the posts you choose to your Mastodon account, each with a link back to your site.
+
+## Turn it on
+
+Mastodon is in preview. To see it in moss, press the gear <picture><source media="(prefers-color-scheme: dark)" srcset="images/channel-bar-ico-settings.dark.png"><img src="images/channel-bar-ico-settings.light.png" alt="" width="18" height="18"></picture>, then **App Settings**, and turn on **Preview features**.
+
+Press <picture><source media="(prefers-color-scheme: dark)" srcset="images/channel-bar-ico-add.dark.png"><img src="images/channel-bar-ico-add.light.png" alt="+" width="18" height="18"></picture> at the foot of the [channel bar](https://mosspub.com/docs/your-folder/how-moss-works/#the-channel-bar), then **Mastodon**. Press the **Channels** tab, then **Sign in**. Type your server and press **Sign in** again. Your server's page opens in your browser: approve moss there. **Account** can stay empty.
+
+Then, for each post you want there: open it, press Mastodon's icon <img src="images/mastodon.svg" alt="" width="18" height="18"> in the channel bar, and press **Publish** <picture><source media="(prefers-color-scheme: dark)" srcset="images/channel-bar-ico-publish.dark.png"><img src="images/channel-bar-ico-publish.light.png" alt="" width="18" height="18"></picture>.
+
+## What a post looks like
+
+- **Up to 500 characters with title and link:** the whole post.
+- **Longer:** the title, the description and the link.
+
+You write the description in [Page properties](https://mosspub.com/docs/write/page-properties/). Of a members-only page, only the part everyone can read is sent.
+
+To send a long post as a thread, put `---` on a line of its own between the parts, with an empty line above and below. Each part can have up to 500 characters.
+
+## When you change or delete a page
+
+Change the page and press **Publish**, and the copy changes too. It stays as it was if a short post has grown past 500 characters, or a thread has more or fewer parts than before.
+
+Delete the page, and the copy stays until you delete it on Mastodon.
+
+## What it can't do
+
+- Pictures aren't sent.
+- A copy is always public.
+- Replies on Mastodon don't come back to your site.
+
+Something else doesn't work? [Tell us](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=bug_report.yml&plugin=Mastodon).
+
+## For developers
+
 Posts a copy of each new post on your moss site to your Mastodon account, linked back to the original, and moss writes the copy's address into the post's `syndicated:` list. It works with any server that offers the Mastodon client API, GoToSocial included.
 
 Name the channel for a folder of posts in its folder note:
