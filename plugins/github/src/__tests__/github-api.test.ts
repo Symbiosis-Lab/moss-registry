@@ -5,9 +5,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   getAuthenticatedUser,
-  checkRepoNameAvailable,
   createRepository,
-  isValidRepoName,
+  RepoNameTakenError,
   ensurePagesSource,
   setCustomDomain,
   type GitHubUser,
@@ -23,37 +22,6 @@ global.fetch = mockFetch;
 describe("GitHub API", () => {
   beforeEach(() => {
     mockFetch.mockReset();
-  });
-
-  describe("isValidRepoName", () => {
-    it("accepts valid repo names", () => {
-      expect(isValidRepoName("my-repo")).toBe(true);
-      expect(isValidRepoName("my_repo")).toBe(true);
-      expect(isValidRepoName("my.repo")).toBe(true);
-      expect(isValidRepoName("MyRepo123")).toBe(true);
-      expect(isValidRepoName("a")).toBe(true);
-      expect(isValidRepoName("123")).toBe(true);
-    });
-
-    it("rejects empty names", () => {
-      expect(isValidRepoName("")).toBe(false);
-    });
-
-    it("rejects names starting with a period", () => {
-      expect(isValidRepoName(".hidden")).toBe(false);
-    });
-
-    it("rejects names with invalid characters", () => {
-      expect(isValidRepoName("my repo")).toBe(false);
-      expect(isValidRepoName("my/repo")).toBe(false);
-      expect(isValidRepoName("my@repo")).toBe(false);
-      expect(isValidRepoName("my#repo")).toBe(false);
-    });
-
-    it("rejects names longer than 100 characters", () => {
-      expect(isValidRepoName("a".repeat(101))).toBe(false);
-      expect(isValidRepoName("a".repeat(100))).toBe(true);
-    });
   });
 
   describe("getAuthenticatedUser", () => {
@@ -104,92 +72,6 @@ describe("GitHub API", () => {
       await expect(getAuthenticatedUser("test-token")).rejects.toThrow(
         "Failed to get user: 500"
       );
-    });
-  });
-
-  describe("checkRepoNameAvailable", () => {
-    beforeEach(() => {
-      // Mock getAuthenticatedUser response for all tests
-      mockFetch.mockImplementation((url: string) => {
-        if (url === "https://api.github.com/user") {
-          return Promise.resolve({
-            ok: true,
-            json: () =>
-              Promise.resolve({
-                login: "testuser",
-                id: 12345,
-                avatar_url: "",
-                html_url: "",
-              }),
-          });
-        }
-        return Promise.resolve({ ok: false, status: 500 });
-      });
-    });
-
-    it("returns available=true when repo doesn't exist", async () => {
-      mockFetch.mockImplementation((url: string) => {
-        if (url === "https://api.github.com/user") {
-          return Promise.resolve({
-            ok: true,
-            json: () => Promise.resolve({ login: "testuser" }),
-          });
-        }
-        if (url === "https://api.github.com/repos/testuser/new-repo") {
-          return Promise.resolve({ ok: false, status: 404 });
-        }
-        return Promise.resolve({ ok: false, status: 500 });
-      });
-
-      const result = await checkRepoNameAvailable("new-repo", "test-token");
-
-      expect(result.available).toBe(true);
-    });
-
-    it("returns available=false when repo exists", async () => {
-      mockFetch.mockImplementation((url: string) => {
-        if (url === "https://api.github.com/user") {
-          return Promise.resolve({
-            ok: true,
-            json: () => Promise.resolve({ login: "testuser" }),
-          });
-        }
-        if (url === "https://api.github.com/repos/testuser/existing-repo") {
-          return Promise.resolve({ ok: true });
-        }
-        return Promise.resolve({ ok: false, status: 500 });
-      });
-
-      const result = await checkRepoNameAvailable("existing-repo", "test-token");
-
-      expect(result.available).toBe(false);
-      expect(result.reason).toBe("exists");
-    });
-
-    it("returns available=false for invalid name without API call", async () => {
-      const result = await checkRepoNameAvailable("invalid name", "test-token");
-
-      expect(result.available).toBe(false);
-      expect(result.reason).toBe("invalid");
-      // Should not have made any API calls for invalid name
-      expect(mockFetch).not.toHaveBeenCalled();
-    });
-
-    it("handles API errors gracefully", async () => {
-      mockFetch.mockImplementation((url: string) => {
-        if (url === "https://api.github.com/user") {
-          return Promise.resolve({
-            ok: true,
-            json: () => Promise.resolve({ login: "testuser" }),
-          });
-        }
-        return Promise.resolve({ ok: false, status: 500 });
-      });
-
-      const result = await checkRepoNameAvailable("some-repo", "test-token");
-
-      expect(result.available).toBe(false);
-      expect(result.reason).toBe("error");
     });
   });
 
@@ -285,6 +167,19 @@ describe("GitHub API", () => {
       const [, options] = mockFetch.mock.calls[0];
       const body = JSON.parse(options.body);
       expect(body.auto_init).toBe(false);
+    });
+
+    it("says the name is taken when GitHub refuses it as existing", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 422,
+        json: () => Promise.resolve({
+          message: "Repository creation failed.",
+          errors: [{ resource: "Repository", code: "custom", field: "name", message: "name already exists on this account" }],
+        }),
+      });
+
+      await expect(createRepository("notes", "test-token")).rejects.toEqual(new RepoNameTakenError("notes"));
     });
 
     it("throws error on failure", async () => {

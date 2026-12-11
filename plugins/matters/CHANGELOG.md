@@ -71,7 +71,7 @@
 
 ### Patch Changes
 
-- [#738](https://github.com/Symbiosis-Lab/moss/pull/738) [`8539776`](https://github.com/Symbiosis-Lab/moss/commit/853977618a92b5d66853be8ca9558012b45183e5) Thanks [@guoliu](https://github.com/guoliu)! - First publish of the github and matters moss plugins to npm under the @symbiosis-lab scope. Sources consolidated into the moss monorepo; published from the changesets workflow. (The five other plugins originally listed here — douban, linkedin, substack, x, xiaohongshu — do not yet exist as packages and were removed so `changeset version` can resolve.)
+- First publish of the github and matters moss plugins to npm under the @symbiosis-lab scope. Sources consolidated into the moss monorepo; published from the changesets workflow. (The five other plugins originally listed here — douban, linkedin, substack, x, xiaohongshu — do not yet exist as packages and were removed so `changeset version` can resolve.)
 
 All notable changes to this plugin are documented in this file.
 
@@ -135,7 +135,7 @@ _Pending publish — cumulative since `1.1.2` (last released on main); full deta
 - Changed: the sync receipt now leads with a noun and reads as one fact — e.g. "12 articles already up to date" instead of a bare, truncated "5 unchanged, images: 1 failed, 0 new comments". Image/link/comment outcomes no longer clutter it (zero-count clauses dropped), and a failed image download is surfaced as its own advisory carrying the image's **URL** (the dead CDN reference still in the body) so you can see which image broke, rather than an opaque "1 failed" count.
 - Fixed: section headings no longer show a stray `#` on Matters. moss appends a hover-only `<a class="moss-heading-anchor">#</a>` permalink to every heading; Matters' sanitizer kept the `#` text, so headings synced as e.g. "1.#". The anchor (web-only chrome) is now stripped during syndication. Verified against `server.matters.icu`.
 - Fixed: comments now download for articles syndicated with a Matters **short-link** URL (`https://matters.town/a/<shortHash>`), not only the canonical `https://matters.town/@user/<slug>-<shortHash>` form. Previously `extractShortHash` required a hyphen in the final path segment, so short-link articles were silently dropped from `scanLocalArticles` and never fetched comments. The two duplicate `extractShortHash` implementations (sync + downloader) are now one shared function in `domain.ts` that understands both forms; an unparseable syndicated URL is now logged instead of dropped silently.
-- Fixed: images, covers, and audio now upload to Matters correctly. Assets are uploaded by **bytes** read from the local build output (multipart `singleFileUpload`), not by URL. Matters' server cannot reliably fetch assets by URL from a deployed site (Caddy/moss-seta hosts return `UNABLE_TO_UPLOAD_FROM_URL`), and `embedaudio` rejects url-upload entirely — so previously images often broke and audio never uploaded. On upload failure, image/audio srcs fall back to the absolutized deployed URL so they still display. Verified end-to-end against `server.matters.icu`.
+- Fixed: images, covers, and audio now upload to Matters correctly. Assets are uploaded by **bytes** read from the local build output (multipart `singleFileUpload`), not by URL. Matters' server cannot reliably fetch assets by URL from a deployed site (sites behind Caddy return `UNABLE_TO_UPLOAD_FROM_URL`), and `embedaudio` rejects url-upload entirely — so previously images often broke and audio never uploaded. On upload failure, image/audio srcs fall back to the absolutized deployed URL so they still display. Verified end-to-end against `server.matters.icu`.
 - Fixed: audio embeds now syndicate to Matters at all. moss's `<audio class="moss-embed">` is rewritten into Matters' required `<figure class="audio">` shape (the only shape its sanitizer keeps; previously the entire `<audio>` was stripped to stray fallback text), then the audio bytes are uploaded via `embedaudio`.
 - Local-first comments: `uid` contract, env-derived Artalk server URL, tombstone reconcile, morph-proof preview stub.
 - Social data written to `.moss/data/social/`; stranded-comment recovery.
@@ -158,15 +158,15 @@ _Pending publish — cumulative since `1.1.2` (last released on main); full deta
 
 ### Added
 
-- Session-expiry handling across 7 implementation tasks (T1–T7):
-  - Decode JWT `exp` claim locally (T1).
-  - Tri-state session check with dead-token filtering and persisted nudge stamp (T2).
-  - Typed `MattersAuthError` from response bodies (T3).
-  - Pure trigger-aware auth router (T4).
-  - Trigger-aware auth routing, gated binding guard, honest receipts (T5).
-  - Mid-sync auth failure copy and tri-state syndicate gate (T6).
-  - Review fixes: cookie dead-token filter, `queryMode` reset, receipt copy (T6.5).
-  - Reconciled plugin version after rebase (T7).
+- Session-expiry handling across seven changes:
+  - Decode JWT `exp` claim locally.
+  - Tri-state session check with dead-token filtering and persisted nudge stamp.
+  - Typed `MattersAuthError` from response bodies.
+  - Pure trigger-aware auth router.
+  - Trigger-aware auth routing, gated binding guard, honest receipts.
+  - Mid-sync auth failure copy and tri-state syndicate gate.
+  - Review fixes: cookie dead-token filter, `queryMode` reset, receipt copy.
+  - Reconciled plugin version after rebase.
 - `MOSS_MATTERS_DOMAIN` env var to switch test/prod domain in-webview.
 - `MOSS_MATTERS_TEST_PROFILE` env var bypasses login in test builds.
 - moss-injected trigger context; terminated leaked background tasks.

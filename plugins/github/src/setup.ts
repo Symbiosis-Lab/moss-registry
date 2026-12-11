@@ -1,5 +1,5 @@
 /**
- * The publish setup gate's GitHub half (ADR-072).
+ * The publish setup gate's GitHub half.
  *
  * moss asks this before the publish starts, alongside the build, and draws
  * whatever comes back. What it replaces: a sign-in that happened halfway

@@ -1,5 +1,17 @@
 # Changelog — moss-plugin-ipfs
 
+## 0.1.6
+
+### Fixed
+
+- A Pinata token that Pinata rejects is forgotten, so the next publish asks you to connect again. Before, the rejected token stayed stored and every publish failed the same way.
+
+## 0.1.5
+
+### Changed
+
+- The icon is IPFS's own mark.
+
 ## 0.1.4
 
 ### Changed

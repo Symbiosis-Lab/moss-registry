@@ -4,10 +4,17 @@
 
 ### Changed
 
+- (`1.6.7`) The window where you choose a repository no longer holds your GitHub token or checks the name as you type. When the name is taken, the plugin says so as it creates the repository, and the window asks for another name.
+- (`1.6.7`) Each publish replaces the `gh-pages` branch instead of adding to it, so a page you take off your site is gone from the branch too. Earlier versions kept every publish in the branch's history, where anyone could still read a page you had taken off. The first publish with this version removes those earlier versions from the branch. GitHub may still show an old commit to someone who has its address for a while, and forks and clones of your repository keep their own copies. If something must be gone for good, ask GitHub Support to remove it, or delete the repository and publish to a new one. A publish still sends only the files that changed.
+- (`1.6.7`) If a rule on your repository forbids force pushes to `gh-pages`, publishing stops and says where to allow them on GitHub.
 - (`1.6.5`) The manifest lists the hosts the plugin contacts: `github.com`, `api.github.com`, `*.github.io` and the site's own address. moss refuses a plugin's request to any host it does not list.
 
 ### Fixed
 
+- (`1.6.6`) Publishing no longer shortens the history of your own git repository. If your site's folder is a git repository whose `origin` is the GitHub repository you publish to, earlier versions cut its history on your computer at each publish: `git log` ended at the last commit you had pushed. No commit was lost on GitHub. To bring the history back, run this once in the folder: `git fetch --unshallow origin`. If it answers "--unshallow on a complete repository does not make sense", your history was not cut. The plugin now works in a git directory of its own, which moss deletes after the publish, and only reads your repository's `origin`.
+- (`1.6.6`) A folder that is not a git repository still gets one, so that the next publish knows where to go, but it stays empty: it holds the address of the GitHub repository and no copy of your site.
+- (`1.6.6`) The commits on `gh-pages` are made in moss's name, never with the name and email address of your own git repository.
+- (`1.6.6`) When your repository's `origin` is missing or is not the GitHub repository you chose, the message says which command to run. The plugin no longer runs `rm`, and the manifest no longer requests it.
 - (`1.6.5`) Publishing sends only your built site. It no longer pushes your folder's own files to the repository's `main` branch after the site is live. Files an earlier version pushed there stay until you delete them from the repository. `DeployResult.commitSha` and the deployment's `commit_sha` metadata are removed, and the manifest no longer requests `sh` or `find`.
 - (`1.6.4`) Publishing no longer fails for people whose git signs every commit with a key held in their SSH agent. The deploy commits moss makes are left unsigned, since moss no longer hands a plugin's programs your SSH agent.
 - (`1.6.4`) Publishing reads the copy of your site that moss sets aside for the publish, so a build or cleanup that runs meanwhile can no longer change what goes to GitHub Pages; if that copy loses a file, nothing is pushed and the publish says so. Publishing also stops touching your folder's own git staging area. Needs moss 0.15.20 or newer.
@@ -48,7 +55,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-- Fixed (`1.5.1`): deploy from the active build generation instead of the now-permanently-empty `.moss/build/site/` (generations model). The plugin resolves `.moss/build/current` via `readlink`, derives the generation ID, and runs `git add` / `git write-tree --prefix` against `.moss/build/generations/<id>/`; the generated GitHub Actions workflow template now uploads from `.moss/build/current`. New exported `resolveCurrentGenDir()`. (#816)
+- Fixed (`1.5.1`): deploy from the active build generation instead of the now-permanently-empty `.moss/build/site/` (generations model). The plugin resolves `.moss/build/current` via `readlink`, derives the generation ID, and runs `git add` / `git write-tree --prefix` against `.moss/build/generations/<id>/`; the generated GitHub Actions workflow template now uploads from `.moss/build/current`. New exported `resolveCurrentGenDir()`.
 - README / public-mirror documentation refresh.
 
 ## [1.5.0] - 2026-04-20

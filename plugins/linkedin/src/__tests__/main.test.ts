@@ -444,6 +444,19 @@ describe("login", () => {
     expect(site.asked).toHaveLength(1);
   });
 
+  it("opens the panel for a kept li_at whose JSESSIONID a restart dropped, and reads the member once LinkedIn issues a new one", async () => {
+    site.jar = () => signedIn().filter((c) => c.name !== "JSESSIONID");
+    const r = await signIn(async (tick) => {
+      expect(panel.opened).toEqual([SIGN_IN]);
+      await tick();
+      expect(site.asked).toEqual([]);
+      site.jar = () => signedIn();
+      await tick();
+    });
+    expect(r).toEqual({ success: true, message: "Signed in to LinkedIn as @ada-lovelace" });
+    expect(site.asked).toHaveLength(1);
+  });
+
   it("takes closing the panel as a dismissal, and records no member", async () => {
     let close!: () => void;
     const closed = new Promise((resolve) => { close = () => resolve({ type: "user" }); });
@@ -506,11 +519,6 @@ describe("login", () => {
     expect(site.asked).toHaveLength(2);
   });
 
-  it("sends nothing when the session has no JSESSIONID to answer LinkedIn's CSRF check", async () => {
-    site.jar = () => [{ name: "li_at", value: "AQEDAT" }];
-    expect(await login({})).toEqual({ success: false, message: "Sign-in to LinkedIn failed: LinkedIn's session has no JSESSIONID" });
-    expect(site.asked).toEqual([]);
-  });
 });
 
 describe("copy_account", () => {

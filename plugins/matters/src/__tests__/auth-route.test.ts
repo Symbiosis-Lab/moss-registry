@@ -15,7 +15,7 @@ describe("isUserPresent", () => {
 });
 
 describe("resolveAuthRoute", () => {
-  // Full table from the design spec §3.3.
+  // The full routing table.
   it.each([
     // state      trigger             hasUserName  expected
     ["valid",    "background",        true,        "proceed"],

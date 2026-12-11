@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+- Signing in again after quitting moss opens LinkedIn and finishes on its own, without typing your password, when LinkedIn still remembers you. It used to stop with "LinkedIn's session has no JSESSIONID".
+
 ## 0.4.0
 
 - Pictures arrive in a LinkedIn article. They go in as part of the article, which LinkedIn copies from your site, so there are no more 15-second waits per picture.

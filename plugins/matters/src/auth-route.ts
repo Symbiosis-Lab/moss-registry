@@ -2,7 +2,7 @@
  * Pure auth-routing decision for the process hook.
  *
  * Inputs: the tri-state session check (api.ts getSessionState), moss's
- * trigger stamp (ADR-015, snake_case; absent ⇒ "background"), and whether a
+ * trigger stamp (snake_case; absent ⇒ "background"), and whether a
  * userName is saved in config (enables public-mode import).
  *
  * Invariant: background NEVER opens a login window. A quiet rebuild popping
