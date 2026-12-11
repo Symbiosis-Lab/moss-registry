@@ -6,7 +6,7 @@
   "line": "A directory of places, with a map and a form for new entries.",
   "credit": "Filled with the settlement houses of the Handbook of Settlements, 1911.",
   "language": "en",
-  "min_moss_version": "0.15.36",
+  "min_moss_version": "0.15.35",
   "order": 40,
   "tour": [
     {

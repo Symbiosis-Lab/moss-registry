@@ -14,7 +14,7 @@ The home page picture is a 1900s postcard of Hull-House, Chicago (V. O. Hammon P
 
 ## What it needs from moss
 
-The fields, terms, places map and counts are in released moss. The bars (`style:bars`) and the contribution inbox (`[forms.<name>] key`, `Inbox/`) arrive with 0.15.36, which is the `min_moss_version`. A request form with no `[services.forms] endpoint` builds clean under `--strict` from that release: the build notes the form is left off the published pages until an endpoint is set or the site is on moss hosting.
+The fields, terms, places map and counts are in released moss. The bars (`style:bars`) and the contribution inbox (`[forms.<name>] key`, `Inbox/`) arrive with 0.15.35, which is the `min_moss_version`. A request form with no `[services.forms] endpoint` builds clean under `--strict` from that release: the build notes the form is left off the published pages until an endpoint is set or the site is on moss hosting.
 
 ## What was left out
 
