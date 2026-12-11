@@ -1,9 +1,38 @@
-# @symbiosis-lab/moss-plugin-onionpress
+# OnionPress
 
-> Publish moss sites to a self-hosted OnionPress (.onion) receiver.
+[简体中文](README.zh-hans.md) · [繁體中文](README.zh-hant.md)
 
-[![license](https://img.shields.io/badge/license-MIT-blue.svg)](../LICENSE)
-[![status](https://img.shields.io/badge/status-experimental-orange)](../README.md#stability)
+Your own Mac puts your site on Tor, where people read it with [Tor Browser](https://www.torproject.org/download/).
+
+## Turn it on
+
+OnionPress is in preview. To see it in moss, press the gear <picture><source media="(prefers-color-scheme: dark)" srcset="images/channel-bar-ico-settings.dark.png"><img src="images/channel-bar-ico-settings.light.png" alt="" width="18" height="18"></picture>, then **App Settings**, and turn on **Preview features**.
+
+You need a Mac with Apple silicon. You don't need an account.
+
+Press the gear, open **Host** under **Publishing**, press **Add a host…**, then **OnionPress**. moss downloads OnionPress and starts it. When that's done, press **Publish** <picture><source media="(prefers-color-scheme: dark)" srcset="images/channel-bar-ico-publish.dark.png"><img src="images/channel-bar-ico-publish.light.png" alt="" width="18" height="18"></picture>. Type an onion name and press **Claim & Publish**, or press **Publish without a name**.
+
+Your site is online while your Mac is awake and OnionPress is running.
+
+## Your address
+
+Your site gets a long address that ends in `.onion`. With a name, you also get a short link that leads to it, such as `onionpress.org/yourname`. To add a name later, press the gear and then **Claim a name**, beside **Onion address**.
+
+Your own domain doesn't work on Tor.
+
+## What doesn't work there
+
+[Subscribing](https://mosspub.com/docs/your-readers/subscribers/), [Forms](https://mosspub.com/docs/your-readers/forms/), [Comments](https://mosspub.com/docs/your-readers/comments/), [visit counts](https://mosspub.com/docs/data-and-privacy/analytics/) and [Members-only pages](https://mosspub.com/docs/your-readers/members/) don't work on a Tor site.
+
+## When you stop using it
+
+Your site stays on Tor as long as OnionPress runs on your Mac. To take it down, quit OnionPress from its icon in the menu bar. Visitors may then see a copy kept by the Internet Archive.
+
+Something else doesn't work? [Tell us](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=bug_report.yml&plugin=OnionPress).
+
+## For developers
+
+The package is `@symbiosis-lab/moss-plugin-onionpress`.
 
 A moss deploy plugin that hands the sealed build generation to a locally-running
 [OnionPress](https://github.com/Symbiosis-Lab) receiver, which serves it as a Tor
@@ -64,4 +93,4 @@ This plugin is 0.x. APIs may change between minor versions until 1.0.
 
 ## License
 
-MIT — see [LICENSE](../LICENSE).
+MIT — see [LICENSE](../../LICENSE).
