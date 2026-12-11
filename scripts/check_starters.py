@@ -200,13 +200,14 @@ def check_build(moss, sid, starter, manifest, errors):
             tail = (r.stdout + r.stderr).strip().splitlines()[-8:]
             errors.append("moss build --strict failed:\n    " + "\n    ".join(tail))
             return
-        out = None
-        for cand in (".moss/build.nosync/current", ".moss/build/current"):
-            if (copy / cand).is_dir():
-                out = copy / cand
-                break
+        # Older moss builds into the folder; newer moss builds outside it and
+        # prints `Output: <dir>`.
+        printed = re.findall(r"^Output: (.+)$", r.stdout + r.stderr, re.MULTILINE)
+        cands = [copy / ".moss/build.nosync/current", copy / ".moss/build/current"]
+        cands += [Path(p.strip()) for p in printed[-1:]]
+        out = next((c for c in cands if c.is_dir()), None)
         if out is None:
-            errors.append("moss build produced no .moss/build*/current directory")
+            errors.append("moss build produced no build directory")
             return
         for stop in manifest["tour"]:
             if not tour_target(out, stop["path"]).is_file():

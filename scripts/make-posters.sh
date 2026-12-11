@@ -23,10 +23,14 @@ site="$repo_root/starters/$id/site"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 cp -R "$site" "$scratch/site"
-"$MOSS" build "$scratch/site" --strict >/dev/null
+log=$("$MOSS" build "$scratch/site" --strict 2>&1)
 
+# Older moss builds into the folder; newer moss builds outside it and prints
+# `Output: <dir>`. A missing directory would screenshot a 404 page.
 built="$scratch/site/.moss/build.nosync/current"
 [[ -d "$built" ]] || built="$scratch/site/.moss/build/current"
+[[ -d "$built" ]] || built=$(sed -n 's/^Output: //p' <<<"$log" | tail -1)
+[[ -d "$built" ]] || { echo "make-posters: cannot find the built site" >&2; exit 1; }
 
 mkdir -p "$scratch/png" "$repo_root/starters/$id/posters"
 node "$repo_root/scripts/make-posters.cjs" "$built" "$scratch/png"
