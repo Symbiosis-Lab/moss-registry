@@ -17,6 +17,7 @@ title = "Activities"
 line = true
 
 [fields.city]
+type = "text"
 label = "City"
 
 [fields.affiliation]
@@ -55,5 +56,5 @@ title = "title"
 
 [fields.deck]
 type = "group"
-of = ["founded"]
+of = ["city", "founded"]
 place = "subtitle"
