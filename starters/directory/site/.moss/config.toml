@@ -2,6 +2,7 @@
 header = "nav"
 lang = "en"
 locator = "align-right"
+children_count = "{n} house|{n} houses"
 
 [terms.cities]
 type = "place"
