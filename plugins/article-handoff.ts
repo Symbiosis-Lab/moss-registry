@@ -157,6 +157,14 @@ export async function noteDraft<T>(files: DraftFiles, id: string, note: T): Prom
   await files.writePluginFile(DRAFTS, JSON.stringify({ ...all, [id]: { ...all[id], ...note } }, null, 2));
 }
 
+/** Drops what was noted of a draft that is gone, so a later draft that reuses nothing of it starts clean. */
+export async function forgetDraft(files: DraftFiles, id: string): Promise<void> {
+  const all = await draftNotes(files);
+  if (!(id in all)) return;
+  delete all[id];
+  await files.writePluginFile(DRAFTS, JSON.stringify(all, null, 2));
+}
+
 /** A draft made or written through the network's calls. `complete`: it already holds the whole article but for `missing`, so the panel only opens it. */
 export interface Draft {
   id: string;
@@ -663,7 +671,10 @@ export async function updateArticle(
   if (!previous) return { success: false, message: `${editor.name}: no draft is recorded for this copy`, copy: {} };
   if (gone) {
     try {
-      if (await gone(previous)) return { success: true, copy: { absent: true } };
+      if (await gone(previous)) {
+        if (api.files) await forgetDraft(api.files, previous.id).catch(() => {});
+        return { success: true, copy: { absent: true } };
+      }
     } catch (e) {
       return { success: false, message: `${editor.name}: could not tell whether the draft is still there: ${e instanceof Error ? e.message : e}`, copy: {} };
     }
@@ -704,7 +715,10 @@ export async function updateArticle(
     }),
   ).finally(stop);
   if (failed) return failed;
-  if (noEditor && shape.noEditorIsGone) return { success: true, copy: { absent: true } };
+  if (noEditor && shape.noEditorIsGone) {
+    if (api.files) await forgetDraft(api.files, previous.id).catch((e) => console.warn(`${editor.name}: gone draft's note not dropped: ${e instanceof Error ? e.message : e}`));
+    return { success: true, copy: { absent: true } };
+  }
   if (!refilled) return asItWas;
   return handoffResult(previous.url, previous.id, missing);
 }

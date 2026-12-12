@@ -304,6 +304,14 @@ describe("an article", () => {
       expect(await again()).toEqual({ success: true, copy: { absent: true } });
     }, 20000);
 
+    it("forgets what it noted of a draft it says is gone", async () => {
+      fakeLinkedin();
+      site.files["drafts.json"] = JSON.stringify({ "75": { cover: "abc" }, "76": { cover: "def" } });
+      site.fill = async () => ({ result: "no-editor", placed: 0, missing: [], url: previous.url });
+      expect(await again()).toEqual({ success: true, copy: { absent: true } });
+      expect(JSON.parse(site.files["drafts.json"])).toEqual({ "76": { cover: "def" } });
+    }, 20000);
+
     it("leaves the draft as it was when the fill throws", async () => {
       fakeLinkedin();
       site.fill = async () => {

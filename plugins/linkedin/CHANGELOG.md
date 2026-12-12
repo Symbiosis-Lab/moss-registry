@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.15
+
+- A draft LinkedIn no longer has is forgotten, with what the plugin noted of it, when moss finds it gone; moss then makes a fresh draft in the same send, with no Try again.
+
 ## 0.4.14
 
 - Publishing an update to an article whose LinkedIn draft was deleted no longer ends having done nothing: moss says the draft is gone, and Try again fills a fresh one. A fill that fails on the way, or a panel closed early, still leaves the draft as it was.
