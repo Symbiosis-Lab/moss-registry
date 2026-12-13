@@ -9,7 +9,7 @@
  * - publish_copy: posts copies of the site's posts to Matters after a publish
  *
  * Requirements:
- * - moss binary with --wait-plugins support (v0.3.1+)
+ * - moss binary (MOSS_BINARY, else `moss` on PATH)
  * - Plugin built (npm run build)
  * - Display server available (xvfb-run on Linux CI)
  *
@@ -25,9 +25,6 @@ import * as os from "os";
 
 // Path to the moss binary: the MOSS_BINARY env var, else `moss` on PATH
 const MOSS_BINARY = process.env.MOSS_BINARY || "moss";
-
-// Check if --wait-plugins is supported (v0.3.1+)
-let HAS_WAIT_PLUGINS = false;
 
 // Path to plugin dist
 const PLUGIN_DIST = path.join(__dirname, "../dist");
@@ -168,6 +165,13 @@ function runMoss(
   });
 }
 
+/** The folder `moss build --json` reports it built into. */
+function builtSite(stdout: string): string {
+  const line = stdout.split("\n").find((l) => l.startsWith('{"output"'));
+  if (!line) throw new Error(`moss build --json printed no output line:\n${stdout}`);
+  return JSON.parse(line).output;
+}
+
 describe("Matters Plugin E2E Tests", () => {
   beforeAll(async () => {
     // Verify moss binary exists
@@ -197,10 +201,6 @@ describe("Matters Plugin E2E Tests", () => {
 
     // Create temp directory
     testDir = fs.mkdtempSync(path.join(os.tmpdir(), "moss-matters-e2e-"));
-
-    // Check if --wait-plugins is supported
-    const { stdout } = await runMoss(["--help"]);
-    HAS_WAIT_PLUGINS = stdout.includes("--wait-plugins");
   });
 
   afterAll(() => {
@@ -246,7 +246,7 @@ describe("Matters Plugin E2E Tests", () => {
    * and continue with the build (or show auth prompt).
    */
   describe("Process hook (with --wait-plugins)", () => {
-    it.skipIf(!HAS_WAIT_PLUGINS)(
+    it(
       "builds with matters plugin - handles missing auth gracefully",
       async () => {
         const fixture = createFixture({
@@ -265,7 +265,7 @@ Hello from my blog!
 
         // Build with plugins - process hook will run
         const { stdout, stderr, code } = await runMoss(
-          ["build", fixture, "--wait-plugins"],
+          ["build", fixture, "--wait-plugins", "--allow-plugins", "--json"],
           { timeout: 60000 }
         );
 
@@ -275,18 +275,14 @@ Hello from my blog!
         // The site should be generated regardless of Matters sync status
         expect(code).toBe(0);
 
-        // Site should be created
-        const siteDir = path.join(fixture, ".moss", "site");
-        expect(fs.existsSync(siteDir)).toBe(true);
+        expect(fs.existsSync(path.join(builtSite(stdout), "index.html"))).toBe(true);
 
-        // Output should mention Matters or process hook activity
-        // Could be auth prompt, sync status, or graceful skip
-        // The exact message depends on plugin behavior
-        expect(output).toMatch(/matters|process|sync|compil/i);
+        // The plugin's process hook ran and ended without an account
+        expect(output).toContain("[plugin matters] process done");
       }
     );
 
-    it.skipIf(!HAS_WAIT_PLUGINS)(
+    it(
       "shows waiting messages for process hook",
       async () => {
         const fixture = createFixture({
@@ -297,14 +293,14 @@ Hello from my blog!
         });
 
         const { stdout, stderr, code } = await runMoss(
-          ["build", fixture, "--wait-plugins"],
+          ["build", fixture, "--wait-plugins", "--allow-plugins", "--json"],
           { timeout: 60000 }
         );
 
         const output = stdout + stderr;
 
-        // Should show hook waiting messages (from --wait-plugins)
-        expect(output).toMatch(/waiting|hook|before_build|process/i);
+        expect(code).toBe(0);
+        expect(output).toContain("Waiting for plugin process hooks");
       }
     );
   });
@@ -315,7 +311,7 @@ Hello from my blog!
    * Tests that the plugin doesn't break normal build flow.
    */
   describe("Build integration", () => {
-    it.skipIf(!HAS_WAIT_PLUGINS)(
+    it(
       "build completes when the Matters plugin has no account",
       async () => {
         const fixture = createFixture({
@@ -327,16 +323,14 @@ Hello from my blog!
         });
 
         const { stdout, stderr, code } = await runMoss(
-          ["build", fixture, "--wait-plugins"],
+          ["build", fixture, "--wait-plugins", "--allow-plugins", "--json"],
           { timeout: 60000 }
         );
 
         // Build should still complete successfully
         expect(code).toBe(0);
 
-        // Site should be generated
-        const siteDir = path.join(fixture, ".moss", "site");
-        expect(fs.existsSync(siteDir)).toBe(true);
+        expect(fs.existsSync(path.join(builtSite(stdout), "index.html"))).toBe(true);
       }
     );
   });
