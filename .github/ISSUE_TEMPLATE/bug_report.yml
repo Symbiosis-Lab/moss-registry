@@ -1,55 +1,37 @@
-name: Bug report
-description: Report a bug in a moss plugin
+name: A problem with a plugin
+description: A plugin you added to moss doesn't do what it should.
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to file a bug report.
-        For questions or general discussion, use [Discussions](../discussions) instead.
-  - type: dropdown
+        **Everyone can read this.** Leave out passwords and keys, the names and addresses of your readers, and anything from a private folder. If you can't explain the problem without them, write to hi@symbiosis-lab.org instead.
+
+        GitHub tells you when someone answers. 可以用中文写。
+  - type: input
     id: plugin
     attributes:
       label: Which plugin?
-      options:
-        - github
-        - matters
-        - douban
-        - linkedin
-        - substack
-        - x
-        - xiaohongshu
-        - other
+      placeholder: Mastodon
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw. You can drop pictures of the screen here.
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: Plugin version
-      placeholder: "e.g. 1.5.1"
+      label: Which versions, on which computer?
+      description: "The plugin's version is in its settings. The version of moss: on a Mac, the moss menu, then About moss; on Windows and Linux, App Settings; in a terminal, `moss --version`."
+      placeholder: Mastodon 0.3.1, moss 0.15.30, macOS 15.2
     validations:
       required: true
   - type: input
-    id: node
+    id: logs
     attributes:
-      label: Node version
-      placeholder: "node --version"
-  - type: textarea
-    id: what-happened
-    attributes:
-      label: What happened?
-      description: Describe the bug.
-    validations:
-      required: true
-  - type: textarea
-    id: reproduction
-    attributes:
-      label: Minimal reproduction
-      description: Smallest code that triggers the bug.
-      render: typescript
-  - type: textarea
-    id: expected
-    attributes:
-      label: Expected behavior
-    validations:
-      required: true
+      label: Log number
+      description: "On a Mac, choose Send Logs in the moss menu. For a few seconds moss shows a number that starts with LOG. With it we can find what moss recorded."

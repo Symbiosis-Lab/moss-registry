@@ -495,7 +495,7 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy-again.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -516,12 +516,29 @@ jobs:
 
       - uses: actions/configure-pages@v5
 
+      # Named for the attempt: a re-run keeps the earlier attempt's artifact,
+      # and deploy-pages refuses to choose between two of one name.
       - uses: actions/upload-pages-artifact@v3
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: public
 
+      # GitHub can list a run's artifacts without the one just uploaded, and
+      # deploy-pages looks only once.
       - id: deploy
+        continue-on-error: true
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 30
+
+      - id: deploy-again
+        if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
 
       # A second address for the same files: moss reads
       # releases/latest/download/{index,revoked}.json(.minisig) when Pages is

@@ -12,10 +12,6 @@ import {
   pluginFileExists,
 } from "@symbiosis-lab/moss-api";
 
-// ============================================================================
-// Types
-// ============================================================================
-
 /**
  * Plugin configuration stored in config.json
  */
@@ -36,10 +32,6 @@ export interface MattersPluginConfig {
   /** Override Matters domain (default: "matters.town", test: "matters.icu") */
   domain?: string;
 }
-
-// ============================================================================
-// Functions
-// ============================================================================
 
 /**
  * Read plugin configuration from storage

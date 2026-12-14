@@ -104,6 +104,28 @@ test("the deploy job runs only after a successful sign, and checks signatures be
   assert.ok(check !== -1 && pages !== -1 && check < pages);
 });
 
+/** The deploy job's steps that use `action`, each as its lines. */
+function deploySteps(action) {
+  const lines = job("deploy");
+  const starts = lines.flatMap((l, i) => (l.startsWith("      - ") ? [i] : []));
+  return starts.map((s) => [lines[s], ...block(lines, s, 6)].map((l) => l.trim().replace(/^- /, ""))).filter((s) => s.some((l) => l.startsWith(`uses: ${action}@`)));
+}
+
+test("a re-run deploys its own artifact, not one of two with the same name", () => {
+  const [upload] = deploySteps("actions/upload-pages-artifact");
+  const name = upload.find((l) => l.startsWith("name: "))?.slice("name: ".length);
+  assert.match(name ?? "", /\$\{\{ github\.run_attempt \}\}/);
+  for (const deploy of deploySteps("actions/deploy-pages")) assert.ok(deploy.includes(`artifact_name: ${name}`));
+});
+
+test("a deploy that fails is tried once more, and a second failure fails the job", () => {
+  const [first, second, ...more] = deploySteps("actions/deploy-pages");
+  assert.ok(first.includes("id: deploy") && first.includes("continue-on-error: true"));
+  assert.ok(second?.includes("if: steps.deploy.outcome == 'failure'"));
+  assert.ok(!second.some((l) => l.startsWith("continue-on-error")));
+  assert.deepEqual(more, []);
+});
+
 test("a scheduled run cuts no releases, so a plugin that will not build cannot stop the re-signing", () => {
   for (const name of ["release", "starters", "native-plan"]) {
     assert.ok(job(name).includes("    if: github.event_name != 'schedule'"), name);

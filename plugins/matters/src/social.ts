@@ -36,28 +36,20 @@ import type {
   MattersAppreciation,
 } from "./types";
 
-// ============================================================================
-// Constants
-// ============================================================================
-
 /** Canonical path: written and read by both the plugin and moss readers. */
 const SOCIAL_FILE_PATH = ".moss/data/social/matters.json";
 
 /**
- * Legacy path written by plugin versions prior to commit 3436fd636 (Apr 8).
- * moss readers moved to .moss/data/social/ but the plugin continued writing
- * the old path — see issue #793.  reconcileLegacySocialData() detects this
+ * Legacy path written by older plugin versions: moss readers moved to
+ * .moss/data/social/ but the plugin kept writing the old path.
+ * reconcileLegacySocialData() detects this
  * file, merges it into SOCIAL_FILE_PATH, and renames it to
  * LEGACY_SOCIAL_FILE_MIGRATED so the one-time migration is idempotent.
  */
 const LEGACY_SOCIAL_FILE_PATH = ".moss/social/matters.json";
 const LEGACY_SOCIAL_FILE_MIGRATED = ".moss/social/matters.json.migrated-bak";
-// 1.1.0 = per-comment `source` (moss docs/reference/social-data-standard.md).
+// 1.1.0 = per-comment `source` (moss's social-data standard).
 const SCHEMA_VERSION = "1.1.0";
-
-// ============================================================================
-// Legacy Migration
-// ============================================================================
 
 /**
  * Merge comments from legacy into current, deduped by ID.
@@ -181,7 +173,7 @@ export async function reconcileLegacySocialData(
       updatedAt: new Date().toISOString(),
       articles: {},
       _migrated: true,
-      _note: "Data moved to .moss/data/social/matters.json (issue #793)",
+      _note: "Data moved to .moss/data/social/matters.json",
     }, null, 2);
     await writeFile(LEGACY_SOCIAL_FILE_PATH, stub);
   } catch {
@@ -191,10 +183,6 @@ export async function reconcileLegacySocialData(
   console.log(`[matters] Legacy reconcile complete: ${Object.keys(legacyData.articles).length} entries merged`);
   return true;
 }
-
-// ============================================================================
-// Core Functions
-// ============================================================================
 
 /**
  * Create an empty social data structure
@@ -270,9 +258,7 @@ export async function saveSocialData(data: MattersSocialData): Promise<void> {
   }
 }
 
-// ============================================================================
 // Merge Functions
-// ============================================================================
 
 /**
  * Merge comments using upsert semantics (by ID)
@@ -377,10 +363,6 @@ export function mergeSocialData(
 
   return data;
 }
-
-// ============================================================================
-// Helper Functions
-// ============================================================================
 
 /**
  * Get social data for a specific article

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { classifyRequirement, nativeBuildMatrix, networkProblems, pluginKind } from "./registry-rules.mjs";
+import { classifyRequirement, nativeBuildMatrix, networkProblems, pluginKind, signsIn } from "./registry-rules.mjs";
 
 test("a named grant carries the binary it grants", () => {
   assert.deepEqual(classifyRequirement("execute_binary:git"), { kind: "named", binary: "git" });
@@ -80,4 +80,11 @@ test("a portless public host is still any port", () => {
 test("the README names a ported host without its port", () => {
   assert.deepEqual(hostsProblems(["127.0.0.1:5001", "[::1]:5001"], "the local node at 127.0.0.1 and ::1"), []);
   assert.match(hostsProblems(["api.example.com:8443"], "nothing here").join(), /does not mention api\.example\.com/);
+});
+
+test("only a channel that declares a login signs in", () => {
+  assert.equal(signsIn({ contributes: { channel: { login: true } } }), true);
+  for (const m of [null, {}, { contributes: { channel: {} } }, { contributes: { channel: { login: false } }, login: true }]) {
+    assert.equal(signsIn(m), false);
+  }
 });

@@ -2,7 +2,7 @@
  * Integration tests for social data storage
  *
  * These tests verify the complete flow of loading, merging, and saving social data
- * to ensure the .moss/data/social/matters.json file is created correctly (issue #793).
+ * to ensure the .moss/data/social/matters.json file is created correctly.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
@@ -378,7 +378,7 @@ describe("Social Data Integration", () => {
 
       expect(file).toBeDefined();
 
-      // Verify the path structure (moved to .moss/data/social/ in issue #793)
+      // Verify the path structure (moved to .moss/data/social/)
       expect(expectedPath).toContain("/.moss/data/social/");
       expect(expectedPath.endsWith("/matters.json")).toBe(true);
     });

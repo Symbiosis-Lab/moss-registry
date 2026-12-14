@@ -17,10 +17,6 @@ export type {
   DnsRecord,
 } from "@symbiosis-lab/moss-api";
 
-// ============================================================================
-// GitHub OAuth Device Flow Types
-// ============================================================================
-
 /**
  * Response from GitHub's device code endpoint
  * POST https://github.com/login/device/code

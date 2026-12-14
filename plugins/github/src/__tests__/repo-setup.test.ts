@@ -48,7 +48,8 @@ const mockCheckRepoExists = vi.fn();
 const mockCreateRepository = vi.fn();
 const mockGetRepoSshUrl = vi.fn();
 
-vi.mock("../github-api", () => ({
+vi.mock("../github-api", async (importActual) => ({
+  RepoNameTakenError: (await importActual<typeof import("../github-api")>()).RepoNameTakenError,
   getAuthenticatedUser: (token: string) => mockGetAuthenticatedUser(token),
   checkRepoExists: (owner: string, name: string, token: string) => mockCheckRepoExists(owner, name, token),
   createRepository: (name: string, token: string, description?: string) => mockCreateRepository(name, token, description),
@@ -223,7 +224,7 @@ describe("ensureGitHubRepo", () => {
       expect(mockOnEvent).toBeDefined();
     });
 
-    it("includes repo name input with availability check in custom-domain card", async () => {
+    it("holds no token in the window and asks GitHub nothing from it", async () => {
       // Root repo EXISTS
       mockCheckRepoExists.mockResolvedValue(true);
 
@@ -243,9 +244,32 @@ describe("ensureGitHubRepo", () => {
       expect(html).toContain('autocorrect="off"');
       expect(html).toContain('spellcheck="false"');
 
-      // Should have availability check logic
-      expect(html).toContain("api.github.com/repos");
+      expect(html).not.toContain("test-token");
+      expect(html).not.toMatch(/fetch\(|XMLHttpRequest|api\.github\.com/);
     });
+
+    it("brings the window back with a name GitHub reports as taken when the plugin creates it", async () => {
+      const { RepoNameTakenError } = await vi.importActual<typeof import("../github-api")>("../github-api");
+      mockCheckRepoExists.mockResolvedValue(true);
+      const names = ["notes", "my-notes"];
+      mockOnEvent.mockImplementation(async (eventName: string, handler: (payload: unknown) => void) => {
+        const repoName = names.shift();
+        if (eventName === "github:deploy-choice" && repoName) setTimeout(() => handler({ action: "custom-domain", repoName }), 10);
+        return vi.fn();
+      });
+      mockCreateRepository
+        .mockRejectedValueOnce(new RepoNameTakenError("notes"))
+        .mockResolvedValueOnce({ name: "my-notes", fullName: "testuser/my-notes", sshUrl: "git@github.com:testuser/my-notes.git" });
+
+      const result = await ensureGitHubRepo("test-token");
+
+      expect(mockCreateRepository.mock.calls.map(([name]) => name)).toEqual(["notes", "my-notes"]);
+      const second = mockOpenBrowserWithHtml.mock.calls[1][0] as string;
+      expect(second).toContain('value="notes"');
+      expect(second).toContain("github.com/testuser/notes already exists. Choose another name.");
+      expect(second).not.toContain("test-token");
+      expect(result).toEqual({ name: "my-notes", sshUrl: "git@github.com:testuser/my-notes.git", fullName: "testuser/my-notes" });
+    }, 10000);
   });
 
   /**

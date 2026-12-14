@@ -57,7 +57,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   readPluginFile: vi.fn(),
   writePluginFile: vi.fn().mockResolvedValue(undefined),
   pluginFileExists: vi.fn(),
-  // T8a escape hatch — undefined = no test profile = production path.
+  // Test-profile escape hatch — undefined = no test profile = production path.
   getPluginEnvVar: vi.fn().mockResolvedValue(undefined),
   // clearPluginCookies — kept for the @symbiosis-lab/moss-api mock surface
   // (credential.ts uses it, but credential is fully mocked below).

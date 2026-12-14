@@ -241,9 +241,8 @@ const cookie = (cookies: Cookie[], name: string) => cookies.find((c) => c.name =
  */
 async function me(cookies: Cookie[]): Promise<{ boundUserName?: string; boundUserId: string; boundUserHandle: string }> {
   const session = cookie(cookies, "li_at")!;
-  const jsession = cookie(cookies, "JSESSIONID");
   // LinkedIn takes the JSESSIONID value, unquoted, as the CSRF token.
-  if (!jsession) throw new Error("LinkedIn's session has no JSESSIONID");
+  const jsession = cookie(cookies, "JSESSIONID")!;
   const r = await httpGet(ME, {
     headers: { cookie: `li_at=${session}; JSESSIONID=${jsession}`, "csrf-token": jsession.replace(/^"|"$/g, ""), accept: "application/json", "x-restli-protocol-version": "2.0.0" },
   });

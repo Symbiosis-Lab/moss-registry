@@ -210,7 +210,7 @@ describe("deploy — failed upload aborts before commit", () => {
 });
 
 // ============================================================================
-// Reachability confirmation (moss#917)
+// Reachability confirmation
 // ============================================================================
 
 describe("deploy — reachability confirmation", () => {
@@ -232,7 +232,7 @@ describe("deploy — reachability confirmation", () => {
 
   it("reports not-live in the metadata when OnionHeaven answered instead of the site", async () => {
     // `takeover` means OnionHeaven answered, not the site: a 302 to a Wayback
-    // snapshot that predates the post the user just published (moss#917).
+    // snapshot that predates the post the user just published.
     // The verdict travels as data; moss's pipeline decides what (if anything)
     // to say about it, with fresher evidence than this bounded poll.
     mockWaitForReachability.mockResolvedValue({ reachable: false, httpCode: "takeover" });

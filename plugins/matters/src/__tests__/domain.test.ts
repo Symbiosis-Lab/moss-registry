@@ -328,11 +328,11 @@ describe("extractShortHash", () => {
   it("returns null for collection URLs (never mistakes a collection for an article)", () => {
     // No hyphen in the id — falls through hyphen parsing anyway
     expect(
-      extractShortHash("https://matters.town/@guo/collections/Q29sbGVjdGlvbjo0ODQx")
+      extractShortHash("https://matters.town/@alice/collections/Q29sbGVjdGlvbjo0ODQx")
     ).toBe(null);
     // Hyphen INSIDE the id (URL-safe base64) — must not yield a bogus shortHash
     expect(
-      extractShortHash("https://matters.town/@guo/collections/abc-def")
+      extractShortHash("https://matters.town/@alice/collections/abc-def")
     ).toBe(null);
   });
 });

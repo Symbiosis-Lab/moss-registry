@@ -1,8 +1,43 @@
-# @symbiosis-lab/moss-plugin-ipfs
+# IPFS
 
-> Publish moss sites to IPFS.
+[简体中文](README.zh-hans.md) · [繁體中文](README.zh-hant.md)
 
-[![license](https://img.shields.io/badge/license-MIT-blue.svg)](../../LICENSE)
+moss puts your site on IPFS, a network where anyone can keep a copy of it and pass it on.
+
+## Turn it on
+
+IPFS is in preview. To see it in moss, press the gear <picture><source media="(prefers-color-scheme: dark)" srcset="images/channel-bar-ico-settings.dark.png"><img src="images/channel-bar-ico-settings.light.png" alt="" width="18" height="18"></picture>, then **App Settings**, and turn on **Preview features**.
+
+You need an account at [Pinata](https://pinata.cloud), which keeps your site online.
+
+Press the gear, open **Host** under **Publishing**, press **Add a host…**, then **IPFS**. Press **Publish** <picture><source media="(prefers-color-scheme: dark)" srcset="images/channel-bar-ico-publish.dark.png"><img src="images/channel-bar-ico-publish.light.png" alt="" width="18" height="18"></picture>. moss asks for a key: at Pinata, open **API Keys**, press **New Key**, and copy the JWT. Paste it in moss and press **Save & Deploy**.
+
+## Use your own computer instead
+
+Install [IPFS Desktop](https://docs.ipfs.tech/install/ipfs-desktop/) and open it. In moss, press the gear and type `local` in **IPFS Provider**, under **Host**. Your site is then online only while your computer is on and IPFS is running.
+
+## Your address
+
+After the first publish, moss lists the links to your site. Share the one at **dweb.link**.
+
+Every publish that changes something gives your site a new address. The old address goes on showing the old version.
+
+Your own domain doesn't work with IPFS yet.
+
+## What doesn't work there
+
+- [Subscribing](https://mosspub.com/docs/your-readers/subscribers/), [Forms](https://mosspub.com/docs/your-readers/forms/), [Comments](https://mosspub.com/docs/your-readers/comments/) and [visit counts](https://mosspub.com/docs/data-and-privacy/analytics/).
+- [Members-only pages](https://mosspub.com/docs/your-readers/members/): everyone sees only the public part.
+
+## When you stop using it
+
+Your site stays on IPFS. Delete its files at Pinata, one for each time you published. If someone else has kept a copy, it stays online.
+
+Something else doesn't work? [Tell us](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=bug_report.yml&plugin=IPFS).
+
+## For developers
+
+The package is `@symbiosis-lab/moss-plugin-ipfs`.
 
 A moss publishing plugin that pins your built site to IPFS and hands back a shareable
 gateway URL. Two backends are supported behind one interface:

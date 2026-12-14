@@ -34,7 +34,7 @@ const mockApiConfig = vi.hoisted(() => ({
   endpoint: "https://server.matters.town/graphql",
 }));
 // Hoisted so it's accessible inside vi.mock AND in test assertions.
-// Task 2 watchdog fix: verify task.awaiting() is called BEFORE promptLogin().
+// Watchdog fix: verify task.awaiting() is called BEFORE promptLogin().
 const mockTaskAwaiting = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const mockTaskCancelled = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 // Hoisted so "no task was ever created" (auto-import-off, no-articles-to-
@@ -56,7 +56,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   readPluginFile: vi.fn(),
   writePluginFile: vi.fn().mockResolvedValue(undefined),
   pluginFileExists: vi.fn(),
-  // T8a escape hatch — undefined return = no test profile = production
+  // Test-profile escape hatch — undefined return = no test profile = production
   // path (which is what these routing tests exercise).
   getPluginEnvVar: vi.fn().mockResolvedValue(undefined),
   // clearPluginCookies — called by promptLogin() before opening the browser.
@@ -153,7 +153,7 @@ import { MattersAuthError } from "../api";
 // ============================================================================
 
 /** Passing-guard config fixture: boundUserName set so the guard is satisfied. */
-const BOUND_CONFIG = { boundUserName: "guo", userName: "guo" };
+const BOUND_CONFIG = { boundUserName: "alice", userName: "alice" };
 
 function makeContext(trigger: string | undefined) {
   // Mirror binding-guard.test.ts's context fixture; only trigger varies.
@@ -167,10 +167,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockApiConfig.queryMode = "viewer";
   mockApiConfig.testUserName = "Matty";
-  mockGetConfig.mockResolvedValue({ ...BOUND_CONFIG, userName: "guo" });
+  mockGetConfig.mockResolvedValue({ ...BOUND_CONFIG, userName: "alice" });
   mockShouldNudge.mockResolvedValue(true);
-  mockFetchUserProfile.mockResolvedValue({ userName: "guo", displayName: "Guo", language: "en" });
-  // Restore awaiting behavior after clearAllMocks (Task 2 watchdog fix).
+  mockFetchUserProfile.mockResolvedValue({ userName: "alice", displayName: "Alice", language: "en" });
+  // Restore awaiting behavior after clearAllMocks (watchdog fix).
   mockTaskAwaiting.mockResolvedValue(undefined);
   mockTaskCancelled.mockResolvedValue(undefined);
   // Restore startTask's resolved TaskHandle after clearAllMocks.
@@ -191,28 +191,26 @@ beforeEach(() => {
 
 describe("process hook auth routing", () => {
   it("expired + background + userName → public fallback, no login window, NO toast (background must not interrupt)", async () => {
-    // open-feedback-design (2026-09-15): a background rebuild's expired
-    // session must not toast — the report was exactly this, a "login
-    // expired" toast popping while the app was still on the post-open
-    // waiting screen. notifySessionExpired still logs (console.warn) and
+    // A background rebuild's expired session must not toast: the user may
+    // still be on the post-open waiting screen. notifySessionExpired still logs (console.warn) and
     // the receipt stays honest; only the TOAST is gated on isUserPresent.
     mockGetSessionState.mockResolvedValue("expired");
     await processHook(makeContext("background"));
     expect(mockOpenBrowser).not.toHaveBeenCalled();
     expect(mockApiConfig.queryMode).toBe("user");
-    expect(mockApiConfig.testUserName).toBe("guo");
+    expect(mockApiConfig.testUserName).toBe("alice");
     expect(mockShowToast).not.toHaveBeenCalled();
     // The receipt (not a toast) still tells the truth about the session.
     expect(mockSyncComments).toHaveBeenCalledTimes(1);
   });
 
   it("expired + background + NO userName → silent success (no error badge, no toast, on background rebuild)", async () => {
-    // Phase 4a B2: soft_fail on a background build should NOT show an error
+    // soft_fail on a background build should NOT show an error
     // badge — it would recur on every rebuild for unlogged-but-Matters-installed
-    // folders. The standalone connect_account command + the Phase 4b auto-open
-    // trigger carry the actual prompt; background builds exit quietly — and
-    // (2026-09-15) that now includes the session-expired toast too: soft_fail
-    // is only ever reached on a non-user-present trigger.
+    // folders. The standalone connect_account command + the auto-open
+    // trigger carry the actual prompt; background builds exit quietly,
+    // session-expired toast included: soft_fail is only ever reached on a
+    // non-user-present trigger.
     mockGetConfig.mockResolvedValue({ ...BOUND_CONFIG, userName: undefined });
     mockGetSessionState.mockResolvedValue("expired");
     const result = await processHook(makeContext("background"));
@@ -310,7 +308,7 @@ describe("mid-sync auth failure (process)", () => {
 
   it("MattersAuthError during fetch, background trigger → clean session-expired failure, NO toast", async () => {
     // ...then the server revokes mid-run, on an ordinary background rebuild —
-    // this must not interrupt with a toast (open-feedback-design, 2026-09-15).
+    // this must not interrupt with a toast.
     mockSyncComments.mockRejectedValueOnce(
       new MattersAuthError("TOKEN_INVALID", "Matters rejected the session (TOKEN_INVALID)")
     );
@@ -364,7 +362,7 @@ describe("mid-sync auth failure (process)", () => {
   });
 });
 
-describe("process hook login-awaiting (Task 2 watchdog fix)", () => {
+describe("process hook login-awaiting (watchdog fix)", () => {
   const UNBOUND_CONTEXT = {
     trigger: "onboarding_flow",
     project_info: { folder_name: "test", homepage_file: null, lang: "en" },
@@ -398,7 +396,7 @@ describe("process hook login-awaiting (Task 2 watchdog fix)", () => {
 });
 
 // ============================================================================
-// login export (Phase 4a B1 — standalone connect_account hook)
+// login export (standalone connect_account hook)
 // ============================================================================
 
 describe("login export (standalone connect_account hook)", () => {
@@ -414,8 +412,8 @@ describe("login export (standalone connect_account hook)", () => {
     vi.clearAllMocks();
     // Restore awaiting so watchdog-suppression assertion works.
     mockTaskAwaiting.mockResolvedValue(undefined);
-    mockGetConfig.mockResolvedValue({ userName: "guo", boundUserName: "guo" });
-    mockFetchUserProfile.mockResolvedValue({ userName: "guo", displayName: "Guo", language: "en" });
+    mockGetConfig.mockResolvedValue({ userName: "alice", boundUserName: "alice" });
+    mockFetchUserProfile.mockResolvedValue({ userName: "alice", displayName: "Alice", language: "en" });
   });
 
   it("creates a task, immediately calls task.awaiting() (watchdog suppression)", async () => {

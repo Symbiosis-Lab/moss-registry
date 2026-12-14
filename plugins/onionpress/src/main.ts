@@ -11,7 +11,7 @@
  *
  * Transport is plain loopback HTTP via the sanctioned `execute_binary`
  * (`curl` + `tar`) — the same escape hatch the github plugin uses for git.
- * See `docs/static-publish-protocol.md` (in the OnionPress fork) for the full wire contract.
+ * The wire contract is the loopback publish contract the OnionPress receiver implements.
  */
 
 import type { DeployContext, HookResult } from "./types";
@@ -28,18 +28,10 @@ import {
 import { setCurrentHookName, reportProgress, reportError } from "./utils";
 import { classifyLiveness } from "./liveness";
 
-// This hook raises no toasts. moss owns every status surface (see moss's
-// docs/reference/plugin-architecture-boundary.md: the task/progress UI is
+// This hook raises no toasts. moss owns every status surface (the task/progress UI is
 // moss's; hooks must survive without a UI) — the hook describes its outcome
 // in `HookResult.toast` and returns evidence in `deployment.metadata`, and
 // moss's publish-verdict pipeline renders checking/live/failed from there.
-// The SDK-toast era ended 2026-08-17: a plugin-raised "Checking whether your
-// site is live…" toast survived two app-side redesigns of this exact surface
-// because it lived on the wrong side of the boundary.
-
-// ============================================================================
-// Hook Implementation
-// ============================================================================
 
 /**
  * deploy hook — publish the current generation to a local OnionPress receiver.
@@ -56,7 +48,7 @@ async function deploy(context: DeployContext): Promise<HookResult> {
     return { success: false, message };
   }
 
-  // ── 1. Discover the receiver ────────────────────────────────────────────
+  // 1. Discover the receiver
   await reportProgress("configuring", 1, 10, "Looking for OnionPress...");
   const endpoint = await discoverReceiver();
   if (!endpoint) {
@@ -76,28 +68,28 @@ async function deploy(context: DeployContext): Promise<HookResult> {
   let tarPath: string | undefined;
 
   // Each step reports once, when it starts. moss counts a host call in flight
-  // as activity (ADR-072), so the tar and the upload keep the publish alive by
+  // as activity, so the tar and the upload keep the publish alive by
   // being the work — nothing has to be said on a timer.
   try {
-    // ── 2. Pack the sealed generation ─────────────────────────────────────
+    // 2. Pack the sealed generation
     await reportProgress("deploying", 3, 10, "Packing your site...");
     tarPath = await packGeneration(genId, siteDir, context.site_files);
 
-    // ── 3. Upload (aborts before commit on any failure) ───────────────────
+    // 3. Upload (aborts before commit on any failure)
     await reportProgress("deploying", 6, 10, "Uploading to OnionPress...");
     await uploadGeneration(endpoint.baseUrl, genId, tarPath, endpoint.status.receiver_version);
 
-    // ── 4. Commit — atomic flip, returns the onion URL ────────────────────
+    // 4. Commit — atomic flip, returns the onion URL
     await reportProgress("deploying", 9, 10, "Publishing...");
     const commit = await commitGeneration(endpoint.baseUrl, genId);
     const onionUrl = commit.url as string;
     const onionAddress = endpoint.status.onion_address || hostFromUrl(onionUrl);
 
-    // ── 5. Confirm actual reachability, don't just trust local health ─────
+    // 5. Confirm actual reachability, don't just trust local health
     // `/commit` only means the local containers came up. When the hidden-
     // service descriptor isn't fresh, OnionHeaven's hub 302s visitors to a
     // Wayback mirror that (for a brand-new site) has nothing archived —
-    // "Published" seconds before "not archived yet" (moss#917). Wait
+    // "Published" seconds before "not archived yet". Wait
     // (bounded) for the receiver's own dual-probe reachability check to
     // actually resolve before claiming the site is live.
     // Skip the poll entirely against a receiver that predates onion_reachable
@@ -116,7 +108,7 @@ async function deploy(context: DeployContext): Promise<HookResult> {
     // poll window here is deliberately shorter than descriptor publication
     // usually takes, because stalling the publish UI to wait for it would be
     // worse. moss keeps watching after this returns and settles the verdict
-    // there — see `system/stack_serving.rs` and ADR-050, which is also why
+    // there — see `system/stack_serving.rs`, which is also why
     // "not live" can honestly say moss is still working on it.
     const verdict = classifyLiveness(reachable, httpCode);
     console.log(`   Published: ${onionUrl} (${verdict}${httpCode ? `, ${httpCode}` : ""})`);
@@ -173,10 +165,6 @@ function hostFromUrl(url: string): string {
     return url;
   }
 }
-
-// ============================================================================
-// Plugin Export
-// ============================================================================
 
 const OnionpressPlugin = {
   deploy,

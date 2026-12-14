@@ -6,9 +6,9 @@
  * 2. After the site is verified live via HTTP 200
  *
  * The hook must check current state and do only the next needed step:
- * - Phase 1: CNAME not set -> set it (without HTTPS enforcement)
- * - Phase 2: CNAME set, no HTTPS -> enforce HTTPS
- * - Phase 3: Fully configured -> no-op
+ * - Step 1: CNAME not set -> set it (without HTTPS enforcement)
+ * - Step 2: CNAME set, no HTTPS -> enforce HTTPS
+ * - Step 3: Fully configured -> no-op
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";

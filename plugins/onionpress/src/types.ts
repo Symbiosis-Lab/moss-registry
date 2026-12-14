@@ -3,7 +3,7 @@
  *
  * Common types (DeployContext, HookResult, DeploymentInfo, etc.) are imported
  * from @symbiosis-lab/moss-api. The receiver wire shapes below mirror
- * `docs/static-publish-protocol.md` (in the OnionPress fork).
+ * the loopback publish contract the OnionPress receiver implements.
  */
 
 // Re-export SDK types for convenience
@@ -13,10 +13,6 @@ export type {
   DeploymentInfo,
   ProjectInfo,
 } from "@symbiosis-lab/moss-api";
-
-// ============================================================================
-// OnionPress receiver wire shapes (docs/static-publish-protocol.md in the fork)
-// ============================================================================
 
 /**
  * Body of `GET /status` (200).
@@ -32,7 +28,7 @@ export interface ReceiverStatus {
   receiver_version: string;
   /**
    * Whether the site is reachable through the live Tor network right now
-   * (moss#917), from the receiver's own dual-probe health check — distinct
+   *, from the receiver's own dual-probe health check — distinct
    * from a successful `/commit`, which only confirms local container
    * health. `null` while unknown: a receiver older than 1.1 omits the field
    * entirely, or the health check hasn't completed a cycle since the last

@@ -81,7 +81,7 @@ describe("auth", () => {
   });
 
   // ==========================================================================
-  // Phase 1: Origin Header Tests
+  // Origin header
   // ==========================================================================
   describe("OAuth requests include Origin header", () => {
     let ctx: MockTauriContext;

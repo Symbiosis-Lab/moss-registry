@@ -514,10 +514,10 @@ describe("normalizeHtmlForMatters - image wrap (via pipeline)", () => {
 
 
 describe("siteRelativePathFromSrc", () => {
-  const base = "https://liu-guo.com/posts/foo/";
+  const base = "https://mira-vale.com/posts/foo/";
 
   it("resolves a site-absolute src to a relative site path", () => {
-    expect(siteRelativePathFromSrc("/image/x.jpg", "https://liu-guo.com/posts/foo/"))
+    expect(siteRelativePathFromSrc("/image/x.jpg", "https://mira-vale.com/posts/foo/"))
       .toBe("image/x.jpg");
   });
 
@@ -552,7 +552,7 @@ describe("siteRelativePathFromSrc", () => {
   });
 
   it("resolves same-origin absolute URL to its site path", () => {
-    expect(siteRelativePathFromSrc("https://liu-guo.com/image/x.jpg", "https://liu-guo.com/posts/foo/"))
+    expect(siteRelativePathFromSrc("https://mira-vale.com/image/x.jpg", "https://mira-vale.com/posts/foo/"))
       .toBe("image/x.jpg");
   });
 });
@@ -638,10 +638,10 @@ describe("audioMimeForPath", () => {
 
 describe("uploadAndReplaceLocalAudio", () => {
   // After wrapAudioForMatters, the <source src> is already an absolutized
-  // deployed URL (e.g. "https://liu-guo.com/posts/foo/song.mp3"). The audio
+  // deployed URL (e.g. "https://mira-vale.com/posts/foo/song.mp3"). The audio
   // upload step tries to read it from the local build and replace it with a
   // durable matters CDN URL; on failure the absolutized deployed URL stays.
-  const baseUrl = "https://liu-guo.com/posts/foo/";
+  const baseUrl = "https://mira-vale.com/posts/foo/";
   const entityId = "draft-audio-test";
 
   beforeEach(() => {
@@ -656,7 +656,7 @@ describe("uploadAndReplaceLocalAudio", () => {
   it("uploads audio bytes and replaces <source src> with CDN URL", async () => {
     const html =
       '<figure class="audio"><audio controls>' +
-      '<source src="https://liu-guo.com/posts/foo/song.mp3" type="audio/mpeg">' +
+      '<source src="https://mira-vale.com/posts/foo/song.mp3" type="audio/mpeg">' +
       '</audio><figcaption></figcaption></figure>';
 
     const result = await uploadAndReplaceLocalAudio(html, baseUrl, entityId);
@@ -671,7 +671,7 @@ describe("uploadAndReplaceLocalAudio", () => {
       "draft"
     );
     expect(result).toContain('src="https://assets.matters.news/embedaudio/uploaded.mp3"');
-    expect(result).not.toContain('src="https://liu-guo.com/posts/foo/song.mp3"');
+    expect(result).not.toContain('src="https://mira-vale.com/posts/foo/song.mp3"');
   });
 
   it("leaves <source src> unchanged on upload error (deployed URL streams fine)", async () => {
@@ -680,13 +680,13 @@ describe("uploadAndReplaceLocalAudio", () => {
 
     const html =
       '<figure class="audio"><audio controls>' +
-      '<source src="https://liu-guo.com/posts/foo/song.mp3" type="audio/mpeg">' +
+      '<source src="https://mira-vale.com/posts/foo/song.mp3" type="audio/mpeg">' +
       '</audio><figcaption></figcaption></figure>';
 
     const result = await uploadAndReplaceLocalAudio(html, baseUrl, entityId);
 
     // src stays unchanged — the deployed URL lets matters stream it
-    expect(result).toContain('src="https://liu-guo.com/posts/foo/song.mp3"');
+    expect(result).toContain('src="https://mira-vale.com/posts/foo/song.mp3"');
 
     vi.restoreAllMocks();
   });
@@ -697,27 +697,27 @@ describe("uploadAndReplaceLocalAudio", () => {
 
     const html =
       '<figure class="audio"><audio controls>' +
-      '<source src="https://liu-guo.com/posts/foo/song.mp3" type="audio/mpeg">' +
+      '<source src="https://mira-vale.com/posts/foo/song.mp3" type="audio/mpeg">' +
       '</audio><figcaption></figcaption></figure>';
 
     const result = await uploadAndReplaceLocalAudio(html, baseUrl, entityId);
 
-    expect(result).toContain('src="https://liu-guo.com/posts/foo/song.mp3"');
+    expect(result).toContain('src="https://mira-vale.com/posts/foo/song.mp3"');
 
     vi.restoreAllMocks();
   });
 
   it("does NOT touch <img src> attributes — only matches <source>", async () => {
     const html =
-      '<figure class="image"><img src="https://liu-guo.com/posts/foo/photo.jpg"></figure>' +
+      '<figure class="image"><img src="https://mira-vale.com/posts/foo/photo.jpg"></figure>' +
       '<figure class="audio"><audio controls>' +
-      '<source src="https://liu-guo.com/posts/foo/song.mp3" type="audio/mpeg">' +
+      '<source src="https://mira-vale.com/posts/foo/song.mp3" type="audio/mpeg">' +
       '</audio><figcaption></figcaption></figure>';
 
     const result = await uploadAndReplaceLocalAudio(html, baseUrl, entityId);
 
     // img src is not changed
-    expect(result).toContain('src="https://liu-guo.com/posts/foo/photo.jpg"');
+    expect(result).toContain('src="https://mira-vale.com/posts/foo/photo.jpg"');
     // source src is replaced
     expect(result).toContain('src="https://assets.matters.news/embedaudio/uploaded.mp3"');
     // readSiteFile only called once (for the audio, not the image)

@@ -5,10 +5,6 @@
  * Used for repository creation and availability checking.
  */
 
-// ============================================================================
-// Types
-// ============================================================================
-
 /**
  * GitHub user information
  */
@@ -37,20 +33,8 @@ export interface CreatedRepository {
 }
 
 /**
- * Result of repository availability check
- */
-export interface RepoAvailabilityResult {
-  /** Whether the name is available */
-  available: boolean;
-  /** If not available, why */
-  reason?: "exists" | "invalid" | "error";
-  /** Error message if any */
-  message?: string;
-}
-
-/**
  * GitHub Pages deployment status
- * Feature 21: Used to check if a deployed site is live
+ * Used to check if a deployed site is live
  */
 export interface PagesStatus {
   /** Deployment status: built, building, errored, or unknown */
@@ -74,19 +58,11 @@ export interface PagesConfig {
   https_enforced: boolean;
 }
 
-// ============================================================================
-// API Constants
-// ============================================================================
-
 export const GITHUB_API_BASE = "https://api.github.com";
 export const GITHUB_API_HEADERS = {
   Accept: "application/vnd.github.v3+json",
   "User-Agent": "moss-GitHub-Deployer",
 };
-
-// ============================================================================
-// API Functions
-// ============================================================================
 
 /**
  * Get the authenticated user's information
@@ -113,64 +89,10 @@ export async function getAuthenticatedUser(token: string): Promise<GitHubUser> {
   return response.json();
 }
 
-/**
- * Check if a repository name is available for the authenticated user
- *
- * @param name - Repository name to check
- * @param token - GitHub OAuth access token
- * @returns Availability result
- */
-export async function checkRepoNameAvailable(
-  name: string,
-  token: string
-): Promise<RepoAvailabilityResult> {
-  // Validate name format first
-  if (!isValidRepoName(name)) {
-    return {
-      available: false,
-      reason: "invalid",
-      message: "Repository name can only contain letters, numbers, hyphens, underscores, and periods",
-    };
-  }
-
-  try {
-    // Get the authenticated user to check their repos
-    const user = await getAuthenticatedUser(token);
-
-    // Check if repo exists
-    const response = await fetch(`${GITHUB_API_BASE}/repos/${user.login}/${name}`, {
-      headers: {
-        ...GITHUB_API_HEADERS,
-        Authorization: `Bearer ${token}`,
-      },
-    });
-
-    if (response.status === 404) {
-      // Repo doesn't exist - name is available
-      return { available: true };
-    }
-
-    if (response.ok) {
-      // Repo exists
-      return {
-        available: false,
-        reason: "exists",
-        message: `Repository '${name}' already exists`,
-      };
-    }
-
-    // Other error
-    return {
-      available: false,
-      reason: "error",
-      message: `Failed to check availability: ${response.status}`,
-    };
-  } catch (error) {
-    return {
-      available: false,
-      reason: "error",
-      message: error instanceof Error ? error.message : "Unknown error",
-    };
+/** GitHub refused to create a repository because the account already has one of that name. */
+export class RepoNameTakenError extends Error {
+  constructor(readonly repoName: string) {
+    super(`A repository named "${repoName}" already exists.`);
   }
 }
 
@@ -207,6 +129,9 @@ export async function createRepository(
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
+    if (response.status === 422 && error.errors?.some((e: { field?: string; message?: string }) => e.field === "name" && /already exists/i.test(e.message ?? ""))) {
+      throw new RepoNameTakenError(name);
+    }
     const message = error.message || `Failed to create repository: ${response.status}`;
     throw new Error(message);
   }
@@ -249,7 +174,7 @@ export async function getRepoSshUrl(
 /**
  * Check if a repository exists for a given owner
  *
- * Feature 20: Used to check if {username}.github.io already exists
+ * Used to check if {username}.github.io already exists
  * before auto-creating it.
  *
  * @param owner - Repository owner (username or org)
@@ -280,7 +205,7 @@ export async function checkRepoExists(
 /**
  * Check GitHub Pages deployment status
  *
- * Feature 21: Used to verify if a deployed site is live.
+ * Used to verify if a deployed site is live.
  * Uses GET /repos/{owner}/{repo}/pages/builds/latest
  *
  * @see https://docs.github.com/en/rest/pages/pages
@@ -490,9 +415,7 @@ export async function setCustomDomain(
   );
 }
 
-// ============================================================================
 // Pages Source Configuration
-// ============================================================================
 
 /**
  * Result of ensuring GitHub Pages source is configured correctly
@@ -566,36 +489,5 @@ export async function ensurePagesSource(
   }
 }
 
-// ============================================================================
 // Validation Helpers
-// ============================================================================
 
-/**
- * Check if a repository name is valid
- *
- * GitHub repo names can contain:
- * - Letters (a-z, A-Z)
- * - Numbers (0-9)
- * - Hyphens (-)
- * - Underscores (_)
- * - Periods (.)
- *
- * Cannot start with a period or be empty.
- */
-export function isValidRepoName(name: string): boolean {
-  if (!name || name.length === 0) {
-    return false;
-  }
-
-  if (name.startsWith(".")) {
-    return false;
-  }
-
-  // GitHub has a max length of 100 characters
-  if (name.length > 100) {
-    return false;
-  }
-
-  // Only allowed characters
-  return /^[a-zA-Z0-9._-]+$/.test(name);
-}

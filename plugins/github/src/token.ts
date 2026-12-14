@@ -192,11 +192,8 @@ export async function clearToken(): Promise<boolean> {
     // process. Clearing it first makes that ordering unloseable.
     cachedToken = null;
 
-    // Clear from plugin cookies. `setPluginCookie([])` used to stand in for
-    // this and stored nothing while reporting success, so the token survived
-    // every "sign out"; moss now refuses the empty write outright. A failure
-    // here must reach the caller as `false` for the same reason — swallowing
-    // it reports a sign-out that did not happen.
+    // Clear from plugin cookies. A failure here must reach the caller as
+    // `false`: swallowing it reports a sign-out that did not happen.
     await clearPluginCookies();
 
     console.log("   Token cleared successfully");

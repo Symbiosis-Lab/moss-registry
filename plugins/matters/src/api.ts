@@ -32,10 +32,6 @@ import type {
 import { httpPost, httpPostMultipart } from "@symbiosis-lab/moss-api";
 import { authHeaderToken, markSessionInvalidated } from "./credential";
 
-// ============================================================================
-// Configuration
-// ============================================================================
-
 /** Get environment variable safely (works in both Node and browser) */
 function getEnv(key: string): string | undefined {
   if (typeof process !== "undefined" && process.env) {
@@ -57,9 +53,7 @@ export const apiConfig = {
 /** @deprecated Use apiConfig.endpoint instead */
 export const GRAPHQL_ENDPOINT = "https://server.matters.town/graphql";
 
-// ============================================================================
 // GraphQL Queries
-// ============================================================================
 
 export const ARTICLES_QUERY = `
 query MePublishedArticles($after: String) {
@@ -124,9 +118,7 @@ query MeProfile {
 }
 `;
 
-// ============================================================================
 // User Queries (for testing - no authentication required)
-// ============================================================================
 
 export const USER_ARTICLES_QUERY = `
 query UserArticles($userName: String!, $after: String) {
@@ -189,9 +181,7 @@ query UserProfile($userName: String!) {
 }
 `;
 
-// ============================================================================
 // Lightweight comment-count discovery queries
-// ============================================================================
 
 /**
  * Fetch only `{shortHash, commentCount}` for every published article. Used to
@@ -237,9 +227,7 @@ query UserArticleCommentCounts($userName: String!, $after: String) {
 }
 `;
 
-// ============================================================================
 // Social Data Queries (Comments, Donations, Appreciations)
-// ============================================================================
 
 export const ARTICLE_COMMENTS_QUERY = `
 query ArticleComments($shortHash: String!, $after: String) {
@@ -278,9 +266,7 @@ query ArticleComments($shortHash: String!, $after: String) {
 }
 `;
 
-// ============================================================================
 // Syndication Mutations (Draft/Collection Creation)
-// ============================================================================
 
 export const PUT_DRAFT_MUTATION = `
 mutation PutDraft($input: PutDraftInput!) {
@@ -425,9 +411,7 @@ async function handleGraphqlResponse<T>(
   return result.data;
 }
 
-// ============================================================================
 // GraphQL Client
-// ============================================================================
 
 /**
  * Make authenticated GraphQL request to Matters API
@@ -482,9 +466,7 @@ export async function graphqlQueryPublic<T>(
   return handleGraphqlResponse<T>(response, false);
 }
 
-// ============================================================================
 // Data Fetching Functions
-// ============================================================================
 
 /**
  * Fetch all published articles with pagination
@@ -687,9 +669,7 @@ async function fetchUserProfilePublic(userName: string): Promise<MattersUserProf
   return profile;
 }
 
-// ============================================================================
 // Social Data Fetching Functions
-// ============================================================================
 
 /**
  * Fetch `commentCount` for every published article in one (paginated) pass.
@@ -825,13 +805,7 @@ export async function fetchArticleComments(
   return allComments;
 }
 
-// ============================================================================
-// Incremental Sync Functions
-// ============================================================================
-
-// ============================================================================
 // Syndication Functions (Draft/Collection Creation)
-// ============================================================================
 
 export const SINGLE_FILE_UPLOAD_MUTATION = `
 mutation SingleFileUpload($input: SingleFileUploadInput!) {
@@ -849,7 +823,7 @@ mutation SingleFileUpload($input: SingleFileUploadInput!) {
  * by URL.
  *
  * Why bytes, not URL: Matters' server cannot reliably fetch assets from
- * arbitrary deployed sites (e.g. Caddy/moss-seta-hosted sites return
+ * arbitrary deployed sites (e.g. sites behind Caddy return
  * `UNABLE_TO_UPLOAD_FROM_URL`), and the `embedaudio` asset type rejects
  * url-upload entirely. So callers read the asset bytes from the local build
  * output (`readSiteFile`, already base64) and POST them here.

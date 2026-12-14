@@ -4,7 +4,7 @@
  * The access token lives in moss's keystore, not in a file. `.moss/plugins/` is
  * inside the user's repo, is not gitignored, and is `CloudPolicy::Synced`, so a
  * token kept there is a token that gets committed and uploaded to whatever syncs
- * the vault — for one folder we know of, a shared Google Drive. ADR-032 already
+ * the vault. moss already
  * settled this for signing keys, as custody rather than restriction; a token
  * somebody else issued the user is the same argument one shape down, which is
  * what `setSecret` is for. The gate is per-KEY: a plugin may not write a slot
@@ -47,9 +47,7 @@ import {
 import { accessTokenCookieName } from "./domain";
 import { getConfig, saveConfig } from "./config";
 
-// ============================================================================
 // Token storage (moss keystore = SSOT)
-// ============================================================================
 
 /** Pre-keystore plaintext token file. Read once, by the migration, then emptied. */
 const LEGACY_AUTH_FILE = "auth.json";
@@ -172,10 +170,6 @@ async function eraseStoredToken(): Promise<void> {
   if (failed.length > 0) throw new Error(`could not erase ${failed.join("; ")}`);
 }
 
-// ============================================================================
-// Migration off the plaintext auth.json (2026-08-30)
-// ============================================================================
-
 let migration: Promise<void> | null = null;
 
 /**
@@ -190,7 +184,7 @@ let migration: Promise<void> | null = null;
  * forced re-login or a token that lost its invalidatedAt on the way.
  *
  * The file is emptied rather than deleted because the plugin seam has no delete
- * verb; `{}` is what `eraseStoredToken` has always written, and it holds nothing
+ * verb; `{}` is what `eraseStoredToken` writes, and it holds nothing
  * an attacker wants.
  */
 async function migrateLegacyAuthFile(): Promise<boolean> {
@@ -268,9 +262,7 @@ function stampsMatch(a: AuthState, b: AuthState): boolean {
   );
 }
 
-// ============================================================================
 // Session state
-// ============================================================================
 
 /**
  * Decode the `exp` claim from a JWT, in milliseconds since epoch.
@@ -377,8 +369,8 @@ function isRecordDead(record: AuthRecord): boolean {
 /**
  * Honest session check: distinguishes a usable token ("valid"), a token the
  * server will reject ("expired": past JWT exp or server-stamped invalid),
- * and no token at all ("none"). Replaces the old presence-only check that
- * logged AUTHENTICATED for a 30-days-dead token. Reads the RAW record:
+ * and no token at all ("none"). A presence-only check would report
+ * AUTHENTICATED for a long-dead token. Reads the RAW record:
  * the expired token stays stored as the "session expired" marker.
  */
 export async function getSessionState(): Promise<SessionState> {
@@ -444,9 +436,7 @@ export async function shouldNudgeSessionExpired(): Promise<boolean> {
   return true;
 }
 
-// ============================================================================
 // Credential projections
-// ============================================================================
 
 /**
  * Read a USABLE token for the `x-access-token` API header. Stored token only

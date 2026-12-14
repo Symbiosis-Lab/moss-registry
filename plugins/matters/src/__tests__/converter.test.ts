@@ -61,12 +61,12 @@ tags:
 - 區塊鏈
 title: 下一代开放互联网
 syndicated:
-- https://matters.town/@guo/下一代开放互联网-vt5utvta7h49
+- https://matters.town/@alice/下一代开放互联网-vt5utvta7h49
 ---
 Body`;
     const result = parseFrontmatter(content);
     expect(result?.frontmatter.syndicated).toEqual([
-      "https://matters.town/@guo/下一代开放互联网-vt5utvta7h49",
+      "https://matters.town/@alice/下一代开放互联网-vt5utvta7h49",
     ]);
     expect(result?.frontmatter.tags).toEqual(["互联网", "區塊鏈"]);
     expect(result?.frontmatter.title).toBe("下一代开放互联网");
@@ -75,12 +75,12 @@ Body`;
   it("strips single quotes from unindented list items", () => {
     const content = `---
 syndicated:
-- 'https://matters.town/@guo/collections/Q29sbGVjdGlvbjo0ODQx'
+- 'https://matters.town/@alice/collections/Q29sbGVjdGlvbjo0ODQx'
 ---
 Body`;
     const result = parseFrontmatter(content);
     expect(result?.frontmatter.syndicated).toEqual([
-      "https://matters.town/@guo/collections/Q29sbGVjdGlvbjo0ODQx",
+      "https://matters.town/@alice/collections/Q29sbGVjdGlvbjo0ODQx",
     ]);
   });
 

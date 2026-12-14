@@ -23,10 +23,8 @@ import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
 
-// Path to moss binary - check env var first, then fallback to local dev path
-const MOSS_BINARY =
-  process.env.MOSS_BINARY ||
-  path.join(__dirname, "../../../../moss/develop/src-tauri/target/debug/moss");
+// Path to the moss binary: the MOSS_BINARY env var, else `moss` on PATH
+const MOSS_BINARY = process.env.MOSS_BINARY || "moss";
 
 // Check if --wait-plugins is supported (v0.3.1+)
 let HAS_WAIT_PLUGINS = false;
@@ -173,10 +171,20 @@ function runMoss(
 describe("Matters Plugin E2E Tests", () => {
   beforeAll(async () => {
     // Verify moss binary exists
-    if (!fs.existsSync(MOSS_BINARY)) {
+    const found = MOSS_BINARY.includes(path.sep)
+      ? fs.existsSync(MOSS_BINARY)
+      : (() => {
+          try {
+            execSync(`command -v ${MOSS_BINARY}`, { stdio: "pipe" });
+            return true;
+          } catch {
+            return false;
+          }
+        })();
+    if (!found) {
       throw new Error(
         `moss binary not found at ${MOSS_BINARY}. ` +
-          `Set MOSS_BINARY environment variable or build moss locally.`
+          `Set the MOSS_BINARY environment variable or install moss.`
       );
     }
 

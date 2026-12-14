@@ -14,10 +14,6 @@ export type {
   PluginMessage,
 } from "@symbiosis-lab/moss-api";
 
-// ============================================================================
-// Matters API Types
-// ============================================================================
-
 export interface PageInfo {
   endCursor: string;
   hasNextPage: boolean;
@@ -76,18 +72,10 @@ export interface MattersUserProfile {
   pinnedWorks?: MattersPinnedWork[];  // optional for backwards compat
 }
 
-// ============================================================================
-// Internal Types
-// ============================================================================
-
 export interface ParsedFrontmatter {
   frontmatter: Record<string, unknown>;
   body: string;
 }
-
-// ============================================================================
-// GraphQL Response Types
-// ============================================================================
 
 export interface ViewerArticlesResponse {
   viewer: {
@@ -128,14 +116,6 @@ export interface ViewerProfileResponse {
   };
 }
 
-// ============================================================================
-// Frontmatter Data Types
-// ============================================================================
-
-// ============================================================================
-// Social Data Types (for .moss/data/social/matters.json)
-// ============================================================================
-
 /**
  * User information for social interactions
  */
@@ -152,7 +132,7 @@ export interface SocialUser {
 export interface MattersComment {
   id: string;
   /**
-   * Social-data standard 1.1.0 (moss docs/reference/social-data-standard.md):
+   * Social-data standard 1.1.0:
    * every written comment names its source. Required so a writer cannot fall
    * back on the reader's file-stem default.
    */
@@ -218,10 +198,6 @@ export interface MattersSocialData {
   articles: Record<string, ArticleSocialData>;
 }
 
-// ============================================================================
-// Lightweight Comment-Count Discovery Types
-// ============================================================================
-
 /**
  * Minimal article node for the "which articles have new comments?" query.
  * Just enough to join against local social data and compare counts.
@@ -250,10 +226,6 @@ export interface UserArticleCommentCountsResponse {
     } | null;
   } | null;
 }
-
-// ============================================================================
-// Social Data GraphQL Response Types
-// ============================================================================
 
 export interface ArticleCommentsResponse {
   article: {
@@ -286,10 +258,6 @@ export interface ArticleCommentsResponse {
     };
   };
 }
-
-// ============================================================================
-// Draft/Syndication Types
-// ============================================================================
 
 export interface MattersDraftWithArticle extends MattersDraft {
   /** Present when draft has been published */

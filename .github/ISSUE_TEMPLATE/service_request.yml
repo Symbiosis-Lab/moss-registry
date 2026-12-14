@@ -1,0 +1,42 @@
+name: A service moss doesn't work with yet
+description: A host, a network, a newsletter service or anything else you want to use with moss.
+title: "Service: "
+labels: ["service"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everyone can read this.** Leave out passwords and keys, and the names and addresses of your readers.
+
+        GitHub tells you when someone answers. 可以用中文写。
+  - type: input
+    id: service
+    attributes:
+      label: Which service?
+      description: Its name and its web address.
+      placeholder: Kit, kit.com
+    validations:
+      required: true
+  - type: input
+    id: use
+    attributes:
+      label: What is it for?
+      description: Hosting, a domain, posts, a newsletter, comments, forms, visit counts, payments or something else.
+      placeholder: Newsletter
+    validations:
+      required: true
+  - type: textarea
+    id: wish
+    attributes:
+      label: What should moss do with it?
+      placeholder: Send each new post to my list there, and keep the list in my folder.
+    validations:
+      required: true
+  - type: dropdown
+    id: try
+    attributes:
+      label: Could you try it with your own account before it is released?
+      options:
+        - I have an account and could try it
+        - I have an account
+        - I don't have an account yet

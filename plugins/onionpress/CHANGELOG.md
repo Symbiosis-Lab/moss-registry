@@ -9,7 +9,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Changed (`0.4.3`): the manifest declares that the plugin contacts no host itself (`"network": { "hosts": [] }`); its loopback requests to the receiver go through `curl`.
 - Changed (`0.4.3`): the manifest declares `contributes.deploy_target`, so moss lists OnionPress as a host from the registry index itself. The old `capabilities` list stays for moss 0.15.24 and earlier.
 - Fixed (`0.4.3`): publishing reads the copy of your site that moss sets aside for the publish, so a build or cleanup that runs meanwhile can no longer change what goes to OnionPress; if that copy loses a file, nothing is uploaded. Needs moss 0.15.20 or newer.
-- Changed (in moss, no plugin release): a fix to which OnionPress version gets installed can now ship as an ordinary plugin update, instead of waiting for the next moss release. The plugin's manifest carries its own stack pin — version, download url and checksum — rather than moss compiling that pin into the app.
 
 ## [0.4.2] - 2026-11-07
 
@@ -20,7 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Publishing reports each step once, when it starts, instead of repeating the same line every ten seconds. The repetition existed to convince moss the plugin was still alive during a long upload; moss now counts the upload itself as being alive.
 
-- Changed (in moss, no plugin release): moss starts and watches the OnionPress stack only while a site hosted on it is open. Launching moss no longer brings the stack up about fifteen minutes in on every machine that has it installed; opening a site hosted on OnionPress brings it up immediately, and a published site whose folder is closed is left to the stack's own watchdog and the menu bar app. ADR-050 § Amendment (2026-08-27).
+- Changed (in moss, no plugin release): moss starts and watches the OnionPress stack only while a site hosted on it is open. Launching moss no longer brings the stack up about fifteen minutes in on every machine that has it installed; opening a site hosted on OnionPress brings it up immediately, and a published site whose folder is closed is left to the stack's own watchdog and the menu bar app.
 
 ## [0.4.0] - 2026-08-20
 
@@ -55,7 +54,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the toast used to appear together, saying the same thing — except the wizard
   also carries the address, a copy button and "View on Tor". Ordinary
   publishes, where no wizard is open, still toast exactly as before.
-- Added (moss#917): after `/commit`, wait (bounded, ~20s) for the receiver's
+- Added: after `/commit`, wait (bounded, ~20s) for the receiver's
   own dual-probe Tor-reachability check to resolve before reporting the
   deploy complete — against a receiver new enough to send it
   (`receiver_version` 1.1+; older receivers are not polled at all, since they

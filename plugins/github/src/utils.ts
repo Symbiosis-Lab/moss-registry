@@ -18,18 +18,10 @@ import {
 // Re-export ToastOptions type for convenience
 export type { ToastOptions };
 
-// ============================================================================
-// Plugin Configuration
-// ============================================================================
-
 const PLUGIN_NAME = "github";
 
 // Initialize message context on load
 setMessageContext(PLUGIN_NAME, "deploy");
-
-// ============================================================================
-// Re-exports from SDK (with plugin context)
-// ============================================================================
 
 /**
  * Set the current hook name for message routing
@@ -60,10 +52,6 @@ export async function reportError(
 ): Promise<void> {
   await sdkReportError(error, context, fatal);
 }
-
-// ============================================================================
-// Toast Utilities
-// ============================================================================
 
 /**
  * Show a toast notification in the main moss UI
@@ -96,10 +84,6 @@ export async function dismissToast(id: string): Promise<void> {
 export async function closeBrowser(): Promise<void> {
   await sdkCloseBrowser();
 }
-
-// ============================================================================
-// Async Utilities
-// ============================================================================
 
 /**
  * Sleep for specified milliseconds

@@ -67,12 +67,13 @@
 
 ## 0.4.2
 
+- Publishing an article again fills its LinkedIn draft with the page as it is now. Before, it was refused for want of an access token.
 - A long page always goes to LinkedIn as an article, in its own editor, filled. The Articles setting is gone. Sent where moss has no panel (`moss deploy`), a long page is not posted, token or not.
 - A picture still at your site's address once the article is in LinkedIn is named as not placed.
 
 ## 0.4.1
 
-- Publishing an article again fills its LinkedIn draft with the page as it is now. Before, it was refused for want of an access token.
+- Signing in again after quitting moss opens LinkedIn and finishes on its own, without typing your password, when LinkedIn still remembers you. It used to stop with "LinkedIn's session has no JSESSIONID".
 
 ## 0.4.0
 

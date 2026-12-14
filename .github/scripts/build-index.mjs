@@ -166,6 +166,10 @@ export function toEntry(candidate, manifest, { sha256, sizeBytes, codeSha256 }) 
   // list out.
   const contributions = Object.keys(manifest.contributes ?? {}).sort();
   if (contributions.length) entry.contributes = contributions;
+  // Which service a provider is for (newsletter, analytics, address), so a
+  // service's row offers only the plugins that serve it.
+  const parts = [...new Set((manifest.contributes?.provider ?? []).map((p) => p.part))].sort();
+  if (parts.length) entry.parts = parts;
 
   return entry;
 }

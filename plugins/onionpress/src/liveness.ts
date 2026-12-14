@@ -25,7 +25,7 @@ export type Liveness = "live" | "not-live" | "checking";
  * it over and serves 302s to a Wayback snapshot. That keeps a link from
  * 404ing, which is a real service — but it is a strictly weaker promise than
  * "your site is live", and reporting the weaker one as the stronger one is the
- * bug moss#917 was filed for. For a site published minutes ago the snapshot
+ * bug this guards against. For a site published minutes ago the snapshot
  * predates the post the user just wrote; for a brand-new site there is no
  * snapshot at all.
  */
@@ -51,9 +51,5 @@ export function classifyLiveness(
   return "checking";
 }
 
-// The per-verdict user-facing sentences that used to live here
-// (livenessMessage / livenessToastVariant) moved with the toast itself: moss
-// owns every status surface, and the publish wording ladder is
-// `frontend/app/workflows/deploy/publish-verify-strings.ts`. This module's
-// remaining job is the verdict, which travels as data in
-// `deployment.metadata.liveness`.
+// This module only decides the verdict; it travels as data in
+// `deployment.metadata.liveness`, and moss words it for the user.

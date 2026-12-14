@@ -30,9 +30,7 @@ import {
   loginUrl,
 } from "./domain";
 
-// ============================================================================
 // Browser Utilities (via SDK)
-// ============================================================================
 
 import {
   openBrowser,
@@ -41,9 +39,7 @@ import {
   type BrowserHandle,
 } from "@symbiosis-lab/moss-api";
 
-// ============================================================================
 // Authentication Helpers
-// ============================================================================
 
 /**
  * Build the locale-aware login-success toast message.
@@ -55,7 +51,7 @@ import {
  *
  * Mirrors the `matters.login_success` key added to ui-strings.ts for shell use.
  *
- * @param userName - Matters username (e.g. "@guo"), empty string if unknown
+ * @param userName - Matters username (e.g. "@alice"), empty string if unknown
  * @param language - Matters profile language (e.g. "zh_hans"), may be undefined
  */
 function mattersLoginSuccessMessage(userName: string, language?: string): string {
@@ -77,7 +73,7 @@ function mattersLoginSuccessMessage(userName: string, language?: string): string
  * line — but the TOAST only surfaces when a user is actually present to
  * read it (`isUserPresent(trigger)`): a background rebuild's expired
  * session must not interrupt the user with a toast while they're not even
- * looking at Matters (moss#open-feedback-design, 2026-09-15). Throttled
+ * looking at Matters. Throttled
  * once per expiry event via a nudgedAt stamp in auth.json (engine-
  * independent: module state may reset per build under the off-webview
  * runtime). Every suppressed occurrence still logs.
@@ -107,8 +103,7 @@ async function notifySessionExpired(trigger: string | undefined): Promise<void> 
  * @param browserHandle - Handle from openBrowser() to detect window closure
  * @param initialDelayMs - Short pause before first poll (default: 1s). Gives
  *   the login page time to start loading before the first cookie check, without
- *   delaying a fast local login. The old 20 s default caused fast logins to be
- *   missed (Phase 2 B2 fix: reduced from 20000 to 1000).
+ *   delaying a fast local login. A long delay would miss fast logins.
  * @param pollIntervalMs - Time between checks (default: 2s)
  * @returns true if token found, false if window closed or context lost
  */
@@ -123,7 +118,7 @@ async function waitForToken(
   let windowClosed = false;
 
   // Listen for window close — this is the ONLY exit condition besides finding
-  // the token. There is no maxWaitMs ceiling (Phase 2 B2: removed).
+  // the token. There is no maxWaitMs ceiling.
   browserHandle.closed.then(() => {
     windowClosed = true;
   });
@@ -167,9 +162,7 @@ async function waitForToken(
 /**
  * Prompt user to login to Matters.town
  */
-// ============================================================================
 // Test-harness escape hatch
-// ============================================================================
 //
 // `MOSS_MATTERS_TEST_PROFILE` lets the onboarding e2e harness bypass the
 // real Matters auth flow entirely. When set, the plugin:
@@ -185,7 +178,7 @@ async function waitForToken(
 // Both flips are required for end-to-end harness coverage; an API-only
 // flip leaves the auth webview visible. The env var is read via the
 // allow-listed `get_plugin_env_var` Tauri command (the plugin runtime
-// has no direct `process.env` access). Default test profile is `@guo`.
+// has no direct `process.env` access). Default test profile is `@alice`.
 //
 // Production behavior is unchanged when the env var is unset — every
 // call site degrades to the legacy auth flow.
@@ -199,7 +192,7 @@ let testProfileCache: string | null | undefined;
  * "not configured" from "not yet checked".
  *
  * Strips a leading `@` if present so the harness can pass either
- * `@guo` or `guo` and get the same result. `apiConfig.testUserName`
+ * `@alice` or `alice` and get the same result. `apiConfig.testUserName`
  * stores the bare username.
  */
 async function getMattersTestProfile(): Promise<string | null> {
@@ -246,7 +239,7 @@ async function affirmBindingFromProfile(): Promise<void> {
     const config = await getConfig();
     if (config.boundUserName !== profile.userName || config.userName !== profile.userName || config.signedOut) {
       // Persist the profile language too, so the login-success toast localizes
-      // correctly on the FIRST login (before the process hook's Phase-5 save).
+      // correctly on the FIRST login (before the process hook saves it).
       await saveConfig({
         ...config,
         signedOut: undefined,
@@ -290,7 +283,7 @@ async function promptLogin(): Promise<boolean> {
 
     console.info(`🌐 Browser opened. Please log in to ${getDomain()}.`);
 
-    // Phase 2 B2: no maxWaitMs ceiling — poll until token found or user closes.
+    // No maxWaitMs ceiling — poll until token found or user closes.
     // initialDelayMs reduced from 20 s to 1 s so a fast login is not missed.
     const authenticated = await waitForToken(browser);
 
@@ -300,7 +293,7 @@ async function promptLogin(): Promise<boolean> {
       // account just authenticated (covers all three promptLogin call sites).
       await affirmBindingFromProfile();
       // Show a success toast so the user gets confirmation that login worked
-      // and sync is about to start (Phase 2 B2: today there is NO feedback).
+      // and sync is about to start (without it there is no feedback).
       // We use the Matters profile language stored by affirmBindingFromProfile
       // to pick the locale-appropriate message.
       try {
@@ -334,10 +327,6 @@ async function promptLogin(): Promise<boolean> {
   }
 }
 
-// ============================================================================
-// Hook Implementations
-// ============================================================================
-
 /**
  * Standalone login export — invoked by the `connect_account` Tauri command
  * outside any build hook.
@@ -352,9 +341,6 @@ async function promptLogin(): Promise<boolean> {
  * The underlying login flow (beginFreshLogin → openBrowser → waitForToken →
  * affirmBindingFromProfile → success toast) lives in `promptLogin()` and is
  * shared with the `process` hook's call sites — no duplication.
- *
- * Phase 4a (B1): "Extract login from the hook".
- * Design: docs/archive/2026-06-23-matters-login-lifecycle-and-minimal-browser-design.md §B1
  */
 export async function login(context: ProcessContext): Promise<HookResult> {
   clearTokenCache();
@@ -375,7 +361,7 @@ export async function login(context: ProcessContext): Promise<HookResult> {
 
   // Immediately signal Awaiting so the Rust inactivity watchdog is suppressed
   // for the entire duration of the login (a human login can take arbitrarily
-  // long — the watchdog must never kill this hook). Phase 2 fix ensures the
+  // long — the watchdog must never kill this hook). The
   // watchdog checks the *executing* hook name ("login"), matching this signal.
   await task.awaiting("Connect to Matters", "", "cancel");
 

@@ -1,8 +1,8 @@
 /**
  * OnionPress deployer constants.
  *
- * These mirror the static-receiver wire contract, `docs/static-publish-protocol.md`
- * in the OnionPress fork. Both sides implement exactly these values.
+ * These mirror the loopback publish contract the OnionPress receiver implements.
+ * Both sides implement exactly these values.
  */
 
 /**
@@ -24,7 +24,7 @@ export const STATUS_PROBE_TIMEOUT_SECONDS = 3;
 /**
  * How long, after `/commit`, to wait for the receiver's own reachability
  * check to resolve `onion_reachable` before falling back to local-health-only
- * copy (moss#917). The check is a real Tor-routed dual probe on the receiver
+ * copy. The check is a real Tor-routed dual probe on the receiver
  * side, not instant — but the deploy flow can't wait indefinitely either.
  */
 export const REACHABILITY_POLL_TIMEOUT_MS = 20_000;

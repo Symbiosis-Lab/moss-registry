@@ -22,17 +22,13 @@ import type {
   AuthState,
 } from "./types";
 
-// ============================================================================
-// Configuration
-// ============================================================================
-
 /** GitHub OAuth App Client ID for moss */
 const CLIENT_ID = "Ov23li8HTgRH8nuO16oK";
 
 /** Required OAuth scopes for GitHub Pages deployment
  * Note: We only need "repo" scope for gh-pages deployment since we push directly
  * to the gh-pages branch. The "workflow" scope is NOT needed because we don't
- * use GitHub Actions for deployment. (Bug 23 fix)
+ * use GitHub Actions for deployment.
  */
 const REQUIRED_SCOPES = ["repo"];
 
@@ -44,9 +40,7 @@ const GITHUB_API_USER_URL = "https://api.github.com/user";
 /** Maximum time to wait for user authorization (5 minutes) */
 const MAX_POLL_TIME_MS = 300000;
 
-// ============================================================================
 // Device Flow Implementation
-// ============================================================================
 
 /**
  * Request a device code from GitHub
@@ -176,9 +170,7 @@ export function hasRequiredScopes(scopes: string[]): boolean {
   return REQUIRED_SCOPES.every((required) => scopes.includes(required));
 }
 
-// ============================================================================
 // High-Level Authentication Functions
-// ============================================================================
 
 /**
  * Check if user is authenticated with valid GitHub credentials
@@ -223,7 +215,7 @@ export async function checkAuthentication(gitPath: string): Promise<AuthState> {
     await clearToken();
   }
 
-  // 2. Try git credential helper (Bug 8 fix)
+  // 2. Try git credential helper
   console.log("   Checking git credential helper...");
   token = await getTokenFromGit(gitPath);
 
@@ -288,7 +280,7 @@ export async function resolveTokenOutcome(
  */
 export async function promptLogin(): Promise<boolean> {
   try {
-    // Step 1: Request device code
+    // Request device code
     await reportProgress("authentication", 0, 4, "Requesting authorization...");
     const deviceCodeResponse = await requestDeviceCode();
 
@@ -296,23 +288,23 @@ export async function promptLogin(): Promise<boolean> {
     const browserUrl = deviceCodeResponse.verification_uri_complete
       ?? deviceCodeResponse.verification_uri;
 
-    // Step 2: Show auth UI panel with the user code
+    // Show auth UI panel with the user code
     await reportProgress("authentication", 1, 4, `Enter code: ${userCode}`);
     await openBrowserWithHtml(createAuthUiHtml(userCode));
 
-    // Step 3: Open system browser with pre-filled URL
+    // Open system browser with pre-filled URL
     console.log(`   Opening system browser for GitHub authorization...`);
     console.log(`   Enter code: ${userCode}`);
     await openSystemBrowser(browserUrl);
 
-    // Step 4: Listen for cancel from auth UI
+    // Listen for cancel from auth UI
     let cancelled = false;
     const unlisten = await onEvent<object>("github:auth-cancel", () => {
       cancelled = true;
     });
 
     try {
-      // Step 5: Poll for token
+      // Poll for token
       await reportProgress("authentication", 2, 4, "Waiting for authorization...");
       const token = await waitForToken(
         deviceCodeResponse.device_code,
@@ -330,7 +322,7 @@ export async function promptLogin(): Promise<boolean> {
         return false;
       }
 
-      // Step 6: Success — notify auth UI and store token
+      // Success — notify auth UI and store token
       await emitAuthState("success");
       await reportProgress("authentication", 3, 4, "Storing credentials...");
 
@@ -356,9 +348,7 @@ export async function promptLogin(): Promise<boolean> {
   }
 }
 
-// ============================================================================
 // Auth UI
-// ============================================================================
 
 /**
  * Emit a state transition event to the auth UI panel
@@ -630,9 +620,5 @@ async function waitForToken(
   console.warn("   Authorization timeout");
   return null;
 }
-
-// ============================================================================
-// Exports for Testing
-// ============================================================================
 
 export { CLIENT_ID, REQUIRED_SCOPES };
