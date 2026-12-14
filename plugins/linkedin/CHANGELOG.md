@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.17
+
+- Out of preview: moss offers it to everyone, not only to people who turned on Preview features in Settings. Needs moss 0.15.35, which carries the fixes these channels were tested with.
+
 ## 0.4.16
 
 - A picture LinkedIn took into the article is counted as placed as soon as it shows in the editor, instead of after a 20 second wait that ended with it called missing.

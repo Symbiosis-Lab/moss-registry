@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.14
+
+- Out of preview: moss offers it to everyone, not only to people who turned on Preview features in Settings. Needs moss 0.15.35, which carries the fixes these channels were tested with.
+
 ## 0.2.13
 
 - A draft deleted on Substack is reported gone, so Try again makes a new draft instead of saying the draft was left as it was.

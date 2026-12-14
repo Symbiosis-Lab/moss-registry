@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.13
+
+- Out of preview: moss offers it to everyone, not only to people who turned on Preview features in Settings. Needs moss 0.15.35, which carries the fixes these channels were tested with.
+
 ## 0.5.12
 
 - Built against moss-api 0.24, which sends the app the after-fill reveal: the editor stays out of sight until the article is in, instead of showing blank first.
