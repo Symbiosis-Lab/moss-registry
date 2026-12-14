@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.16
+
+- A picture LinkedIn took into the article is counted as placed as soon as it shows in the editor, instead of after a 20 second wait that ended with it called missing.
+
 ## 0.4.15
 
 - A draft LinkedIn no longer has is forgotten, with what the plugin noted of it, when moss finds it gone; moss then makes a fresh draft in the same send, with no Try again.

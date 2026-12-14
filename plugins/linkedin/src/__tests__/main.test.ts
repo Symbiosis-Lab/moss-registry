@@ -451,7 +451,7 @@ describe("an article", () => {
         open: ".article-editor-toolbar .article-editor-toolbar__button-group:last-child button.scaffold-formatted-text-editor-icon-button",
         field: "#media-editor-file-selector__file-input",
         confirm: "text:Next",
-        done: "figure img.article-editor-inline-image__image[data-media-urn]",
+        done: ".ProseMirror figure img, [data-test-article-editor-content-textbox] figure img",
       });
     }, 20000);
 

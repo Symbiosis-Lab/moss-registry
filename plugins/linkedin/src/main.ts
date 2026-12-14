@@ -118,12 +118,13 @@ const ARTICLES = {
     },
     rules: { tables: "rows" as const },
     // A pasted picture only gets a local preview and is never uploaded: each goes through the toolbar's
-    // unlabelled image button, the same file field as the cover, and Next. A placed one carries its media id.
+    // unlabelled image button, the same file field as the cover, and Next. A placed one is any figure image in the editor body,
+    // since the media id the markup was once guessed to carry was never seen on a landed picture.
     pictures: {
       open: ".article-editor-toolbar .article-editor-toolbar__button-group:last-child button.scaffold-formatted-text-editor-icon-button",
       field: "#media-editor-file-selector__file-input",
       confirm: "text:Next",
-      done: "figure img.article-editor-inline-image__image[data-media-urn]",
+      done: ".ProseMirror figure img, [data-test-article-editor-content-textbox] figure img",
     },
     draftAddress: /^https:\/\/www\.linkedin\.com\/article\/edit\/\d+/,
     // Its "Upload from computer" opens a dialog with the file field; the remove button shows once the cover is set.
