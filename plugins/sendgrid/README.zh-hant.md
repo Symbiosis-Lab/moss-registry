@@ -10,8 +10,6 @@
 
 ## 開啟
 
-SendGrid 還在預覽階段。要在青苔裡看到它，先按齒輪 <picture><source media="(prefers-color-scheme: dark)" srcset="images/channel-bar-ico-settings.dark.png"><img src="images/channel-bar-ico-settings.light.png" alt="" width="18" height="18"></picture>，再按**應用程式設定**，打開**預覽功能**。
-
 1. 還沒有名單的話，先建一份（[訂閱者](https://mosspub.com/zh-hant/docs/your-readers/subscribers/#建立名單)）。
 2. 按齒輪，再按**訂閱者**。在**電子報服務**選**更多服務…**，再按 **SendGrid**。
 3. 回到**訂閱者**，在**電子報服務**選 **SendGrid**。
