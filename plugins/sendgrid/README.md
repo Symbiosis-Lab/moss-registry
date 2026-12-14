@@ -10,8 +10,6 @@ You need a [SendGrid](https://sendgrid.com) account that can send your newslette
 
 ## Turn it on
 
-SendGrid is in preview. To see it in moss, press the gear <picture><source media="(prefers-color-scheme: dark)" srcset="images/channel-bar-ico-settings.dark.png"><img src="images/channel-bar-ico-settings.light.png" alt="" width="18" height="18"></picture>, then **App Settings**, and turn on **Preview features**.
-
 1. Start a list, if you have none ([Subscribers](https://mosspub.com/docs/your-readers/subscribers/#start-a-list)).
 2. Press the gear, then **Subscribers**. Under **Newsletter service**, pick **More services…** and press **SendGrid**.
 3. Go back to **Subscribers** and pick **SendGrid** under **Newsletter service**.
@@ -41,7 +39,7 @@ Copies a site's subscribers to a list in the site's own SendGrid account, and se
 
 ```toml
 [channels.email]
-service = "sendgrid"
+provider = "sendgrid"
 ```
 
 The pasted key is used once and never stored: moss's server makes a narrower key from it, and deletes the pasted one when it is named `moss`. The plugin holds no code; the SendGrid side runs on moss's server.
