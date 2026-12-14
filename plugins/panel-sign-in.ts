@@ -118,7 +118,8 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
   const done = async (fields: Record<string, string | undefined>) => {
     // A new sign-in whose name went unread must not keep the last account's.
     await bind(api, { boundUserName: undefined, nameTriedAt: undefined, sessionUserId: undefined, sessionUserName: undefined, ...fields });
-    const message = fields.boundUserId ? `Signed in to ${site.name} as ${named(fields)}` : `Signed in to ${site.name}`;
+    const who = named(fields);
+    const message = who ? `Signed in to ${site.name} as ${who}` : `Signed in to ${site.name}`;
     await task.succeeded(message);
     return { success: true, message };
   };
