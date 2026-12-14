@@ -328,6 +328,21 @@ describe("an article", () => {
       };
       expect((await again()).copy).not.toEqual({ absent: true });
     }, 20000);
+
+    it("writes a fresh article when the draft's editor will not empty, and leaves that draft alone", async () => {
+      fakeLinkedin();
+      const fresh = "https://www.linkedin.com/article/edit/80/";
+      site.files["drafts.json"] = JSON.stringify({ "75": { cover: "abc" } });
+      let fills = 0;
+      site.fill = async () => {
+        // LinkedIn's editor keeps the old body through moss's delete.
+        if (++fills === 1) return { result: "refused", why: "not-cleared", placed: 0, missing: [], url: previous.url };
+        return { result: "filled", placed: 0, missing: [], url: (site.at = fresh) };
+      };
+      expect(await again()).toEqual({ success: true, copy: { handoff: { text: "", open_url: fresh, id: "80" } } });
+      expect(panel.opened).toEqual([previous.url, "https://www.linkedin.com/article/new/"]);
+      expect(JSON.parse(site.files["drafts.json"])).toEqual({});
+    }, 20000);
   });
 
   it("is shown to copy, then LinkedIn's article editor opens; the API is not called", async () => {

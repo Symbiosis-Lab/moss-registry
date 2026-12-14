@@ -264,4 +264,14 @@ describe("updateArticle", () => {
     expect(await updateArticle(p.api, article, editor, { id: "7", url: "https://net.example/edit/7" })).toEqual({ success: false, message: "Net's editor did not open: stopped", copy: {} });
     expect(p.fills).toEqual([]);
   });
+
+  it("leaves a draft whose editor will not empty, and writes the article into a new one, on every network", async () => {
+    const p = panel([{ result: "refused", why: "not-cleared", placed: 0, missing: [], url: "https://net.example/edit/7" }, filled("https://net.example/edit/8")]);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const run = updateArticle(p.api, article, editor, { id: "7", url: "https://net.example/edit/7" });
+    await until(() => p.fills.length === 2);
+    p.closePanel();
+    expect((await run).copy.handoff?.open_url).toBe("https://net.example/edit/8");
+    expect(p.log.filter((l) => l.startsWith("open "))).toEqual(["open https://net.example/edit/7", "open https://net.example/new"]);
+  }, 10000);
 });

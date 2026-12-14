@@ -58,6 +58,8 @@ export interface FillAnswer {
   cover?: "placed" | "missing";
   /** The draft already showed a cover, and it stayed. */
   cover_kept?: boolean;
+  /** Why the editor refused, in moss's fixed words; "not-cleared": it kept the old article through moss's delete. */
+  why?: "no-upload" | "no-body" | "no-change" | "not-cleared" | "repeated" | "differs" | "threw";
 }
 
 /** The answer for a copy that waits in an editor: moss records where, and nothing to paste by hand. */
@@ -652,7 +654,8 @@ export async function notShown(network: string, shown: Promise<unknown>): Promis
  * draft no longer exists, which moss answers by making a new one; any other
  * answer, or a throw, is a failure and the draft is left alone. A draft with
  * no id of its own (one the author listed by its address) or an editor moss
- * cannot fill is only reopened.
+ * cannot fill is only reopened. A draft whose editor keeps its old article
+ * through moss's delete is left alone, and the article goes to a new draft.
  */
 export async function updateArticle(
   api: PanelApi,
@@ -692,8 +695,8 @@ export async function updateArticle(
   if (rewrite && !draft) return (await notShown(editor.name, openAndWait(api, "check and publish the article", editor.name, previous.url))) ?? asItWas;
   if (draft?.complete) return reopen(api, editor.name, draft);
   let missing: string[] = [];
-  let refilled = false;
-  let noEditor = false;
+  // Typed by its initializer, so the read after the panel is not narrowed to null.
+  let answer = null as FillAnswer | null;
   let shut = false;
   const stop = await api.onEvent("browser-closed", () => (shut = true));
   const failed = await notShown(
@@ -701,24 +704,29 @@ export async function updateArticle(
     whileAuthor(api, "check and publish the article", editor.name, async () => {
       // The draft is already at its own address: no title-first step.
       const { closed } = await api.openBrowser(previous.url, { reveal: "after-fill" });
-      const answer = await fillIn(api, { ...shape, draftAddress: undefined }, article).catch((e) => {
+      answer = await fillIn(api, { ...shape, draftAddress: undefined }, article).catch((e) => {
         console.warn(`${editor.name}: draft not filled again: ${e instanceof Error ? e.message : e}`);
         return null;
       });
-      // A throw is no evidence the draft is gone; a page that shows no editor, unless the author shut it, may be.
-      noEditor = answer?.result === "no-editor" && !shut;
       if (answer?.result !== "filled") return false;
-      refilled = true;
       missing = [...answer.missing, ...coverLeft(article, shape, draft), ...(await coverChanged(api, previous.id, article, answer))];
       await closed;
       return true;
     }),
   ).finally(stop);
   if (failed) return failed;
-  if (noEditor && shape.noEditorIsGone) {
+  const result = answer?.result;
+  // A throw is no evidence the draft is gone; a page that shows no editor, unless the author shut it, may be.
+  if (result === "no-editor" && !shut && shape.noEditorIsGone) {
     if (api.files) await forgetDraft(api.files, previous.id).catch((e) => console.warn(`${editor.name}: gone draft's note not dropped: ${e instanceof Error ? e.message : e}`));
     return { success: true, copy: { absent: true } };
   }
-  if (!refilled) return asItWas;
+  if (answer?.why === "not-cleared") {
+    // The editor kept the old article through moss's delete: that draft stays as it is, and the copy is a new one.
+    console.warn(`${editor.name}: the draft at ${previous.url} would not empty; it stays there, and the article goes to a new draft`);
+    if (api.files) await forgetDraft(api.files, previous.id).catch(() => {});
+    return writeArticle(api, article, editor);
+  }
+  if (result !== "filled") return asItWas;
   return handoffResult(previous.url, previous.id, missing);
 }
