@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- An account on a server you run yourself signs in: name that server under Sign-in server.
+
 ## 0.3.0
 
 - A page too long for one post and its thread is refused; moss no longer sends an opening with a link card.

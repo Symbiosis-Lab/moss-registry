@@ -1,16 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { secrets, browser } = vi.hoisted(() => ({
+const { secrets, browser, env } = vi.hoisted(() => ({
   secrets: new Map<string, string>(),
+  env: new Map<string, string>(),
   browser: { open: undefined as undefined | ((url: string) => Promise<URLSearchParams>) },
 }));
 vi.mock("@symbiosis-lab/moss-api", () => ({
   getSecret: vi.fn(async (k: string) => secrets.get(k) ?? null),
+  getPluginEnvVar: vi.fn(async (k: string) => env.get(k) ?? null),
   setSecret: vi.fn(async (k: string, v: string) => void secrets.set(k, v)),
   startBrowserSignIn: vi.fn(async () => ({ redirectUri: "http://127.0.0.1:53682/callback", open: (url: string) => browser.open!(url) })),
 }));
 
-import { account, CLIENT_ID, ISSUER, login, logout, SignedOut } from "../oauth";
+import { account, accountOf, CLIENT_ID, clientIdFor, ISSUER, issuerOf, login, logout, SignedOut } from "../oauth";
 import manifest from "../../assets/manifest.json";
 
 const unb64 = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -181,6 +183,7 @@ function fakeNetwork(opts: { refreshRefused?: boolean; otherIssuer?: boolean } =
 beforeEach(() => {
   vi.unstubAllGlobals();
   secrets.clear();
+  env.clear();
 });
 
 describe("login", () => {
@@ -225,6 +228,48 @@ describe("login", () => {
     fakeNetwork();
     browser.open = async () => new URLSearchParams({ error: "server_error", error_description: "Try again later" });
     expect(await login()).toEqual({ status: "failed", message: "Try again later" });
+  });
+});
+
+describe("the sign-in server", () => {
+  it("is bsky.social unless the setting names another, and plain http only on this computer", () => {
+    expect(issuerOf(undefined)).toBe(ISSUER);
+    expect(issuerOf(" ")).toBe(ISSUER);
+    expect(issuerOf("pds.example.org")).toBe("https://pds.example.org");
+    expect(issuerOf("http://localhost:2583/")).toBe("http://localhost:2583");
+    expect(issuerOf("http://127.0.0.1:2583")).toBe("http://127.0.0.1:2583");
+    expect(issuerOf("http://pds.example.org")).toBeNull();
+    expect(issuerOf("https://")).toBeNull();
+  });
+
+  it("refuses a setting that names no server, before opening anything", async () => {
+    expect(await login({ config: { issuer: "http://pds.example.org" } })).toEqual({ status: "failed", message: "http://pds.example.org is not a sign-in server" });
+  });
+
+  it("is told moss's published client, and only a server on this computer the development client", () => {
+    const redirect = "http://127.0.0.1:53682/callback";
+    expect(clientIdFor(ISSUER, redirect)).toBe(CLIENT_ID);
+    expect(clientIdFor("https://pds.example.org", redirect)).toBe(CLIENT_ID);
+    const dev = new URL(clientIdFor("http://localhost:2583", redirect));
+    expect(dev.origin).toBe("http://localhost");
+    expect(dev.searchParams.get("redirect_uri")).toBe(redirect);
+    expect(dev.searchParams.get("scope")).toBe("atproto transition:generic");
+  });
+
+  it("finds an account in the directory moss names for a test network, else in plc.directory", async () => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(url);
+      const body = url.endsWith("/did:plc:alex")
+        ? { id: "did:plc:alex", alsoKnownAs: ["at://alex.test"], service: [{ id: "#atproto_pds", serviceEndpoint: "http://localhost:2583" }] }
+        : { authorization_servers: ["http://localhost:2583"] };
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    env.set("MOSS_ATPROTO_PLC", "http://localhost:2582");
+    expect(await accountOf("did:plc:alex", "http://localhost:2583")).toEqual({ pds: "http://localhost:2583", handle: "alex.test" });
+    env.clear();
+    await accountOf("did:plc:alex", "http://localhost:2583");
+    expect(asked.filter((u) => u.endsWith("/did:plc:alex"))).toEqual(["http://localhost:2582/did:plc:alex", "https://plc.directory/did:plc:alex"]);
   });
 });
 

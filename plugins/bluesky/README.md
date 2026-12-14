@@ -53,7 +53,7 @@ cascade:
 ---
 ```
 
-Then sign in once, in the moss app: press "Sign in to Bluesky" in the channel's settings, and approve moss on Bluesky's own page in your browser. There is nothing to type into moss. It signs in accounts Bluesky hosts; an account on a server you run yourself cannot sign in yet. moss keeps the session in its secret store on this computer, outside the site folder, and a `moss` command run here afterwards posts with it too. Signing out revokes the sign-in at Bluesky.
+Then sign in once, in the moss app: press "Sign in to Bluesky" in the channel's settings, and approve moss on Bluesky's own page in your browser. There is nothing to type into moss. An account on a server you run yourself signs in through that server: type its address under Sign-in server first. moss keeps the session in its secret store on this computer, outside the site folder, and a `moss` command run here afterwards posts with it too. Signing out revokes the sign-in at Bluesky.
 
 A post that fits in 300 characters is posted whole. A post written in parts, with a line holding only `---` between blank lines, is posted as a thread. Anything longer is refused: Bluesky has no long post, and moss sends no opening and link card in its place.
 
