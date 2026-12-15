@@ -3,6 +3,27 @@
 // a real author would; the check reads the posts back from the account's repo.
 
 import { TestNetworkNoAppView } from "@atproto/dev-env";
+import { chromium } from "playwright-core";
+
+const HANDLE = "alex.test";
+const PASSWORD = "account-password";
+
+/** The account holder types the password and presses Authorize; their browser then carries the answer to the plugin. */
+async function approve(authorizeUrl) {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(20_000);
+    await page.goto(authorizeUrl);
+    await page.locator('input[name="password"]').fill(PASSWORD);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/callback");
+    await page.getByRole("button", { name: "Authorize", exact: true }).click();
+    await answered;
+  } finally {
+    await browser.close();
+  }
+}
 
 export async function start() {
   const net = await TestNetworkNoAppView.create({});
@@ -17,14 +38,18 @@ export async function start() {
     if (!r.ok) throw new Error(`${method}: ${data.message ?? r.status}`);
     return data;
   };
-  const account = await call("com.atproto.server.createAccount", { handle: "alex.test", email: "alex@example.org", password: "account-password" });
+  const account = await call("com.atproto.server.createAccount", { handle: HANDLE, email: "alex@example.org", password: PASSWORD });
   const appPassword = await call("com.atproto.server.createAppPassword", { name: "moss" }, account.accessJwt);
 
   const records = async () =>
     (await call(`com.atproto.repo.listRecords?repo=${account.did}&collection=app.bsky.feed.post&limit=100`)).records;
 
   return {
-    config: { handle: "alex.test", service: pds },
+    plc: net.plc.url,
+    approve,
+    // Sessions a browser sign-in holds on the server.
+    sessions: async () => (await net.pds.ctx.accountManager.db.db.selectFrom("token").select("id").execute()).length,
+    config: { handle: HANDLE, service: pds },
     secrets: { app_password: appPassword.password },
     // After a lost answer: the copy's keys come from the post, so it is found though its words changed.
     recovers: "adopt",
