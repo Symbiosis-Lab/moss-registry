@@ -1,11 +1,11 @@
 {
   "name": "xcom",
-  "version": "0.5.1",
+  "version": "0.5.14",
   "display_name": "X",
   "description": "Post a copy of each new post to your X account, linked back to your site",
   "author": "Symbiosis Lab",
-  "min_moss_version": "0.15.30",
-  "preview": true,
+  "min_moss_version": "0.15.34",
+  "preview": false,
   "entry": "main.bundle.js",
   "network": {
     "hosts": [
@@ -25,7 +25,9 @@
       "syndication": {
         "forms": ["short", "thread", "long", "teaser"],
         "max_chars": 280,
-        "counting": "weighted"
+        "counting": "weighted",
+        "editor": ["short", "thread", "long", "teaser"],
+        "finds_drafts": true
       }
     }
   }

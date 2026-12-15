@@ -7,7 +7,8 @@
  */
 
 import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, getSecret, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, showToast, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
-import { notShown, listedByAddress, openAndWait, refusedContent, writeArticle, type Article } from "../../article-handoff";
+import { notShown, listedByAddress, openAndWait, refusedContent, updateArticle, writeArticle, type Article } from "../../article-handoff";
+import { ApiError, refusal, refused, stated, type Cause } from "../../refused";
 import { panelAccount, panelSignIn, panelSignOut, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface Part {
@@ -28,8 +29,6 @@ export interface CopyJob {
   config: Record<string, unknown>;
 }
 
-type Cause = "auth" | "content" | "rate" | "network" | "unknown";
-
 export interface CopyResult {
   success: boolean;
   message?: string;
@@ -47,16 +46,6 @@ export interface CopyResult {
  * after its release, so this moves with each plugin release.
  */
 export const VERSION = "202610";
-
-/** An answer the API gave, with the HTTP status that says what kind it was. */
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
 
 interface Account {
   api: string;
@@ -111,30 +100,6 @@ const address = (urn: string) => `https://www.linkedin.com/feed/update/${urn}/`;
 const postPath = (urn: string) => `/rest/posts/${encodeURIComponent(urn)}`;
 
 /**
- * A refusal the API stated: nothing was posted, so moss may send again. Any
- * other failure leaves it unknown whether a post exists, so it is thrown;
- * LinkedIn lets an app list a member's posts only with a permission it grants
- * to approved partners, so moss leaves such a copy for the author to confirm.
- */
-const stated = (e: unknown): e is ApiError => e instanceof ApiError && [400, 401, 403, 422, 429].includes(e.status);
-
-function refused(e: unknown): CopyResult {
-  if (stated(e)) {
-    const cause: Cause = e.status === 401 || e.status === 403 ? "auth" : e.status === 429 ? "rate" : "content";
-    return { success: false, message: e.message, copy: { refused: { cause, message: e.message } } };
-  }
-  throw e;
-}
-
-/** What a missed fill looks for, by role, label and placeholder; the answer holds no content. */
-const PROBE = [
-  "#article-editor-headline__textarea", 'textarea[placeholder="Title"]', "textarea", 'input[placeholder="Title"]', '[aria-label*="title" i]',
-  "[data-test-article-editor-content-textbox]", '[contenteditable="true"]', '[role="textbox"]', '[contenteditable="true"][role="textbox"]',
-  '[aria-placeholder^="Write here"]', '[data-placeholder^="Write here"]', '[placeholder^="Write here"]', ".ProseMirror", ".ql-editor", ".DraftEditor-root",
-  '[aria-label*="article" i]', '[aria-multiline="true"]', "iframe", '[data-testid]', "main",
-];
-
-/**
  * LinkedIn's API makes posts, not articles: an article goes into its own
  * editor. The editor makes the draft from the title and moves to the draft's
  * address, where it is built again, so the body is filled there.
@@ -143,14 +108,24 @@ const ARTICLES = {
   name: "LinkedIn",
   url: "https://www.linkedin.com/article/new/",
   fill: {
+    // A deleted draft's address opens no editor.
+    noEditorIsGone: true,
     // The editor is ProseMirror; the older ids and placeholders stay for accounts still on the previous editor.
     editor: {
+      at: ["https://www.linkedin.com/article/"],
       title: '#article-editor-headline__textarea, textarea[placeholder="Title"]',
       body: '.ProseMirror[contenteditable="true"], [data-test-article-editor-content-textbox], [contenteditable="true"][aria-placeholder^="Write here"], [contenteditable="true"][data-placeholder^="Write here"]',
     },
     rules: { tables: "rows" as const },
-    // LinkedIn takes a pasted <img> and copies it from the site to its own storage; a pasted image file it ignores.
-    pictures: "inline" as const,
+    // A pasted picture only gets a local preview and is never uploaded: each goes through the toolbar's
+    // unlabelled image button, the same file field as the cover, and Next. A placed one is any figure image in the editor body,
+    // since the media id the markup was once guessed to carry was never seen on a landed picture.
+    pictures: {
+      open: ".article-editor-toolbar .article-editor-toolbar__button-group:last-child button.scaffold-formatted-text-editor-icon-button",
+      field: "#media-editor-file-selector__file-input",
+      confirm: "text:Next",
+      done: ".ProseMirror figure img, [data-test-article-editor-content-textbox] figure img",
+    },
     draftAddress: /^https:\/\/www\.linkedin\.com\/article\/edit\/\d+/,
     // Its "Upload from computer" opens a dialog with the file field; the remove button shows once the cover is set.
     cover: {
@@ -160,14 +135,10 @@ const ARTICLES = {
       done: '[aria-label="Click to remove the cover image of article"]',
       takes: ["image/jpeg", "image/png", "image/webp"],
     },
-    probe: PROBE,
   },
 };
 
-/** The missed fill's answer, beside the plugin's settings, for whoever fixes the editor's selectors. */
-async function missed(found: string[], url: string): Promise<void> {
-  await writePluginFile("editor-probe.json", JSON.stringify({ at: new Date().toISOString(), url: url.split("?")[0], found, looked: PROBE }, null, 2));
-}
+const files = { pluginFileExists, readPluginFile, writePluginFile };
 
 /** LinkedIn's own composer, filled with `text`; LinkedIn does not document these two parameters. */
 const COMPOSER = "https://www.linkedin.com/feed/?shareActive=true&text=";
@@ -188,7 +159,7 @@ async function toComposer(job: CopyJob): Promise<CopyResult> {
 }
 
 export async function publish_copy(job: CopyJob): Promise<CopyResult> {
-  if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, showToast }, job.article, ARTICLES, { previous: job.previous, signIn, missed });
+  if (job.form === "long") return writeArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, showToast, files }, job.article, ARTICLES, { previous: job.previous, signIn });
   let a: Account;
   let author: string;
   try {
@@ -199,7 +170,7 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
   } catch (e) {
     // Nothing is posted yet, so any failure here may be sent again.
     if (stated(e)) return refused(e);
-    return { success: false, message: String(e), copy: { refused: { cause: "network", message: String(e) } } };
+    return refusal("network", String(e));
   }
   const body: Record<string, unknown> = {
     author,
@@ -223,11 +194,17 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
   }
 }
 
-/** Edit the copy's text in place. Its card cannot change, since LinkedIn edits only a post's text. */
+/**
+ * Fill an article's draft again, or edit a post's text in place. A post's card
+ * cannot change, since LinkedIn edits only a post's text. No `gone` for a
+ * draft: the editor does not say one was deleted, so a draft that cannot be
+ * filled is a failure.
+ */
 export async function update_copy(job: CopyJob): Promise<CopyResult> {
   const previous = job.previous;
   if (!previous) return { success: false, message: "no copy to edit", copy: { refused: { cause: "unknown", message: "no copy to edit" } } };
   if (listedByAddress(previous)) return refusedContent(`edit it on LinkedIn: ${previous.url}`);
+  if (job.form === "long") return updateArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, files }, job.article, ARTICLES, previous);
   try {
     const a = await account(job);
     await call(a, "POST", postPath(previous.id), { patch: { $set: { commentary: littleText(job.parts?.[0]?.text ?? "") } } }, { "X-RestLi-Method": "PARTIAL_UPDATE" });
@@ -292,16 +269,30 @@ const SITE = {
   // li_at outlives a restart and JSESSIONID does not; loading a page with li_at issues a new one.
   ready: (s: { key: string; cookies: Cookie[] }) => !!cookie(s.cookies, "JSESSIONID"),
 };
-const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
+const api = { startTask, getPluginCookie, openBrowser, closeBrowser, ...files };
 
-export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
-  // li_at names no member, so without this read there is nothing to show or tie copies to.
-  return panelSignIn(api, { ...SITE, account: (s) => me(s.cookies) }, context.trigger);
+/**
+ * li_at names no member. LinkedIn ends a session whose cookies are replayed from outside the
+ * browser, so a session signed in during this panel is never asked about: its member is
+ * recorded as unknown, and the first draft written in the panel settles it. The session that was
+ * already there keeps the member recorded for it, and is asked only when none is recorded.
+ */
+const member = async (s: { cookies: Cookie[] }, config: Record<string, unknown>, kept: boolean): Promise<Record<string, string | undefined>> => {
+  if (!kept) return { boundUserId: undefined, boundUserName: undefined, boundUserHandle: undefined };
+  const id = config.boundUserId;
+  if (typeof id !== "string" || !id) return me(s.cookies);
+  const text = (v: unknown) => (typeof v === "string" ? v : "");
+  const name = text(config.boundUserName);
+  return { ...(name && { boundUserName: name }), boundUserId: id, boundUserHandle: text(config.boundUserHandle) };
+};
+
+export async function login(context: { trigger?: TriggerContext } = {}, ended = false): Promise<{ success: boolean; message?: string }> {
+  return panelSignIn<{ key: string; cookies: Cookie[] }>(api, { ...SITE, account: member }, context.trigger, ended);
 }
 
-/** Signs in in the panel; answers whether LinkedIn's session is there afterwards. */
+/** Signs in in the panel, LinkedIn's editor having shown no sign-in; answers whether LinkedIn's session is there afterwards. */
 async function signIn(): Promise<boolean> {
-  await login({ trigger: "manual_one" });
+  await login({ trigger: "manual_one" }, true);
   const cookies = await getPluginCookie();
   return !!(cookies && SITE.session(cookies));
 }
@@ -310,7 +301,8 @@ async function signIn(): Promise<boolean> {
 export const copy_account = (query: { channel: string; config: Record<string, unknown> }): Promise<AccountAnswer> =>
   panelAccount(api, SITE, query.config, async () => !!(await getSecret("access_token").catch(() => null)));
 
-// No find_copy: see `stated` above.
+// No find_copy: LinkedIn lets an app list a member's posts only with a permission it grants to approved partners,
+// so the author confirms a copy whose answer was lost.
 /** Nothing of its own to forget: moss clears the session, the secrets and the binding. */
 export const logout = () => panelSignOut(api, []);
 

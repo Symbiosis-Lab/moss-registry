@@ -1,5 +1,85 @@
 # Changelog
 
+## 0.4.18
+
+- moss sees you press Publish in the editor panel and goes on to the next channel: the publish request itself, with the draft in it and a 200 answer, says it went out. LinkedIn's reply carries nothing to read, so the article is recorded at its editor's address.
+- Sending again to a draft whose editor keeps the old article through moss's delete writes the article into a new draft, and leaves the old one as it is, instead of failing with the draft left as it was.
+
+## 0.4.17
+
+- Out of preview: moss offers it to everyone, not only to people who turned on Preview features in Settings. Needs moss 0.15.34, which carries the fixes these channels were tested with.
+
+## 0.4.16
+
+- A picture LinkedIn took into the article is counted as placed as soon as it shows in the editor, instead of after a 20 second wait that ended with it called missing.
+
+## 0.4.15
+
+- A draft LinkedIn no longer has is forgotten, with what the plugin noted of it, when moss finds it gone; moss then makes a fresh draft in the same send, with no Try again.
+
+## 0.4.14
+
+- Publishing an update to an article whose LinkedIn draft was deleted no longer ends having done nothing: moss says the draft is gone, and Try again fills a fresh one. A fill that fails on the way, or a panel closed early, still leaves the draft as it was.
+
+## 0.4.13
+
+- Built against moss-api 0.24, which sends the app the after-fill reveal: the editor stays out of sight until the article is in, instead of showing blank first.
+
+## 0.4.12
+
+- Signing in again keeps the member already recorded and sends nothing to LinkedIn, so LinkedIn no longer ends the session moss had just opened.
+- When LinkedIn's editor shows no sign-in but moss still holds a session, LinkedIn's sign-in page opens instead of the paste page.
+
+## 0.4.11
+
+- The article's pictures are uploaded through LinkedIn's own image button, so they stay in the draft. A pasted picture only showed a preview that LinkedIn never saved. Needs moss with the editor picture control; an older moss pastes them as before.
+
+## 0.4.10
+
+- Sign in finishes on its own when LinkedIn kept you signed in but moss's copy of the session had lapsed.
+- A page LinkedIn sends back in a picture's place is no longer taken as the picture.
+
+## 0.4.9
+
+- The editor opens with the article already in it, not blank first. Needs moss with the after-fill reveal.
+
+## 0.4.8
+
+- Only fill at LinkedIn’s article editor address. Needs moss 0.15.34 with editor address guards.
+
+- When a draft still shows an earlier cover and your page now has another one, the cover is listed as not placed. Before, it counted as placed.
+
+## 0.4.7
+
+- moss reads from LinkedIn's own editor whether an article is still a draft. One you published or scheduled there is recorded and not written into again. Needs moss 0.15.34.
+- An editor nothing was put into is reported as a failure, not as a saved draft.
+- Sending an article leaves no file of its own in the site folder.
+
+## 0.4.6
+
+- Publishing to several networks opens their editors one after another. Closing this one leaves the rest for your next Publish, and nothing is made on LinkedIn before its turn. Needs moss 0.15.33.
+
+## 0.4.5
+
+- moss gives LinkedIn each picture in an article as a file. Before, they went in as links to your site, and the pictures did not arrive. Needs moss 0.15.33; on an older one the pictures are named as not placed.
+
+## 0.4.4
+
+- An article's cover can be read from your site. Before, moss refused the read, and the cover step ran with nothing to give LinkedIn.
+- A cover that can't be read is listed as not placed, and LinkedIn's upload control is left alone.
+- Signing in shows your LinkedIn name. Before, moss refused the call that reads it, and the sign-in failed.
+- The icon's letters are white on a dark background too.
+
+## 0.4.3
+
+- The article goes in as soon as LinkedIn has made its draft, not always 15 seconds later.
+
+## 0.4.2
+
+- Publishing an article again fills its LinkedIn draft with the page as it is now. Before, it was refused for want of an access token.
+- A long page always goes to LinkedIn as an article, in its own editor, filled. The Articles setting is gone. Sent where moss has no panel (`moss deploy`), a long page is not posted, token or not.
+- A picture still at your site's address once the article is in LinkedIn is named as not placed.
+
 ## 0.4.1
 
 - Signing in again after quitting moss opens LinkedIn and finishes on its own, without typing your password, when LinkedIn still remembers you. It used to stop with "LinkedIn's session has no JSESSIONID".

@@ -46,7 +46,7 @@ export interface SignInSite<S extends { key: string }> {
   /** The network sets its session cookie before anyone signs in, and signing in need not change it, so a refused one is read again every 10 s. Otherwise it is read once, and the next read waits for a new one. */
   sessionBeforeSignIn?: boolean;
   /** The read of the account: config.json's fields, `boundUserId` among them and `boundUserName` when the network said it; `config` is config.json as it is; `kept` says the session was there before the panel opened. Throws SessionEnded when the network refuses the session. */
-  account(session: S, config: Record<string, unknown>, kept: boolean): Promise<Record<string, string>>;
+  account(session: S, config: Record<string, unknown>, kept: boolean): Promise<Record<string, string | undefined>>;
   /** The account's name alone, or null when the network will not say it: `copy_account` reads it later for a sign-in that recorded none. */
   readName?(session: S): Promise<string | null>;
 }
@@ -106,15 +106,20 @@ const named = (fields: Record<string, unknown>): string => {
   return typeof fields.boundUserHandle === "string" && fields.boundUserHandle ? `@${fields.boundUserHandle}` : String(fields.boundUserId ?? "");
 };
 
-export async function panelSignIn<S extends { key: string }>(api: SignInApi, site: SignInSite<S>, trigger: Trigger = "settings_manual"): Promise<{ success: boolean; message?: string }> {
+/**
+ * `ended`: the network's own page showed no sign-in, so the session in the jar
+ * is dead whatever a read of it says: the panel opens and waits for a new one.
+ */
+export async function panelSignIn<S extends { key: string }>(api: SignInApi, site: SignInSite<S>, trigger: Trigger = "settings_manual", ended = false): Promise<{ success: boolean; message?: string }> {
   const task = await api.startTask(`Sign in to ${site.name}`, { trigger, hasProgress: false, cancellable: false });
   // Awaiting holds off the host's inactivity watchdog for as long as the person takes. moss shows
   // no cancel for it and tells the plugin of none, so closing the panel is the only way out.
   await task.awaiting(`Sign in to ${site.name}`, "");
-  const done = async (fields: Record<string, string>) => {
+  const done = async (fields: Record<string, string | undefined>) => {
     // A new sign-in whose name went unread must not keep the last account's.
-    await bind(api, { boundUserName: undefined, nameTriedAt: undefined, ...fields });
-    const message = `Signed in to ${site.name} as ${named(fields)}`;
+    await bind(api, { boundUserName: undefined, nameTriedAt: undefined, sessionUserId: undefined, sessionUserName: undefined, ...fields });
+    const who = named(fields);
+    const message = who ? `Signed in to ${site.name} as ${who}` : `Signed in to ${site.name}`;
     await task.succeeded(message);
     return { success: true, message };
   };
@@ -125,8 +130,8 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
     if (cookies === null) throw new Error(`${site.name}'s cookies can be read only in the moss app`);
     const ready = (x: S | null): x is S => !!x && (site.ready?.(x) ?? true);
     // A refused session means not signed in yet: the panel stays open for the next one.
-    let refused: { key: string; at: number } | undefined;
     const kept = site.session(cookies);
+    let refused: { key: string; at: number } | undefined = ended && kept ? { key: kept.key, at: Date.now() } : undefined;
     const read = async (s: S) => {
       try {
         return await site.account(s, config, s.key === kept?.key);
@@ -137,7 +142,7 @@ export async function panelSignIn<S extends { key: string }>(api: SignInApi, sit
       }
     };
     const due = (s: S) => s.key !== refused?.key || (!!site.sessionBeforeSignIn && Date.now() - refused.at >= RETRY_MS);
-    if (ready(kept)) {
+    if (!ended && ready(kept)) {
       const fields = await read(kept);
       if (fields) return await done(fields);
     }
@@ -210,9 +215,14 @@ export async function panelAccount<S extends { key: string; id?: string }>(
   const recorded = config.boundUserId;
   const id = s.id || (typeof recorded === "string" ? recorded : "");
   if (!id) return { success: true, copy: {} };
+  const later = async (other?: string) => (site.readName ? readLater(api, site.name, () => site.readName!(s), other) : undefined);
   // The recorded name is another account's when the session names one the sign-in did not record.
-  if (id !== recorded) return { success: true, copy: { account: id } };
-  const name = nameIn(config) ?? (site.readName ? await readLater(api, site.name, () => site.readName!(s)) : undefined);
+  if (id !== recorded) {
+    const kept = config.sessionUserId === id && typeof config.sessionUserName === "string" ? config.sessionUserName : undefined;
+    const name = kept ?? (await later(id));
+    return { success: true, copy: { account: id, ...(name && { name: `@${name}` }) } };
+  }
+  const name = nameIn(config) ?? (await later());
   return { success: true, copy: { account: id, name: named({ ...config, boundUserName: name }) } };
 }
 
@@ -223,27 +233,29 @@ const nameReads = new Map<string, Promise<string | undefined>>();
 /**
  * The name a sign-in could not read, asked once more and kept. One read at a
  * time per channel, and none within NAME_RETRY_MS of the last: the stamp is
- * written before the network is asked.
+ * written before the network is asked. The name of an account `other` than the
+ * recorded one is kept apart: the copies stay tied to the recorded one.
  */
-function readLater(api: ConfigFiles, channel: string, read: () => Promise<string | null>): Promise<string | undefined> {
-  const running = nameReads.get(channel);
+function readLater(api: ConfigFiles, channel: string, read: () => Promise<string | null>, other?: string): Promise<string | undefined> {
+  const asking = `${channel} ${other ?? ""}`;
+  const running = nameReads.get(asking);
   if (running) return running;
   const reading = (async () => {
     try {
       const config = await savedConfig(api);
       const tried = typeof config.nameTriedAt === "string" ? Date.parse(config.nameTriedAt) : NaN;
-      if (Date.now() - tried < NAME_RETRY_MS) return undefined;
+      if (Date.now() - tried < NAME_RETRY_MS && config.sessionUserId === other) return undefined;
       // Clears a name equal to the id that an earlier version stored.
-      await bind(api, { nameTriedAt: new Date().toISOString(), ...(nameIn(config) ? {} : { boundUserName: undefined }) });
+      await bind(api, { nameTriedAt: new Date().toISOString(), sessionUserId: other, sessionUserName: undefined, ...(nameIn(config) ? {} : { boundUserName: undefined }) });
       const name = await read().catch(() => null);
-      if (name) await bind(api, { boundUserName: name, nameTriedAt: undefined });
+      if (name) await bind(api, { [other ? "sessionUserName" : "boundUserName"]: name, nameTriedAt: undefined });
       return name ?? undefined;
     } catch {
       return undefined;
     } finally {
-      nameReads.delete(channel);
+      nameReads.delete(asking);
     }
   })();
-  nameReads.set(channel, reading);
+  nameReads.set(asking, reading);
   return reading;
 }

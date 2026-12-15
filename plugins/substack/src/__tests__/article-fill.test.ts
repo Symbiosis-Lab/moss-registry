@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { COPIED, fillParts, writeArticle, type Editor, type Fill, type FillAnswer, type PanelApi } from "../../../article-handoff";
+import { COPIED, fillParts, updateArticle, writeArticle, type Editor, type Fill, type FillAnswer, type PanelApi } from "../../../article-handoff";
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const until = async (ok: () => boolean) => {
@@ -80,7 +80,20 @@ describe("writeArticle into the editor", () => {
     await until(() => p.fills.length === 1);
     p.closePanel();
     expect((await run).copy.handoff).toEqual({ text: "", open_url: "https://pub.example/publish/post/7", id: "7" });
-    expect(p.log[0]).toBe("open https://pub.example/publish/post/7");
+    expect(p.log.slice(0, 2)).toEqual(["open undefined", "open https://pub.example/publish/post/7"]);
+  });
+
+  it("opens the panel in its loading state on the press, while X's draft is still being made", async () => {
+    const p = panel([]);
+    let made: (d: { id: string; url: string }) => void = () => {};
+    const run = writeArticle(p.api, article, editor, { draft: () => new Promise((r) => (made = r)) });
+    await until(() => p.log.length === 1);
+    expect(p.log).toEqual(["open undefined"]);
+    made({ id: "9", url: "https://x.example/compose/articles/edit/9" });
+    await until(() => p.fills.length === 1);
+    p.closePanel();
+    await run;
+    expect(p.log[1]).toBe("open https://x.example/compose/articles/edit/9");
   });
 
   it("reopens a draft an earlier send left, and fills nothing", async () => {
@@ -173,20 +186,92 @@ describe("writeArticle into the editor", () => {
     p.closePanel();
     answer({ result: "no-editor", placed: 0, missing: [], url: "about:blank" });
     expect((await run).copy.handoff).toEqual({ text: "", open_url: "https://pub.example/publish/post/7", id: "7" });
-    expect(p.log).toEqual(["open https://pub.example/publish/post/7", "left"]);
+    expect(p.log).toEqual(["open undefined", "open https://pub.example/publish/post/7", "left"]);
   });
 
+  describe("with nothing put in", () => {
+    const none = { result: "no-editor" as const, placed: 0, missing: [], url: "about:blank" };
+    const nothing = { success: false, message: "Net: nothing was put into the editor", copy: {} };
+
+    it("fails when the panel is shut before a fill", async () => {
+      const p = panel([]);
+      let answer!: (a: FillAnswer) => void;
+      p.api.fillEditor = () => new Promise((r) => (answer = r));
+      const run = writeArticle(p.api, article, editor);
+      await until(() => !!answer);
+      p.closePanel();
+      answer(none);
+      expect(await run).toEqual(nothing);
+      expect(p.log).toEqual(["open https://net.example/new", "left"]);
+    });
+
+    it("fails with the cause when moss refuses the editor's page, and shows no copy page", async () => {
+      const p = panel([]);
+      p.api.openBrowser = async () => { throw new Error("stopped"); };
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const run = writeArticle(p.api, article, editor);
+      await until(() => p.log.length > 0);
+      p.closePanel();
+      expect(await run).toEqual({ success: false, message: "Net's editor did not open: stopped", copy: {} });
+      expect(p.log).toEqual(["left"]);
+    });
+
+    it.each([["after a fill that missed", editor], ["for a network moss cannot fill", { ...editor, fill: undefined }]])("fails when the copy page is shut with nothing copied, %s", async (_, at) => {
+      const p = panel([none]);
+      const run = writeArticle(p.api, article, at);
+      await until(() => p.log.includes("copy page"));
+      await tick();
+      p.closePanel();
+      expect(await run).toEqual(nothing);
+    });
+  });
+
+  it("stays a hand-off when the panel is shut after the title went in", async () => {
+    const p = panel([filled()]);
+    const twoStep = { ...editor, fill: { ...shape, draftAddress: /\/edit\/\d+/ } };
+    const fill = p.api.fillEditor!;
+    p.api.fillEditor = async (f) => {
+      if (!p.fills.length) return fill(f);
+      if (p.fills.length === 1) p.closePanel();
+      p.fills.push(f);
+      return { result: "no-editor", placed: 0, missing: [], url: "https://net.example/edit/5" };
+    };
+    expect((await writeArticle(p.api, article, twoStep)).copy.handoff).toEqual({ text: "", open_url: "https://net.example/new" });
+  }, 10000);
+
   it("fills the title first where the editor makes its draft from it, then the body at the draft's address", async () => {
-    const p = panel([filled("https://net.example/new"), filled("https://net.example/edit/5")]);
+    const p = panel([filled("https://net.example/new"), filled("https://net.example/new"), filled("https://net.example/edit/5"), filled("https://net.example/edit/5")]);
     const twoStep = { ...editor, fill: { ...shape, draftAddress: /\/edit\/\d+/ } };
     const run = writeArticle(p.api, article, twoStep);
-    await until(() => p.fills.length === 1);
+    await until(() => p.fills.length >= 1);
     expect(p.fills[0]).toMatchObject({ title: "T", parts: [] });
-    p.on["browser-url-changed"]({ url: "https://net.example/edit/5" });
-    await until(() => p.fills.length === 2);
-    expect(p.fills[1].title).toBeUndefined();
-    expect(p.fills[1].parts).toHaveLength(3);
+    // The address is asked for until the editor has moved, with no event from the page.
+    await new Promise((r) => setTimeout(r, 2200));
+    await until(() => p.fills.length === 4);
+    expect(p.fills.slice(1, 3).map((f) => f.parts)).toEqual([[], []]);
+    expect(p.fills[3].title).toBeUndefined();
+    expect(p.fills[3].parts).toHaveLength(3);
     p.closePanel();
     expect((await run).copy.handoff?.open_url).toBe("https://net.example/edit/5");
+  }, 10000);
+});
+
+describe("updateArticle", () => {
+  it("fails with the cause when moss refuses the draft's page", async () => {
+    const p = panel([]);
+    p.api.openBrowser = async () => { throw new Error("stopped"); };
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await updateArticle(p.api, article, editor, { id: "7", url: "https://net.example/edit/7" })).toEqual({ success: false, message: "Net's editor did not open: stopped", copy: {} });
+    expect(p.fills).toEqual([]);
+  });
+
+  it("leaves a draft whose editor will not empty, and writes the article into a new one, on every network", async () => {
+    const p = panel([{ result: "refused", why: "not-cleared", placed: 0, missing: [], url: "https://net.example/edit/7" }, filled("https://net.example/edit/8")]);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const run = updateArticle(p.api, article, editor, { id: "7", url: "https://net.example/edit/7" });
+    await until(() => p.fills.length === 2);
+    p.closePanel();
+    expect((await run).copy.handoff?.open_url).toBe("https://net.example/edit/8");
+    expect(p.log.filter((l) => l.startsWith("open "))).toEqual(["open https://net.example/edit/7", "open https://net.example/new"]);
   }, 10000);
 });

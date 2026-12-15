@@ -66,7 +66,7 @@ index, install, update, revoke — and none of it cares which kind is moving.
 
 ## Syndication channels
 
-[Bluesky](plugins/bluesky/README.md), [Mastodon](plugins/mastodon/README.md), [LinkedIn](plugins/linkedin/README.md) and [Threads](plugins/threads/README.md) post copies of site content through moss’s syndication contract; LinkedIn without an access token opens each copy in its own composer instead. Threads is a preview with manual token renewal; its README records the live API and host redirect checks still needed. [X](plugins/xcom/README.md) signs in through X's own page in moss's panel and hands each copy to X's composer, and [Substack](plugins/substack/README.md) has no posting API, so it hands each article to Substack's own editor. The [syndication harness](harness/syndication/README.md) checks the four that post by themselves locally. Catalog entries are generated from published release manifests, so a source plugin gets no hand-written index entry.
+[Bluesky](plugins/bluesky/README.md), [Mastodon](plugins/mastodon/README.md), [LinkedIn](plugins/linkedin/README.md) and [Threads](plugins/threads/README.md) post copies of site content through moss’s syndication contract; LinkedIn without an access token opens each copy in its own composer instead. Threads is a preview with manual token renewal; its README records the live API and host redirect checks still needed. [X](plugins/xcom/README.md) signs in through X's own page in moss's panel and hands each copy to X's composer, and [Substack](plugins/substack/README.md) has no posting API, so it hands each article to Substack's own editor. [WeChat Official Account](plugins/wechat/README.md) does the same in the account's console, signed in by its QR code. [Douban](plugins/douban/README.md) hands a short post to Douban's own share form and a long one to its note editor, and [Red Note](plugins/xiaohongshu/README.md) has each article put into its creator site's editor. The [syndication harness](harness/syndication/README.md) checks the four that post by themselves locally. Catalog entries are generated from published release manifests, so a source plugin gets no hand-written index entry.
 
 ## Starters
 
@@ -176,6 +176,8 @@ npm run build      # bundles src/ -> dist/main.bundle.js and copies assets
 npm test
 npm run dev        # rebuild on change, for live development against moss
 ```
+
+Development builds against local moss-api source, so it is never blocked by an npm release: `scripts/use-local-moss-api.sh <id>` builds the sibling moss checkout's `packages/moss-api` and installs it into the plugin without saving (pass a directory, or set `MOSS_API_DIR`, for another checkout). `package.json` and the lockfile keep the published version, which a release pins and CI installs with `npm ci`; run `npm ci` to go back to it. Never commit a `file:` dependency.
 
 ## Stability
 

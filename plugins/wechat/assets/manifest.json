@@ -1,0 +1,34 @@
+{
+  "name": "wechat",
+  "version": "0.1.5",
+  "display_name": "WeChat Official Account",
+  "description": "Put each article into your WeChat Official Account's own editor, ready to publish",
+  "author": "Symbiosis Lab",
+  "min_moss_version": "0.15.34",
+  "preview": true,
+  "entry": "main.bundle.js",
+  "icon": "icon.svg",
+  "global_name": "WechatPlugin",
+  "network": {
+    "hosts": [
+      "mp.weixin.qq.com"
+    ],
+    "site": true
+  },
+  "domain": "mp.weixin.qq.com",
+  "domains": [
+    "mp.weixin.qq.com"
+  ],
+  "contributes": {
+    "channel": {
+      "display_name": "WeChat Official Account",
+      "login": true,
+      "syndication": {
+        "forms": [
+          "long"
+        ],
+        "editor": ["long"]
+      }
+    }
+  }
+}

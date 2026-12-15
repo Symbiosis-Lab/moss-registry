@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.5.14
+
+- Sending again to a draft whose editor keeps the old article through moss's delete writes the article into a new draft, and leaves the old one as it is, instead of failing with the draft left as it was.
+
+## 0.5.13
+
+- Out of preview: moss offers it to everyone, not only to people who turned on Preview features in Settings. Needs moss 0.15.34, which carries the fixes these channels were tested with.
+
+## 0.5.12
+
+- Built against moss-api 0.24, which sends the app the after-fill reveal: the editor stays out of sight until the article is in, instead of showing blank first.
+
+## 0.5.11
+
+- X's panel opens the moment you publish, with moss's loading state, while the draft is made.
+
+## 0.5.10
+
+- The editor opens with the article already in it, not blank first. Needs moss with the after-fill reveal.
+
+## 0.5.9
+
+- When X will not say the account's name, the app's log says why.
+
+## 0.5.8
+
+- Retry reading an already signed-in account's handle when X rotates its session's CSRF cookie. Settings never opens a browser in the background to check the name.
+- When a person signs in, recognize the profile tab's absolute or decorated link. Do not keep a name from a session that changed while the name was being read.
+
+## 0.5.7
+
+- Only fill at X’s article editor address. Needs moss 0.15.34 with editor address guards.
+
+## 0.5.6
+
+- moss asks X for an article by its draft's id. One you published is recorded with its post's address and not written into again. Needs moss 0.15.34.
+- An editor nothing was put into is reported as a failure, not as a saved draft.
+- Sending an article leaves no file of its own in the site folder.
+
+## 0.5.5
+
+- Publishing to several networks opens their editors one after another. Closing this one leaves the rest for your next Publish, and nothing is made on X before its turn. Needs moss 0.15.33.
+
+## 0.5.4
+
+- Where X's settings call gives no name, the name is read from X's page again.
+
+## 0.5.3
+
+- An article with italic, bold, code or links is made as X's own draft again, pictures in place. X had refused it.
+- The article's cover goes with it. A picture or cover X did not get is listed with the send.
+- Publishing again writes a waiting draft again, pictures and cover included.
+
+## 0.5.2
+
+- Names the signed-in account when it is not the one the folder signed in with.
+
 ## 0.5.1
 
 - When X's editor can't open, the send says so and why, instead of "Draft saved in X". A draft already on X still counts as saved.

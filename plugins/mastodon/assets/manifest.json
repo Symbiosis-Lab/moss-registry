@@ -1,6 +1,6 @@
 {
   "name": "mastodon",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "display_name": "Mastodon",
   "description": "Post a copy of each new post to your Mastodon account, linked back to your site",
   "author": "Symbiosis Lab",
@@ -35,7 +35,7 @@
     },
     "site_settings": {
       "settings": [
-        { "key": "account", "type": "acct", "label": "Account", "placeholder": "@name@server" }
+        { "key": "account", "type": "acct", "label": "Account", "placeholder": "@name@server", "from": "account" }
       ]
     },
     "identity": [

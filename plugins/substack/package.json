@@ -1,6 +1,6 @@
 {
   "name": "@symbiosis-lab/moss-plugin-substack",
-  "version": "0.2.2",
+  "version": "0.2.15",
   "description": "Hand each article to Substack's editor, ready to paste",
   "main": "dist/main.bundle.js",
   "scripts": {
@@ -30,7 +30,7 @@
     "directory": "plugins/substack"
   },
   "devDependencies": {
-    "@symbiosis-lab/moss-api": "^0.22.0",
+    "@symbiosis-lab/moss-api": "^0.24.0",
     "@tauri-apps/api": "^2.9.1",
     "@types/node": "^20.0.0",
     "esbuild": "^0.27.0",

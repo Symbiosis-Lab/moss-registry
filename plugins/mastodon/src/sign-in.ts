@@ -7,6 +7,7 @@
  */
 
 import { getSecret, setSecret, startBrowserSignIn } from "@symbiosis-lab/moss-api";
+import { browserSignIn, failed, form, random, sha256, type LoginResult } from "../../browser-sign-in";
 
 export const SCOPES = "read:accounts read:statuses write:statuses";
 
@@ -75,15 +76,6 @@ export async function session(config: Record<string, unknown> | undefined): Prom
   }
 }
 
-const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-
-/** 64 hex characters: a PKCE verifier may be 43 to 128 unreserved characters. moss's runtime has `randomUUID`, not `getRandomValues`. */
-const random = () => (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, "");
-
-async function challengeOf(verifier: string): Promise<string> {
-  return b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
-}
-
 class Refused extends Error {
   constructor(
     readonly status: number,
@@ -134,35 +126,31 @@ async function speaksMastodon(server: string): Promise<string | null> {
   }
 }
 
-export type LoginResult = { status: "completed"; account: { id: string; name: string; host: string } } | { status: "cancelled" } | { status: "failed"; message: string };
-
-const cancelled = (e: unknown) => e instanceof Error && e.name === "SignInCancelled";
-
 /** The hook context moss passes: the plugin's settings, the sign-in row's answer among them. */
 export interface HookContext {
   config?: Record<string, unknown>;
 }
 
-export async function login(ctx: HookContext = {}): Promise<LoginResult> {
-  try {
+export function login(ctx: HookContext = {}): Promise<LoginResult> {
+  return browserSignIn(async () => {
     const typed = typeof ctx.config?.server === "string" ? ctx.config.server.trim() : "";
     const server = configuredServer(ctx.config);
-    if (!server) return { status: "failed", message: `${typed || "That"} is not a server address` };
+    if (!server) return failed(`${typed || "That"} is not a server address`);
     const why = await speaksMastodon(server);
-    if (why) return { status: "failed", message: why };
+    if (why) return failed(why);
     const host = hostOf(server);
     const signIn = await startBrowserSignIn();
     const app = await register(server, signIn.redirectUri);
     const verifier = random();
     const state = random();
     const authorize = new URL(`${server}/oauth/authorize`);
-    for (const [k, v] of Object.entries({ response_type: "code", client_id: app.client_id, redirect_uri: signIn.redirectUri, scope: SCOPES, state, code_challenge: await challengeOf(verifier), code_challenge_method: "S256" })) {
+    for (const [k, v] of Object.entries({ response_type: "code", client_id: app.client_id, redirect_uri: signIn.redirectUri, scope: SCOPES, state, code_challenge: await sha256(verifier), code_challenge_method: "S256" })) {
       authorize.searchParams.set(k, v);
     }
     const reply = await signIn.open(authorize.toString());
     if (reply.get("error") === "access_denied") return { status: "cancelled" };
-    if (reply.get("error")) return { status: "failed", message: reply.get("error_description") ?? `${host} did not sign you in` };
-    if (reply.get("state") !== state || !reply.get("code")) return { status: "failed", message: `${host} answered a different sign-in` };
+    if (reply.get("error")) return failed(reply.get("error_description") ?? `${host} did not sign you in`);
+    if (reply.get("state") !== state || !reply.get("code")) return failed(`${host} answered a different sign-in`);
     const token = await postJson(`${server}/oauth/token`, {
       grant_type: "authorization_code",
       code: reply.get("code")!,
@@ -175,10 +163,7 @@ export async function login(ctx: HookContext = {}): Promise<LoginResult> {
     const me = await fetch(`${server}/api/v1/accounts/verify_credentials`, { headers: { authorization: `Bearer ${token.access_token}` } }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${host} did not say who signed in`))));
     await setSecret(SESSION, JSON.stringify({ server, token: token.access_token, app: { client_id: app.client_id, client_secret: app.client_secret } }));
     return { status: "completed", account: accountOf(server, me) };
-  } catch (e) {
-    if (cancelled(e)) return { status: "cancelled" };
-    return { status: "failed", message: e instanceof Error ? e.message : String(e) };
-  }
+  });
 }
 
 /** Revoke the token on its server; moss then removes the session and the folder's account. */
@@ -186,6 +171,6 @@ export async function logout(ctx: HookContext = {}): Promise<{ success: boolean;
   const s = await session(ctx.config);
   const app = s?.app;
   if (!s || !app) return { success: true };
-  const r = await fetch(`${s.server}/oauth/revoke`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: app.client_id, client_secret: app.client_secret, token: s.token }).toString() });
+  const r = await fetch(`${s.server}/oauth/revoke`, form({ client_id: app.client_id, client_secret: app.client_secret, token: s.token }));
   return r.ok ? { success: true } : { success: false, message: `${hostOf(s.server)} did not revoke the sign-in (${r.status})` };
 }

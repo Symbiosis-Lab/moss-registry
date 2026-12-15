@@ -5,8 +5,8 @@
  */
 
 import { closeBrowser, fetchUrl, fillEditor, getPluginCookie, httpGet, onEvent, openBrowser, openBrowserWithHtml, pluginFileExists, readPluginFile, showToast, startTask, writePluginFile, type TriggerContext } from "@symbiosis-lab/moss-api";
-import { handoffResult, notShown, openAndWait, refusedContent, updateArticle, writeArticle, type Article, type HandoffResult } from "../../article-handoff";
-import { makeDraft, TAKES, webHeaders } from "./web-draft";
+import { foundStanding, handoffResult, listedByAddress, look, notShown, openAndWait, refusedContent, updateArticle, writeArticle, type Article, type HandoffResult } from "../../article-handoff";
+import { makeDraft, standing, TAKES, webHeaders } from "./web-draft";
 import { panelAccount, panelSignIn, panelSignOut, SessionEnded, type AccountAnswer, type Cookie } from "../../panel-sign-in";
 
 export interface Part {
@@ -33,6 +33,9 @@ export interface CopyResult {
   copy?: {
     refused?: { cause: "content"; message?: string };
     handoff?: { text: string; open_url?: string };
+    id?: string;
+    url?: string;
+    draft?: boolean;
   } | null;
 }
 
@@ -59,10 +62,11 @@ const ARTICLES = {
   name: "X",
   url: "https://x.com/compose/articles?action=create",
   fill: {
-    editor: { title: 'textarea[placeholder="Add a title"], textarea[name="Article Title"]', body: '.DraftEditor-editorContainer [contenteditable="true"]' },
+    editor: { at: ["https://x.com/compose/articles"], title: 'textarea[placeholder="Add a title"], textarea[name="Article Title"]', body: '.DraftEditor-editorContainer [contenteditable="true"]' },
     rules: { headings: "two-levels" as const, tables: "rows" as const, code: "paragraphs" as const },
     pictures: "files" as const,
     takes: TAKES,
+    draftCover: { takes: TAKES },
     // What X shows for the editor's address to an account without Articles.
     absent: '[data-testid="error-detail"]',
   },
@@ -105,10 +109,13 @@ export async function publish_copy(job: CopyJob): Promise<CopyResult> {
   return result;
 }
 
-/** A handed-off copy keeps waiting in the composer until the author lists its address. */
+/** An article is asked for by its draft's id. A post keeps waiting in the composer until the author lists its address. */
 export async function find_copy(job: CopyJob): Promise<CopyResult> {
-  if (job.form === "long") return job.previous ? handoffResult(job.previous.url, job.previous.id) : handoffResult(ARTICLES.url);
-  return handoff(job);
+  if (job.form !== "long") return handoff(job);
+  const draft = job.previous;
+  if (!draft) return handoffResult(ARTICLES.url);
+  const s = listedByAddress(draft) ? null : webSession(await getPluginCookie());
+  return s ? foundStanding(draft, await standing(s, draft.id)) : handoffResult(draft.url, draft.id);
 }
 
 /**
@@ -123,7 +130,7 @@ export async function find_copy(job: CopyJob): Promise<CopyResult> {
  */
 export async function update_copy(job: CopyJob): Promise<CopyResult> {
   if (job.form !== "long") return { success: false, message: "X edits only an article's draft" };
-  return updateArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl }, job.article, ARTICLES, job.previous);
+  return updateArticle({ openBrowser, openBrowserWithHtml, onEvent, startTask, fillEditor, fetchUrl, showToast }, job.article, ARTICLES, job.previous, undefined, async (p) => makeDraft(webSession(await getPluginCookie()), job.article!, p.id));
 }
 
 const LOGIN = "https://x.com/i/flow/login";
@@ -161,6 +168,8 @@ class NameRefused extends Error {
 /** Between reads of the name: x.com's own script replaces `ct0` just after sign-in, and X answers a stale one with 403. */
 const NAME_RETRY_MS = 1500;
 const NAME_READS = 3;
+const HANDLE = /^[A-Za-z0-9_]{1,15}$/;
+const X_ORIGIN = "https://x.com";
 
 /** The account's screen name, from the same call x.com makes for its own settings page. */
 async function screenName(s: Session): Promise<string> {
@@ -169,63 +178,100 @@ async function screenName(s: Session): Promise<string> {
   if (r.status === 401) throw new SessionEnded("X answered 401");
   if (!r.ok) throw new NameRefused(r.status);
   const name = JSON.parse(r.text())?.screen_name;
-  if (typeof name !== "string" || !name) throw new Error("X's settings carry no screen name");
+  if (typeof name !== "string" || !HANDLE.test(name)) throw new Error("X's settings carry no screen name");
   return name;
 }
 
-const HANDLE_PATH = /^\/([A-Za-z0-9_]{1,15})\/?$/;
 const HANDLE_WAIT_MS = 15000;
+
+function handleAt(address?: string): string | undefined {
+  if (!address) return undefined;
+  try {
+    const url = new URL(address);
+    const handle = url.pathname.replace(/^\/|\/$/g, "");
+    return url.origin === X_ORIGIN && HANDLE.test(handle) ? handle : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function profileLink(handle: string): string {
+  const paths = [`/${handle}`, `${X_ORIGIN}/${handle}`];
+  return paths.flatMap((path) => [path, `${path}/`].flatMap((href) =>
+    [`[href="${href}" i]`, `[href^="${href}?" i]`, `[href^="${href}#" i]`],
+  )).map((href) => `[data-testid="AppTabBar_Profile_Link"]${href}`).join(", ");
+}
+
+/** A read can finish after the person has switched accounts or signed out. */
+async function currentSession(s: Session): Promise<Session | undefined> {
+  const now = session((await getPluginCookie().catch(() => null)) ?? []);
+  return now?.key === s.key && now.id === s.id ? now : undefined;
+}
 
 /**
  * The handle, from the page X sends the signed-in person to: x.com/i/user/<id>
  * lands on /<handle>. The address is only a candidate; it counts once the page's
  * own profile link, in the tab bar only a signed-in page has, points at it.
  */
-async function handleFromPage(id: string): Promise<string | undefined> {
-  if (!fillEditor) return undefined;
-  let at = "";
-  const stop = await onEvent<{ url: string }>("browser-url-changed", (p) => (at = p.url));
+async function handleFromPage(s: Session): Promise<string | undefined> {
+  if (!fillEditor || !s.id) return undefined;
+  let opened = false;
   try {
-    await openBrowser(`https://x.com/i/user/${id}`);
+    await openBrowser(`${X_ORIGIN}/i/user/${s.id}`);
+    opened = true;
     for (let waited = 0; waited < HANDLE_WAIT_MS; waited += 500) {
       await new Promise((r) => setTimeout(r, 500));
-      const handle = HANDLE_PATH.exec(new URL(at || "about:blank", "https://x.com").pathname)?.[1];
+      const handle = handleAt((await look({ fillEditor }, "body"))?.url);
       if (!handle) continue;
-      const link = `[data-testid="AppTabBar_Profile_Link"][href="/${handle}" i]`;
-      const seen = await fillEditor({ editor: { body: link }, parts: [], timeout_ms: 1 }).catch(() => null);
-      if (seen?.result === "filled") return handle;
+      const link = await look({ fillEditor }, profileLink(handle));
+      if (link?.result === "filled" && handleAt(link.url)?.toLowerCase() === handle.toLowerCase()) {
+        return (await currentSession(s)) ? handle : undefined;
+      }
     }
   } catch {
     // No name rather than a wrong one.
   } finally {
-    stop();
-    await closeBrowser().catch(() => {});
+    if (opened) await closeBrowser().catch(() => {});
   }
   return undefined;
 }
 
-/** The name the settings row shows, or undefined when no handle can be read; copy_account asks again later. A refused session the panel already held is thrown. */
-async function nameOf(s: Session, kept: boolean, pressed: boolean): Promise<string | undefined> {
+/** The name the settings row shows, or why X would not say it; copy_account asks again later. A refused session the panel already held is thrown. */
+async function nameOf(s: Session, kept: boolean, pressed: boolean): Promise<{ name: string } | { error: string }> {
+  const changed = { error: "the session changed during the read" };
   for (let read = 1; ; read++) {
     try {
-      return await screenName(s);
+      const name = await screenName(s);
+      return (await currentSession(s)) ? { name } : changed;
     } catch (e) {
       if (kept && e instanceof SessionEnded) throw e;
+      const error = e instanceof Error ? e.message : String(e);
       if (e instanceof NameRefused && e.status === 403 && read < NAME_READS) {
         await new Promise((r) => setTimeout(r, NAME_RETRY_MS));
-        const now = session((await getPluginCookie()) ?? []);
-        if (now?.key === s.key) s = now;
+        const now = await currentSession(s);
+        if (!now) return changed;
+        if (!pressed && now.csrf === s.csrf) return { error };
+        s = now;
         continue;
       }
-      console.warn(`X: the settings call gave no screen name (${e instanceof Error ? e.message : e}); reading it from the page`);
+      if (!pressed) return { error };
+      console.warn(`X: the settings call gave no screen name (${error}); reading it from the page`);
       // A window opens only for a sign-in a person pressed.
-      return s.id && pressed ? handleFromPage(s.id) : undefined;
+      const name = await handleFromPage(s);
+      return name ? { name } : { error: `${error}; the page showed no handle` };
     }
   }
 }
 
+/** The name, or undefined with X's reason in the log: the settings row shows no name, and the log says why. */
+function named(read: { name: string } | { error: string }): string | undefined {
+  if ("name" in read) return read.name;
+  console.warn(`X: no account name (${read.error})`);
+  return undefined;
+}
+
 /** Signed in once X has named the account (`twid`) and set the CSRF token its API requires (`ct0`). */
-const SITE = { name: "X", url: LOGIN, session, ready: (s: Session) => !!s.id && !!s.csrf, readName: (s: Session) => screenName(s).catch(() => null) };
+const SITE = { name: "X", url: LOGIN, session, ready: (s: Session) => !!s.id && !!s.csrf, readName: async (s: Session) => named(await nameOf(s, false, false)) ?? null };
 const api = { startTask, getPluginCookie, openBrowser, closeBrowser, pluginFileExists, readPluginFile, writePluginFile };
 
 /** Signs in in the panel; answers whether X's session is there afterwards. */
@@ -238,7 +284,7 @@ async function signIn(): Promise<boolean> {
 
 export async function login(context: { trigger?: TriggerContext } = {}): Promise<{ success: boolean; message?: string }> {
   return panelSignIn(api, { ...SITE, account: async (s, _config, kept) => {
-        const name = await nameOf(s, kept, context.trigger !== "background");
+        const name = named(await nameOf(s, kept, context.trigger !== "background"));
         return { boundUserId: s.id!, ...(name ? { boundUserName: name } : {}) };
       } }, context.trigger);
 }

@@ -6,6 +6,7 @@
 
 import { deletePost, getPost, putPost, recordKey, rkeyOf, XrpcError, type Session, type StrongRef } from "./atproto";
 import { account, login, logout, SignedOut } from "./oauth";
+import { causeOf, refusal, type Cause } from "../../refused";
 
 // moss calls each hook by name on the bundle's global, never through `default`.
 export { login, logout };
@@ -25,8 +26,6 @@ export interface CopyJob {
   previous?: { id: string; url: string; parts?: { id: string; url: string }[] } | null;
   config: Record<string, unknown>;
 }
-
-type Cause = "auth" | "content" | "rate" | "network" | "unknown";
 
 export interface CopyResult {
   success: boolean;
@@ -77,10 +76,7 @@ function postUrl(s: Session, ref: StrongRef): string {
 }
 
 function refused(e: unknown): CopyResult {
-  if (e instanceof XrpcError) {
-    const cause: Cause = e.status === 401 || e.status === 403 ? "auth" : e.status === 429 ? "rate" : e.status === 400 ? "content" : "network";
-    return { success: false, message: e.message, copy: { refused: { cause, message: e.message } } };
-  }
+  if (e instanceof XrpcError) return refusal(causeOf(e.status) ?? "network", e.message);
   throw e;
 }
 

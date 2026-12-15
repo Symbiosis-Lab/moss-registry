@@ -12,12 +12,20 @@ const site = {
   asked: [] as { url: string; headers: Record<string, string> }[],
   files: {} as Record<string, string>,
   tasks: [] as string[],
+  /** The panel's own address. */
+  at: "https://www.linkedin.com/article/new/",
   /** moss's fill; undefined is an app without it. */
   fill: undefined as undefined | ((job: { editor: { body: string } }) => Promise<{ result: string; placed: number; missing: string[]; url: string }>),
 };
 vi.mock("@symbiosis-lab/moss-api", () => ({
-  get fillEditor() { return site.fill; },
-  fetchUrl: vi.fn(async (url: string) => (url in pictures ? { ok: true, contentType: pictures[url], body: new Uint8Array([1, 2, 3]) } : { ok: false, contentType: null, body: new Uint8Array() })),
+  get fillEditor() {
+    const { fill } = site;
+    return fill && (async (f: { editor: { body: string } }) => (f.editor.body === "body" ? { result: "filled", placed: 0, missing: [], url: site.at } : fill(f)));
+  },
+  fetchUrl: vi.fn(async (url: string) => {
+    refuseUnlisted(manifest, url);
+    return url in pictures ? { ok: true, contentType: pictures[url], body: new Uint8Array([1, 2, 3]) } : { ok: false, contentType: null, body: new Uint8Array() };
+  }),
   showToast: vi.fn(async () => {}),
   getSecret: vi.fn(async (k: string) => secrets[k] ?? null),
   openBrowser: vi.fn(async (url: string, options?: unknown) => { panel.opened.push(url); panel.options.push(options); return { closed: panel.closed }; }),
@@ -35,6 +43,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   }),
   getPluginCookie: vi.fn(async () => site.jar()),
   httpGet: vi.fn(async (url: string, opts: { headers: Record<string, string> }) => {
+    refuseUnlisted(manifest, url);
     site.asked.push({ url, headers: opts.headers });
     const { status, body } = site.me;
     return { status, ok: status < 300, text: () => JSON.stringify(body) };
@@ -47,7 +56,9 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   writePluginFile: vi.fn(async (path: string, content: string) => { site.files[path] = content; }),
 }));
 
-import { getPluginCookie, getSecret } from "@symbiosis-lab/moss-api";
+import { refuseUnlisted } from "../../../manifest-hosts";
+import manifest from "../../assets/manifest.json";
+import { fetchUrl, getPluginCookie, getSecret, writePluginFile } from "@symbiosis-lab/moss-api";
 import LinkedinPlugin, { copy_account, delete_copy, littleText, login, publish_copy, update_copy, type CopyJob } from "../main";
 
 const SIGN_IN = "https://www.linkedin.com/login";
@@ -268,6 +279,72 @@ describe("delete_copy", () => {
 });
 
 describe("an article", () => {
+  it("published again fills its draft in the editor again, without the API", async () => {
+    const li = fakeLinkedin();
+    secrets.access_token = null;
+    const previous = { id: "75", url: "https://www.linkedin.com/article/edit/75/", parts: [] };
+    const titles: unknown[] = [];
+    site.fill = async (f) => {
+      expect(f.editor).toMatchObject({ at: ["https://www.linkedin.com/article/"] });
+      titles.push((f as { title?: string }).title);
+      return { result: "filled", placed: 1, missing: [], url: previous.url };
+    };
+    const r = await update_copy(job({ op: "update", form: "long", parts: [], article: { title: "On rivers", html: "<p>New.</p>" }, previous }));
+    expect(r).toEqual({ success: true, copy: { handoff: { text: "", open_url: previous.url, id: "75" } } });
+    expect([panel.opened, titles, li.calls]).toEqual([[previous.url], ["On rivers"], []]);
+  });
+
+  describe("published again to a draft it cannot fill", () => {
+    const previous = { id: "75", url: "https://www.linkedin.com/article/edit/75/", parts: [] };
+    const again = () => update_copy(job({ op: "update", form: "long", parts: [], article: { title: "On rivers", html: "<p>New.</p>" }, previous }));
+
+    it("says a draft whose page shows no editor is gone", async () => {
+      fakeLinkedin();
+      site.fill = async () => ({ result: "no-editor", placed: 0, missing: [], url: previous.url });
+      expect(await again()).toEqual({ success: true, copy: { absent: true } });
+    }, 20000);
+
+    it("forgets what it noted of a draft it says is gone", async () => {
+      fakeLinkedin();
+      site.files["drafts.json"] = JSON.stringify({ "75": { cover: "abc" }, "76": { cover: "def" } });
+      site.fill = async () => ({ result: "no-editor", placed: 0, missing: [], url: previous.url });
+      expect(await again()).toEqual({ success: true, copy: { absent: true } });
+      expect(JSON.parse(site.files["drafts.json"])).toEqual({ "76": { cover: "def" } });
+    }, 20000);
+
+    it("leaves the draft as it was when the fill throws", async () => {
+      fakeLinkedin();
+      site.fill = async () => {
+        throw new Error("the panel went away");
+      };
+      expect(await again()).toMatchObject({ success: false, message: "LinkedIn: the draft could not be filled again and is as it was" });
+    });
+
+    it("leaves the draft as it was when the author shut the panel first", async () => {
+      fakeLinkedin();
+      site.fill = async () => {
+        panel.on["browser-closed"]?.();
+        return { result: "no-editor", placed: 0, missing: [], url: previous.url };
+      };
+      expect((await again()).copy).not.toEqual({ absent: true });
+    }, 20000);
+
+    it("writes a fresh article when the draft's editor will not empty, and leaves that draft alone", async () => {
+      fakeLinkedin();
+      const fresh = "https://www.linkedin.com/article/edit/80/";
+      site.files["drafts.json"] = JSON.stringify({ "75": { cover: "abc" } });
+      let fills = 0;
+      site.fill = async () => {
+        // LinkedIn's editor keeps the old body through moss's delete.
+        if (++fills === 1) return { result: "refused", why: "not-cleared", placed: 0, missing: [], url: previous.url };
+        return { result: "filled", placed: 0, missing: [], url: (site.at = fresh) };
+      };
+      expect(await again()).toEqual({ success: true, copy: { handoff: { text: "", open_url: fresh, id: "80" } } });
+      expect(panel.opened).toEqual([previous.url, "https://www.linkedin.com/article/new/"]);
+      expect(JSON.parse(site.files["drafts.json"])).toEqual({});
+    }, 20000);
+  });
+
   it("is shown to copy, then LinkedIn's article editor opens; the API is not called", async () => {
     const li = fakeLinkedin();
     const sent = publish_copy(job({ form: "long", parts: [], article: { title: "On rivers", html: "<p>Long.</p>" } }));
@@ -281,28 +358,39 @@ describe("an article", () => {
     expect(li.calls).toEqual([]);
   });
 
-  it("writes which of its probes the page held when the editor is not found, with no content, then shows the copy page", async () => {
+  it.each(["no-editor", "filled"])("leaves no file in the site folder: %s", async (result) => {
     fakeLinkedin();
-    site.fill = async (f) => ({ result: ['[contenteditable="true"]', "main"].includes(f.editor.body) ? "filled" : "no-editor", placed: 0, missing: [], url: "https://www.linkedin.com/article/new/?trk=x" });
+    site.fill = async () => ({ result, placed: 0, missing: [], url: (site.at = "https://www.linkedin.com/article/edit/7/") });
+    const sent = publish_copy(job({ form: "long", parts: [], article: { title: "On rivers", html: "<p>Long.</p>" } }));
+    if (result === "no-editor") {
+      for (let i = 0; i < 400 && !panel.pages.length; i++) await new Promise((r) => setTimeout(r, 10));
+      expect(panel.pages[0]).toContain("Copy and open LinkedIn");
+      panel.on["article-handoff:copied"]();
+    }
+    expect((await sent).success).toBe(true);
+    expect(site.files).toEqual({});
+  }, 20000);
+
+  it("opens LinkedIn's sign-in, not the paste page, when the editor shows no sign-in while the jar still holds a session", async () => {
+    fakeLinkedin();
+    site.jar = () => signedIn();
+    site.fill = async () => ({ result: "no-editor", placed: 0, missing: [], url: (site.at = "https://www.linkedin.com/article/edit/7/") });
     const sent = publish_copy(job({ form: "long", parts: [], article: { title: "On rivers", html: "<p>Long.</p>" } }));
     for (let i = 0; i < 400 && !panel.pages.length; i++) await new Promise((r) => setTimeout(r, 10));
-    const probe = JSON.parse(site.files["editor-probe.json"]);
-    expect(probe.found).toEqual(['[contenteditable="true"]', "main"]);
-    expect(probe.url).toBe("https://www.linkedin.com/article/new/");
-    expect(JSON.stringify(probe)).not.toContain("On rivers");
-    expect(panel.pages[0]).toContain("Copy and open LinkedIn");
-    panel.on["article-handoff:copied"]();
+    expect(panel.opened).toContain(SIGN_IN);
+    panel.on["article-handoff:copied"]?.();
     await sent;
   }, 20000);
 
-  it("puts each picture into the body as an <img> LinkedIn copies from the site, never as a pasted file", async () => {
+  it("hands over each picture in the text as a file with its bytes, never as an <img> in the paste", async () => {
     fakeLinkedin();
+    pictures["https://notes.example.org/river.png"] = "image/png";
     const jobs: { title?: string; parts: ({ html: string } | { picture: unknown })[] }[] = [];
     const draft = "https://www.linkedin.com/article/edit/7/";
     site.fill = async (f) => {
       jobs.push(f as never);
       // The title makes the draft, and the editor moves to its address.
-      if (jobs.length === 1) panel.on["browser-url-changed"]?.({ url: draft } as never);
+      if (jobs.length === 1) site.at = draft;
       return { result: "filled", placed: 0, missing: [], url: draft };
     };
     const article = {
@@ -312,17 +400,17 @@ describe("an article", () => {
     };
     const r = await publish_copy(job({ form: "long", parts: [], article }));
     expect(jobs.map((j) => j.title)).toEqual(["On rivers", undefined]);
-    expect(jobs[1].parts).toEqual([{ html: "<p>Long.</p>" }, { html: '<figure><img src="https://notes.example.org/river.png" alt="A river"></figure>' }]);
+    expect(jobs[1].parts).toEqual([{ html: "<p>Long.</p>" }, { picture: { url: "https://notes.example.org/river.png", name: "river.png", type: "image/png", base64: "AQID" } }]);
     expect(r).toEqual({ success: true, copy: { handoff: { text: "", open_url: draft, id: "7" } } });
   }, 20000);
 
-  it("names the inline pictures LinkedIn dropped from the paste, beside the draft it made", async () => {
+  it("names the pictures LinkedIn did not take, beside the draft it made", async () => {
     fakeLinkedin();
     const draft = "https://www.linkedin.com/article/edit/7/";
     const gif = "https://notes.example.org/loop.gif";
     let fills = 0;
     site.fill = async () => {
-      if (++fills === 1) panel.on["browser-url-changed"]?.({ url: draft } as never);
+      if (++fills === 1) site.at = draft;
       return { result: "filled", placed: 1, missing: fills === 1 ? [] : [gif], url: draft };
     };
     const article = {
@@ -344,7 +432,7 @@ describe("an article", () => {
       const jobs: { title?: string; more?: boolean; cover?: { open: string; field: string; picture: { name: string; base64: string } } }[] = [];
       site.fill = async (f) => {
         jobs.push(f as never);
-        if (jobs.length === 1) panel.on["browser-url-changed"]?.({ url: draft } as never);
+        if (jobs.length === 1) site.at = draft;
         return { result: "filled", placed: 0, missing: [], url: draft, ...answer(f as never) };
       };
       return { jobs, r: await publish_copy(job({ form: "long", parts: [], article })) };
@@ -358,6 +446,42 @@ describe("an article", () => {
       expect(jobs[1].more).toBeUndefined();
       expect(jobs[1].cover).toMatchObject({ open: "text:Upload from computer", field: "#media-editor-file-selector__file-input", picture: { name: "river.jpg", base64: "AQID" } });
       expect(r).toEqual({ success: true, copy: { handoff: { text: "", open_url: draft, id: "7" } } });
+    }, 20000);
+
+    it("sends the body's pictures as files through LinkedIn's own image control, which a pasted file only previews", async () => {
+      const picture = "https://notes.example.org/media/bank.png";
+      fakeLinkedin();
+      pictures[picture] = "image/png";
+      const jobs: { editor: { picture?: unknown }; parts?: { picture?: { name: string } }[] }[] = [];
+      site.fill = async (f) => {
+        jobs.push(f as never);
+        if (jobs.length === 1) site.at = draft;
+        return { result: "filled", placed: 1, missing: [], url: draft };
+      };
+      const blocks = [{ html: "<p>Long.</p>" }, { picture: { url: picture, alt: "" } }];
+      await publish_copy(job({ form: "long", parts: [], article: { title: "On rivers", html: "<p>Long.</p>", blocks } }));
+      const body = jobs[jobs.length - 1];
+      expect(body.parts?.[1]).toMatchObject({ picture: { name: "bank.png" } });
+      expect(body.editor.picture).toEqual({
+        open: ".article-editor-toolbar .article-editor-toolbar__button-group:last-child button.scaffold-formatted-text-editor-icon-button",
+        field: "#media-editor-file-selector__file-input",
+        confirm: "text:Next",
+        done: ".ProseMirror figure img, [data-test-article-editor-content-textbox] figure img",
+      });
+    }, 20000);
+
+    it("that cannot be read is named missing, and LinkedIn's upload control is never opened for it", async () => {
+      const unread = "https://notes.example.org/covers/gone.jpg";
+      fakeLinkedin();
+      const jobs: { cover?: unknown }[] = [];
+      site.fill = async (f) => {
+        jobs.push(f as never);
+        site.at = draft;
+        return { result: "filled", placed: 0, missing: [], url: draft };
+      };
+      const r = await publish_copy(job({ form: "long", parts: [], article: { ...article, cover: unread } }));
+      expect(jobs.map((j) => j.cover)).toEqual([undefined, undefined]);
+      expect(r.copy?.handoff?.missing).toEqual([unread]);
     }, 20000);
 
     it("names a GIF cover before the panel opens, and sends none", async () => {
@@ -379,6 +503,35 @@ describe("an article", () => {
       const again = await send((f) => (f.cover ? { cover: "placed" } : {}));
       expect(again.r).toEqual({ success: true, copy: { handoff: { text: "", open_url: draft, id: "7" } } });
     }, 40000);
+
+    describe("in a draft sent again", () => {
+      const previous = { id: "7", url: draft, parts: [] };
+      const again = async (bytes: number[], answer: () => Promise<{ cover?: "placed" | "missing"; cover_kept?: boolean; missing?: string[] }> = async () => ({ cover: "placed", cover_kept: true })) => {
+        vi.mocked(fetchUrl).mockResolvedValueOnce({ ok: true, contentType: "image/jpeg", body: new Uint8Array(bytes) } as never);
+        site.fill = async () => ({ result: "filled", placed: 0, missing: [], url: draft, ...(await answer()) });
+        return (await update_copy(job({ op: "update", form: "long", parts: [], article, previous }))).copy?.handoff?.missing;
+      };
+
+      it("is named once when the page's cover is another one than moss placed, also under the same address", async () => {
+        await send((f) => (f.cover ? { cover: "placed" } : {}));
+        expect(await again([1, 2, 3])).toBeUndefined();
+        expect(await again([4, 5, 6])).toEqual([cover]);
+        expect(await again([4, 5, 6])).toBeUndefined();
+        expect(await again([7, 8, 9])).toEqual([cover]);
+      }, 40000);
+
+      it("is the person's when moss placed none, and is not named", async () => {
+        fakeLinkedin();
+        site.files["drafts.json"] = "{";
+        expect(await again([4, 5, 6])).toBeUndefined();
+      });
+
+      it("still has the pictures it lacks named when what moss placed cannot be remembered", async () => {
+        fakeLinkedin();
+        vi.mocked(writePluginFile).mockRejectedValueOnce(new Error("no room"));
+        expect(await again([1, 2, 3], async () => ({ cover: "placed", missing: ["river.png"] }))).toEqual(["river.png"]);
+      });
+    });
 
     it("is named missing when the editor did not take it, as a moss without the cover step answers", async () => {
       const { r } = await send(() => ({}));
@@ -419,8 +572,8 @@ describe("login", () => {
     return done;
   }
 
-  it("opens LinkedIn's own sign-in page in the panel, and shows the member once signed in, with one request", async () => {
-    site.files["config.json"] = JSON.stringify({ articles: true });
+  it("opens LinkedIn's own sign-in page in the panel, and records no member for a session signed in there, and sends LinkedIn nothing", async () => {
+    site.files["config.json"] = JSON.stringify({ kept: 1 });
     const r = await signIn(async (tick) => {
       expect(panel.opened).toEqual([SIGN_IN]);
       expect(panel.waits).toEqual(["Sign in to LinkedIn in "]);
@@ -429,11 +582,11 @@ describe("login", () => {
       site.jar = () => signedIn();
       await tick();
     });
-    expect(r).toEqual({ success: true, message: "Signed in to LinkedIn as @ada-lovelace" });
-    expect(config()).toEqual({ articles: true, boundUserName: "ada-lovelace", boundUserId: "123456", boundUserHandle: "ada-lovelace" });
-    expect(site.asked).toEqual([{ url: ME, headers: expect.objectContaining({ cookie: 'li_at=AQEDAT; JSESSIONID="ajax:42"', "csrf-token": "ajax:42" }) }]);
+    expect(r).toEqual({ success: true, message: "Signed in to LinkedIn" });
+    expect(config()).toEqual({ kept: 1 });
+    expect(site.asked).toEqual([]);
     expect(panel.closes).toBe(1);
-    expect(site.tasks).toEqual(["Sign in to LinkedIn", "succeeded: Signed in to LinkedIn as @ada-lovelace"]);
+    expect(site.tasks).toEqual(["Sign in to LinkedIn", "succeeded: Signed in to LinkedIn"]);
   });
 
   it("records a member already signed in without opening the panel", async () => {
@@ -474,13 +627,42 @@ describe("login", () => {
   it("shows the member's name, with no @, when LinkedIn gives no public profile name, and stores no name when it gives neither", async () => {
     site.jar = () => signedIn();
     expect((await login({})).success).toBe(true);
+    delete site.files["config.json"];
     site.me = { status: 200, body: { plainId: 123456, miniProfile: { firstName: "Ada", lastName: "Lovelace" } } };
     expect(await login({})).toEqual({ success: true, message: "Signed in to LinkedIn as Ada Lovelace" });
     expect(config()).toEqual({ boundUserName: "Ada Lovelace", boundUserId: "123456", boundUserHandle: "" });
     expect(await copy_account({ channel: "linkedin", config: config() })).toEqual({ success: true, copy: { account: "123456", name: "Ada Lovelace" } });
+    delete site.files["config.json"];
     site.me = { status: 200, body: { plainId: 123456, miniProfile: {} } };
     expect((await login({})).success).toBe(true);
     expect(config()).toEqual({ boundUserId: "123456", boundUserHandle: "" });
+  });
+
+  it("signs in again as the member recorded, sending nothing to LinkedIn", async () => {
+    site.jar = () => signedIn();
+    expect((await login({})).success).toBe(true);
+    site.asked = [];
+    const r = await login({});
+    expect(r).toEqual({ success: true, message: "Signed in to LinkedIn as @ada-lovelace" });
+    expect(site.asked).toEqual([]);
+  });
+
+  it("never takes the member recorded for the session before as the next session's: a new li_at records none, and LinkedIn is not asked", async () => {
+    site.files["config.json"] = JSON.stringify({ boundUserName: "old", boundUserId: "999", boundUserHandle: "old" });
+    site.jar = () => signedIn();
+    panel.closed = new Promise(() => {});
+    const done = (async () => {
+      vi.useFakeTimers();
+      const d = login({}, true);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(panel.opened).toEqual([SIGN_IN]);
+      site.jar = () => [{ name: "li_at", value: "AQEDAU" }, { name: "JSESSIONID", value: '"ajax:43"' }];
+      await vi.advanceTimersByTimeAsync(2000);
+      return d;
+    })();
+    expect(await done).toEqual({ success: true, message: "Signed in to LinkedIn" });
+    expect(config()).toEqual({});
+    expect(site.asked).toEqual([]);
   });
 
   it("fails after one refused request, never asking again, and records nothing", async () => {
@@ -500,8 +682,9 @@ describe("login", () => {
       site.jar = () => [{ name: "li_at", value: "AQEDAU" }, { name: "JSESSIONID", value: '"ajax:43"' }];
       await tick();
     });
-    expect(r).toEqual({ success: true, message: "Signed in to LinkedIn as @ada-lovelace" });
-    expect(site.asked).toHaveLength(2);
+    expect(r).toEqual({ success: true, message: "Signed in to LinkedIn" });
+    expect(site.asked).toHaveLength(1);
+    expect(config().boundUserId).toBeUndefined();
   });
 
   it("asks LinkedIn once about a refused li_at, however long the panel stays open, and waits for a new one", async () => {
@@ -515,8 +698,9 @@ describe("login", () => {
       site.jar = () => [{ name: "li_at", value: "AQEDAU" }, { name: "JSESSIONID", value: '"ajax:43"' }];
       await tick();
     });
-    expect(r).toEqual({ success: true, message: "Signed in to LinkedIn as @ada-lovelace" });
-    expect(site.asked).toHaveLength(2);
+    expect(r).toEqual({ success: true, message: "Signed in to LinkedIn" });
+    expect(site.asked).toHaveLength(1);
+    expect(config().boundUserId).toBeUndefined();
   });
 
 });

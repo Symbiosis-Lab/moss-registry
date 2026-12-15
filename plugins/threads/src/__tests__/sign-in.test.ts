@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setSecret } from "@symbiosis-lab/moss-api";
+import { refuseUnlisted } from "../../../manifest-hosts";
+import manifest from "../../assets/manifest.json";
 import { APP_ID, BROKER, login } from "../sign-in";
 
 const LOOPBACK = "http://127.0.0.1:5123/callback";
@@ -29,6 +31,7 @@ function broker(opts: { username?: string | null } = {}) {
     return new URLSearchParams({ state: st.s, pickup: "pickup-1" });
   };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    refuseUnlisted(manifest, url);
     if (url === `${BROKER}/claim`) {
       const body = JSON.parse(String(init!.body));
       seen.claims.push(body);

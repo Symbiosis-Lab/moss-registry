@@ -1,3 +1,5 @@
+import type { Cause } from "../../refused";
+
 export interface Part {
   text: string;
   links: string[];
@@ -13,8 +15,6 @@ export interface CopyJob {
   previous?: { id: string; url: string; parts?: { id: string; url: string }[] } | null;
   config: Record<string, unknown>;
 }
-
-export type Cause = "auth" | "content" | "rate" | "network" | "unknown";
 
 export interface CopyResult {
   success: boolean;

@@ -90,6 +90,8 @@ ln -s /path/to/moss-registry/plugins/<id>/dist ~/my-site/.moss/plugins/<id>
 moss respects symlinked plugin directories, so your rebuilds land directly.
 Reopen the folder in moss to pick up a changed bundle.
 
+To build against local moss-api source rather than the published version, run `scripts/use-local-moss-api.sh <id>`: it installs the sibling checkout's `packages/moss-api` without saving, so the pin in `package.json` and the lockfile stays, and `npm ci` restores it. Development is never blocked by an npm release; the release pins the published version.
+
 ## Building a native plugin
 
 A native plugin is a manifest plus a program moss downloads and runs, with no JavaScript. It declares what it does under `contributes.derivations` (a derivation turns one kind of file into another, such as PDF to text) and has no `entry`. The first use is `pdf-ocr`. A plugin is JavaScript or native, never both: CI refuses a package with an `entry` that also declares a downloaded program or has a `native/` directory.

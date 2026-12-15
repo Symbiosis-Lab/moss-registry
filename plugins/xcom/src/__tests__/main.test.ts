@@ -15,14 +15,16 @@ const x = {
   fill: undefined as undefined | ((job: { editor: { body: string; ready?: string } }) => Promise<{ result: string; placed: number; missing: string[]; url: string }>),
 };
 vi.mock("@symbiosis-lab/moss-api", () => ({
-  get fillEditor() { return x.fill; },
+  get fillEditor() {
+    const { fill } = x;
+    return fill && (async (f: { editor: { body: string; ready?: string } }) => (f.editor.body === "body" ? { result: "filled", placed: 0, missing: [], url: panel.landed ?? panel.opened.at(-1) ?? "about:blank" } : fill(f)));
+  },
   fetchUrl: undefined,
   showToast: vi.fn(async () => {}),
   httpPostMultipart: vi.fn(async () => { throw new Error("no upload in these tests"); }),
-  openBrowser: vi.fn(async (url: string) => {
+  openBrowser: vi.fn(async (url?: string) => {
     if (!panel.app) throw new Error("open_action_panel needs the moss app");
-    panel.opened.push(url);
-    if (panel.landed && url.includes("/i/user/")) (panel.on["browser-url-changed"] as unknown as (p: { url: string }) => void)?.({ url: panel.landed });
+    if (url) panel.opened.push(url);
     return { closed: panel.closed };
   }),
   closeBrowser: vi.fn(async () => { panel.closes++; }),
@@ -43,6 +45,7 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
   }),
   getPluginCookie: vi.fn(async () => x.jar()),
   httpGet: vi.fn(async (url: string, opts: { headers: Record<string, string> }) => {
+    refuseUnlisted(manifest, url);
     x.asked.push({ url, headers: opts.headers });
     const { status, body } = x.answer?.(opts.headers) ?? x.settings;
     return { status, ok: status < 300, text: () => JSON.stringify(body) };
@@ -56,6 +59,8 @@ vi.mock("@symbiosis-lab/moss-api", () => ({
 }));
 
 import { readFileSync } from "node:fs";
+import { refuseUnlisted } from "../../../manifest-hosts";
+import manifest from "../../assets/manifest.json";
 import XcomPlugin, { copy_account, find_copy, login, publish_copy, type CopyJob } from "../main";
 
 const LOGIN = "https://x.com/i/flow/login";
@@ -185,7 +190,7 @@ describe("an article", () => {
     x.fill = async () => ({ result: "filled", placed: 1, missing: [], url: "https://x.com/compose/articles/edit/9" });
     panel.app = false;
     const r = await publish_copy(job({ form: "long", parts: [], article }));
-    expect(r).toEqual({ success: false, message: "X's editor did not open: set_action_panel_html needs the moss app", copy: {} });
+    expect(r).toEqual({ success: false, message: "X's editor did not open: open_action_panel needs the moss app", copy: {} });
   });
 
   it("fails with the cause when moss refuses the task the panel waits under", async () => {
@@ -250,12 +255,16 @@ describe("the Articles switch", () => {
   });
 
   it("fills X's article editor, with no setting, where the account has Articles", async () => {
-    const filled: { title?: string }[] = [];
-    x.fill = async (f: { title?: string; editor: { body: string } }) => { filled.push(f); return { result: "filled", placed: 1, missing: [], url: "https://x.com/compose/articles/edit/9" }; };
+    const filled: { title?: string; editor: { body: string } }[] = [];
+    x.fill = async (f: { title?: string; editor: { body: string } }) => {
+      filled.push(f);
+      return { result: "filled", placed: 1, missing: [], url: "https://x.com/compose/articles/edit/9" };
+    };
     x.jar = () => signedIn();
     const article = { title: "On rivers", html: "<p>Long.</p>" };
     const r = await publish_copy(job({ form: "long", parts: [], article, config: {} }));
     expect(filled[0].title).toBe("On rivers");
+    expect(filled[0].editor).toMatchObject({ at: ["https://x.com/compose/articles"] });
     expect(r.copy?.handoff?.open_url).toBe("https://x.com/compose/articles/edit/9");
     expect(panel.opened).toEqual(["https://x.com/compose/articles?action=create"]);
   });
@@ -298,7 +307,7 @@ describe("login", () => {
     x.settings = { status: 403, body: {} };
     panel.landed = "https://x.com/alex_w";
     // The fixture page: a signed-in tab bar whose profile link is /alex_w.
-    x.fill = async (f) => ({ result: f.editor.body === '[data-testid="AppTabBar_Profile_Link"][href="/alex_w" i]' ? "filled" : "no-editor", placed: 0, missing: [], url: "https://x.com/alex_w" });
+    x.fill = async (f) => ({ result: f.editor.body.includes('[data-testid="AppTabBar_Profile_Link"][href="/alex_w" i]') ? "filled" : "no-editor", placed: 0, missing: [], url: "https://x.com/alex_w" });
     vi.useFakeTimers();
     const done = login({});
     await vi.runAllTimersAsync();
@@ -306,6 +315,34 @@ describe("login", () => {
     expect(panel.opened).toEqual(["https://x.com/i/user/42"]);
     expect(config()).toEqual({ boundUserName: "alex_w", boundUserId: "42" });
     expect((await copy_account({ channel: "xcom", config: config() })).copy).toEqual({ account: "42", name: "@alex_w" });
+  });
+
+  it("reads the profile handle when the tab uses an absolute, decorated link", async () => {
+    x.jar = () => signedIn();
+    x.settings = { status: 403, body: {} };
+    const url = "https://x.com/alex_w/";
+    panel.landed = url;
+    x.fill = async (f) => ({
+      result: f.editor.body.includes('[data-testid="AppTabBar_Profile_Link"][href^="https://x.com/alex_w?" i]') ? "filled" : "no-editor",
+      placed: 0, missing: [], url,
+    });
+    vi.useFakeTimers();
+    const done = login({});
+    await vi.runAllTimersAsync();
+    expect(await done).toEqual({ success: true, message: "Signed in to X as @alex_w" });
+    expect(config()).toMatchObject({ boundUserName: "alex_w", boundUserId: "42" });
+  });
+
+  it("does not name the account if the panel navigates away before confirming its profile link", async () => {
+    x.jar = () => signedIn();
+    x.settings = { status: 403, body: {} };
+    panel.landed = "https://x.com/alex_w";
+    x.fill = async () => ({ result: "filled", placed: 0, missing: [], url: "https://example.test/alex_w" });
+    vi.useFakeTimers();
+    const done = login({});
+    await vi.runAllTimersAsync();
+    expect((await done).success).toBe(true);
+    expect(config()).toEqual({ boundUserId: "42" });
   });
 
   it("opens no window for a background sign-in, and records no name", async () => {
@@ -484,6 +521,42 @@ describe("copy_account", () => {
     expect(x.asked).toHaveLength(1);
   });
 
+  it("recovers an existing sign-in's handle after X rotates its CSRF cookie", async () => {
+    await unnamed();
+    x.answer = (headers) => {
+      if (headers["x-csrf-token"] === "fresh") return { status: 200, body: { screen_name: "alex" } };
+      x.jar = () => signedIn().map((c) => c.name === "ct0" ? { ...c, value: "fresh" } : c);
+      return { status: 403, body: {} };
+    };
+    vi.useFakeTimers();
+    const checked = copy_account(query(config()));
+    await vi.runAllTimersAsync();
+    expect(await checked).toEqual({ success: true, copy: { account: "42", name: "@alex" } });
+    expect(config()).toMatchObject({ boundUserName: "alex", boundUserId: "42" });
+    expect(panel.opened).toEqual([]);
+    expect(x.asked).toHaveLength(2);
+  });
+
+  it("does not keep a handle if the X session changes while the name request is in flight", async () => {
+    await unnamed();
+    x.answer = () => {
+      x.jar = () => signedIn("new").map((c) => c.name === "twid" ? { ...c, value: "u%3D7" } : c);
+      return { status: 200, body: { screen_name: "alex" } };
+    };
+    await copy_account(query(config()));
+    expect(config().boundUserName).toBeUndefined();
+  });
+
+  it("logs why X would not say the name, and keeps it out of config.json", async () => {
+    await unnamed();
+    x.settings = { status: 403, body: {} };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await copy_account(query(config()));
+    expect(warn).toHaveBeenCalledWith("X: no account name (X answered 403)");
+    expect(config().nameError).toBeUndefined();
+    warn.mockRestore();
+  });
+
   it("asks X for the name at most once in ten minutes", async () => {
     await unnamed();
     x.settings = { status: 500, body: {} };
@@ -507,10 +580,21 @@ describe("copy_account", () => {
     expect(config()).toMatchObject({ boundUserName: "alex", boundUserId: "42" });
   });
 
-  it("answers the account twid names, without the recorded name, once another is signed in in the panel", async () => {
+  it("names the account twid names, never the recorded one, once another is signed in in the panel", async () => {
     x.jar = () => signedIn();
-    expect(await copy_account(query({ boundUserName: "ada", boundUserId: "7" }))).toEqual({ success: true, copy: { account: "42" } });
-    expect(x.asked).toEqual([]);
+    const ada = { boundUserName: "ada", boundUserId: "7" };
+    x.files["config.json"] = JSON.stringify(ada);
+    for (let i = 0; i < 2; i++) expect(await copy_account(query(config()))).toEqual({ success: true, copy: { account: "42", name: "@alex" } });
+    expect(config()).toMatchObject(ada);
+    expect(x.asked).toHaveLength(1);
+  });
+
+  it("asks at most once in ten minutes for another account's name", async () => {
+    x.jar = () => signedIn();
+    x.settings = { status: 500, body: {} };
+    x.files["config.json"] = JSON.stringify({ boundUserName: "ada", boundUserId: "7" });
+    for (let i = 0; i < 2; i++) expect(await copy_account(query(config()))).toEqual({ success: true, copy: { account: "42" } });
+    expect(x.asked).toHaveLength(1);
   });
 });
 
