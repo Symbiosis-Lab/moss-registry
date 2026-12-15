@@ -8,18 +8,24 @@ import { chromium } from "playwright-core";
 const HANDLE = "alex.test";
 const PASSWORD = "account-password";
 
-/** The account holder types the password and presses Authorize; their browser then carries the answer to the plugin. */
+/** The account holder signs in and presses Authorize; their browser then carries the answer to the plugin. */
 async function approve(authorizeUrl) {
   const browser = await chromium.launch();
+  const page = await browser.newPage();
+  page.setDefaultTimeout(10_000);
   try {
-    const page = await browser.newPage();
-    page.setDefaultTimeout(20_000);
     await page.goto(authorizeUrl);
+    // The plugin names no account, so the server greets first and then asks for both.
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.locator('input[name="identifier"]').fill(HANDLE);
     await page.locator('input[name="password"]').fill(PASSWORD);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/callback");
     await page.getByRole("button", { name: "Authorize", exact: true }).click();
     await answered;
+  } catch (e) {
+    const shown = await page.locator("body").innerText().catch(() => "nothing");
+    throw new Error(`${e.message.split("\n")[0]} The page showed: ${shown.replace(/\s+/g, " ").slice(0, 400)}`);
   } finally {
     await browser.close();
   }
