@@ -20,5 +20,16 @@
       "state": "PUBLISHED",
       "url": "an-article-abcde"
     }
+  ],
+  "publish": [
+    {
+      "source": "A real press of Publish in the editor panel, 2026-12-15: the one POST to /voyager/api/graphql that carried the draft's id in its body, answered 200 with no JSON. The editor's own address stands for the article's, as the page showed at the press.",
+      "method": "POST",
+      "path": "/voyager/api/graphql",
+      "status": 200,
+      "draft": "7000000000000000001",
+      "state": "PUBLISHED",
+      "url": "https://www.linkedin.com/article/edit/7000000000000000001/"
+    }
   ]
 }

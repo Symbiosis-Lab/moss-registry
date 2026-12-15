@@ -45,7 +45,8 @@
               "state": "included.*.state",
               "url": "included.*.permalink",
               "url_as": "https://www.linkedin.com/pulse/{url}/"
-            }
+            },
+            { "on": "publish", "method": "POST", "path": "/voyager/api/graphql", "request": true, "state": "PUBLISHED" }
           ],
           "states": { "draft": ["DRAFT", "AUTOSAVED"], "published": ["PUBLISHED"], "scheduled": ["SCHEDULED"] }
         }

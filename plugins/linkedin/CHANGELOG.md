@@ -2,6 +2,7 @@
 
 ## 0.4.18
 
+- moss sees you press Publish in the editor panel and goes on to the next channel: the publish request itself, with the draft in it and a 200 answer, says it went out. LinkedIn's reply carries nothing to read, so the article is recorded at its editor's address.
 - Sending again to a draft whose editor keeps the old article through moss's delete writes the article into a new draft, and leaves the old one as it is, instead of failing with the draft left as it was.
 
 ## 0.4.17
