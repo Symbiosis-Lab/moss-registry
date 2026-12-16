@@ -6,7 +6,7 @@
  * first by pushed authorization (PAR), with a PKCE challenge.
  */
 
-import { getSecret, setSecret, startBrowserSignIn } from "@symbiosis-lab/moss-api";
+import { getPluginEnvVar, getSecret, setSecret, startBrowserSignIn } from "@symbiosis-lab/moss-api";
 
 export const ISSUER = "https://bsky.social";
 export const SCOPE = "atproto transition:generic";
@@ -17,6 +17,35 @@ export const SCOPE = "atproto transition:generic";
  * http://127.0.0.1/callback (public moss site/oauth/bluesky-client.json).
  */
 export const CLIENT_ID = "https://mosspub.com/oauth/bluesky-client.json";
+
+const isLoopback = (url: URL) => ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+
+/**
+ * The sign-in server the `issuer` setting names, bsky.social when it is empty,
+ * or null when it names no server. Plain http only on this computer.
+ */
+export function issuerOf(typed: unknown): string | null {
+  const s = typeof typed === "string" ? typed.trim() : "";
+  if (!s) return ISSUER;
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopback(url))) return null;
+  return url.origin;
+}
+
+/**
+ * Who moss is to `issuer`: the published client, or for a server on this
+ * computer atproto's development client, which names its redirect and scope
+ * in its own address and needs no published metadata.
+ */
+export function clientIdFor(issuer: string, redirectUri: string): string {
+  if (!isLoopback(new URL(issuer))) return CLIENT_ID;
+  return `http://localhost?redirect_uri=${encodeURIComponent(redirectUri)}&scope=${encodeURIComponent(SCOPE)}`;
+}
 
 /** What a sign-in earns, kept as one hidden secret. */
 export interface Saved {
@@ -103,7 +132,8 @@ async function serverMetadata(issuer: string): Promise<{ par: string; authorize:
 
 /** The account's server and handle, from its DID document; the server must name `issuer` as its sign-in. */
 export async function accountOf(did: string, issuer: string): Promise<{ pds: string; handle: string }> {
-  const docUrl = did.startsWith("did:plc:") ? `https://plc.directory/${did}` : did.startsWith("did:web:") ? `https://${did.slice(8)}/.well-known/did.json` : null;
+  const plc = (await getPluginEnvVar("MOSS_ATPROTO_PLC")) || "https://plc.directory";
+  const docUrl = did.startsWith("did:plc:") ? `${plc}/${did}` : did.startsWith("did:web:") ? `https://${did.slice(8)}/.well-known/did.json` : null;
   if (!docUrl) throw new Error(`Bluesky answered an account moss cannot look up: ${did}`);
   const doc = await json(await fetch(docUrl), "the account directory");
   const pds = (doc.service ?? []).find((s: any) => s.id === "#atproto_pds" || s.id === `${did}#atproto_pds`)?.serviceEndpoint;
@@ -123,31 +153,39 @@ export type LoginResult = { status: "completed"; account: { id: string; name: st
 
 const cancelled = (e: unknown) => e instanceof Error && e.name === "SignInCancelled";
 
-export async function login(): Promise<LoginResult> {
+/** The hook context moss passes: the plugin's settings. */
+export interface HookContext {
+  config?: Record<string, unknown>;
+}
+
+export async function login(ctx: HookContext = {}): Promise<LoginResult> {
   try {
+    const issuer = issuerOf(ctx.config?.issuer);
+    if (!issuer) return { status: "failed", message: `${String(ctx.config?.issuer).trim()} is not a sign-in server` };
     const signIn = await startBrowserSignIn();
-    const as = await serverMetadata(ISSUER);
+    const clientId = clientIdFor(issuer, signIn.redirectUri);
+    const as = await serverMetadata(issuer);
     const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
     const { kty, crv, x, y } = await crypto.subtle.exportKey("jwk", pair.publicKey);
     const dpop = new Dpop(pair.privateKey, { kty, crv, x, y });
     const verifier = random();
     const state = random();
     const par = await json(
-      await dpop.fetch(as.par, form({ client_id: CLIENT_ID, response_type: "code", code_challenge: await sha256(verifier), code_challenge_method: "S256", state, redirect_uri: signIn.redirectUri, scope: SCOPE })),
+      await dpop.fetch(as.par, form({ client_id: clientId, response_type: "code", code_challenge: await sha256(verifier), code_challenge_method: "S256", state, redirect_uri: signIn.redirectUri, scope: SCOPE })),
       "Bluesky",
     );
-    const reply = await signIn.open(`${as.authorize}?client_id=${encodeURIComponent(CLIENT_ID)}&request_uri=${encodeURIComponent(par.request_uri)}`);
+    const reply = await signIn.open(`${as.authorize}?client_id=${encodeURIComponent(clientId)}&request_uri=${encodeURIComponent(par.request_uri)}`);
     if (reply.get("error") === "access_denied") return { status: "cancelled" };
     if (reply.get("error")) return { status: "failed", message: reply.get("error_description") ?? "Bluesky did not sign you in" };
-    if (reply.get("state") !== state || reply.get("iss") !== ISSUER || !reply.get("code")) return { status: "failed", message: "Bluesky answered a different sign-in" };
+    if (reply.get("state") !== state || reply.get("iss") !== issuer || !reply.get("code")) return { status: "failed", message: "Bluesky answered a different sign-in" };
     const token = await json(
-      await dpop.fetch(as.token, form({ grant_type: "authorization_code", code: reply.get("code")!, redirect_uri: signIn.redirectUri, client_id: CLIENT_ID, code_verifier: verifier })),
+      await dpop.fetch(as.token, form({ grant_type: "authorization_code", code: reply.get("code")!, redirect_uri: signIn.redirectUri, client_id: clientId, code_verifier: verifier })),
       "Bluesky",
     );
     if (!String(token.scope ?? "").split(" ").includes("atproto")) throw new Error("Bluesky did not grant posting");
-    const { pds, handle } = await accountOf(token.sub, ISSUER);
+    const { pds, handle } = await accountOf(token.sub, issuer);
     const key = b64url(new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey)));
-    await save({ issuer: ISSUER, clientId: CLIENT_ID, pds, did: token.sub, handle, access: token.access_token, refresh: token.refresh_token, key, jwk: dpop.jwk });
+    await save({ issuer, clientId, pds, did: token.sub, handle, access: token.access_token, refresh: token.refresh_token, key, jwk: dpop.jwk });
     return { status: "completed", account: { id: token.sub, name: `@${handle}` } };
   } catch (e) {
     if (cancelled(e)) return { status: "cancelled" };

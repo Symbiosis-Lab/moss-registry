@@ -55,8 +55,9 @@ const check = (ok, what) => {
 };
 
 // Async, so the local network in this process can answer while moss-contract runs.
-// `asked` is what the person typed in the sign-in row, kept where moss keeps it.
-async function run(id, dist, person, { asked = {}, timeout = 120_000 } = {}) {
+// `asked` is what the person typed in the sign-in row, kept where moss keeps it;
+// `env` points the plugin at the parts of a local network it has no setting for.
+async function run(id, dist, person, { asked = {}, env = {}, timeout = 120_000 } = {}) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), `sign-in-${id}-`));
   const folder = path.join(scratch, "site");
   if (!fs.existsSync(path.join(dist, "manifest.json"))) throw new Error(`${dist} is not built: run npm run build in plugins/${id}`);
@@ -68,7 +69,7 @@ async function run(id, dist, person, { asked = {}, timeout = 120_000 } = {}) {
   fs.writeFileSync(script, JSON.stringify(person));
   try {
     const { stdout: out } = await promisify(execFile)(contract, [folder, id, "login", "logout", "--person", script, "--watchdog-secs", String(WATCHDOG_SECS)], {
-      env: { ...process.env, HOME: path.join(scratch, "home") },
+      env: { ...process.env, ...env, HOME: path.join(scratch, "home") },
       encoding: "utf8",
       timeout,
     });
@@ -104,12 +105,13 @@ function signsInAndOut(id, [login, logout], { name, quick }) {
   check(!logout.cookies || (Array.isArray(logout.cookies) && logout.cookies.length === 0), `${id}: after logout no cookie is kept`);
 }
 
-/** A loopback page a person's browser is sent through: `approve(url)` answers for them, then it redirects on. */
+/** A loopback page a person's browser is sent through: `approve(url)` answers for them and names where they go next, or nothing when it took them there. */
 async function personAt(approve) {
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, "http://127.0.0.1").searchParams.get("url");
-      res.writeHead(302, { location: await approve(url) });
+      const next = await approve(url);
+      res.writeHead(next ? 302 : 200, next ? { location: next } : {});
     } catch (e) {
       console.error(`the person could not approve the sign-in: ${e.message}`);
       res.writeHead(502, { "content-type": "text/plain" });
@@ -121,6 +123,8 @@ async function personAt(approve) {
   return { via: `http://127.0.0.1:${server.address().port}/approve?url=`, stop: () => new Promise((done) => server.close(done)) };
 }
 
+// Each channel signed in against a local copy of its network, and what that copy needs on this machine.
+const needs = { mastodon: "docker", bluesky: "browser" };
 const channels = {
   async mastodon(dist) {
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "sign-in-mastodon-net-"));
@@ -139,6 +143,21 @@ const channels = {
       await person.stop();
       await net.stop();
       fs.rmSync(scratch, { recursive: true, force: true });
+    }
+  },
+  async bluesky(dist) {
+    const net = await (await import("./providers/bluesky.mjs")).start();
+    const person = await personAt(net.approve);
+    try {
+      const script = (after_ms) => ({ steps: [{ on: "browser", matching: "/oauth/authorize", after_ms, do: "follow", via: person.via }] });
+      const signIn = { asked: { issuer: net.config.service }, env: { MOSS_ATPROTO_PLC: net.plc } };
+      signsInAndOut("bluesky", await run("bluesky", dist, script(200), signIn), { name: net.config.handle, quick: true });
+      signsInAndOut("bluesky", await run("bluesky", dist, script(PERSON_MS), signIn), { name: net.config.handle });
+      const left = await net.sessions();
+      check(left === 0, `bluesky: logout ends the session login got on its server (${left} left)`);
+    } finally {
+      await person.stop();
+      await net.stop();
     }
   },
 };
@@ -171,8 +190,7 @@ async function sweep(site) {
 }
 
 if (args.includes("--networks")) {
-  // The channels signed in against a local copy of their network, which needs Docker.
-  console.log(Object.keys(channels).join("\n"));
+  for (const id of Object.keys(channels)) console.log(`${id} ${needs[id]}`);
 } else if (flag("--sweep")) {
   await sweep(flag("--sweep"));
 } else {

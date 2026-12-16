@@ -53,7 +53,7 @@ cascade:
 ---
 ```
 
-Then sign in once, in the moss app: press "Sign in to Bluesky" in the channel's settings, and approve moss on Bluesky's own page in your browser. There is nothing to type into moss. It signs in accounts Bluesky hosts; an account on a server you run yourself cannot sign in yet. moss keeps the session in its secret store on this computer, outside the site folder, and a `moss` command run here afterwards posts with it too. Signing out revokes the sign-in at Bluesky.
+Then sign in once, in the moss app: press "Sign in to Bluesky" in the channel's settings, and approve moss on Bluesky's own page in your browser. There is nothing to type into moss. An account on a server you run yourself signs in through that server: type its address under Sign-in server first. moss keeps the session in its secret store on this computer, outside the site folder, and a `moss` command run here afterwards posts with it too. Signing out revokes the sign-in at Bluesky.
 
 A post that fits in 300 characters is posted whole. A post written in parts, with a line holding only `---` between blank lines, is posted as a thread. Anything longer is refused: Bluesky has no long post, and moss sends no opening and link card in its place.
 
@@ -70,5 +70,6 @@ did = "did:plc:…"
 
 - `https://bsky.social`: atproto OAuth (its server metadata, pushed authorization, the token endpoint, and revoking the sign-in when you sign out), signing in and refreshing the session.
 - `https://plc.directory`: the account's DID document, which names its server.
-- `*.bsky.network`, where Bluesky hosts accounts: the account's server, its protected-resource metadata, to check that it signs in through bsky.social, then `com.atproto.repo.createRecord`, `getRecord` and `deleteRecord` on your own repository.
+- `*.bsky.network`, where Bluesky hosts accounts: the account's server, its protected-resource metadata, to check that it signs in through the server you signed in at, then `com.atproto.repo.createRecord`, `getRecord` and `deleteRecord` on your own repository.
+- Your own server, at the address in the `issuer` setting, if you fill it in: the same sign-in, session and repository calls, in place of `bsky.social` and `*.bsky.network`.
 - Nothing else. The plugin reads no page and calls no other service.

@@ -5,8 +5,8 @@
 # built per platform only on CI). A channel that signs in is then run in moss's own engine
 # (harness/syndication/sign-in.mjs): with no network for every such channel, and against a local
 # copy of its network for those the harness has one of. That needs a moss-contract binary in
-# $MOSS_CONTRACT and, for a local network, Docker; without them it says what it skipped, which
-# fails only on CI.
+# $MOSS_CONTRACT and what the local network runs on, Docker or a browser; without them it says
+# what it skipped, which fails only on CI.
 #
 #   scripts/check-plugin plugins/<id>
 set -euo pipefail
@@ -39,6 +39,15 @@ skip() {
   echo "contract skipped: $1"
   if [ -n "${CI:-}" ]; then echo "::error::$dir: contract skipped: $1"; exit 1; fi
 }
+# The harness's packages and its browser; CI installs them, a machine is asked to.
+browser_ready() {
+  ( cd "$root/harness/syndication"
+    if [ -n "${CI:-}" ]; then
+      npm ci --ignore-scripts --no-audit --no-fund && npm rebuild better-sqlite3 && npx playwright-core install --with-deps chromium
+    else
+      node -e 'process.exit(require("fs").existsSync(require("playwright-core").chromium.executablePath()) ? 0 : 1)' 2>/dev/null
+    fi )
+}
 dist=$dir/dist
 id=$(basename "$dir")
 if [ -n "$(node "$root/.github/scripts/signs-in.mjs" "$dir")" ]; then
@@ -52,12 +61,15 @@ if [ -n "$(node "$root/.github/scripts/signs-in.mjs" "$dir")" ]; then
     mkdir -p "$site/.moss/plugins"
     cp -R "$dist" "$site/.moss/plugins/$id"
     node "$harness" --contract "$MOSS_CONTRACT" --sweep "$site"
-    if node "$harness" --networks | grep -qx "$id"; then
-      if docker info >/dev/null 2>&1; then
-        node "$harness" --contract "$MOSS_CONTRACT" --only "$id" --dist "$id=$dist"
-      else
-        skip "$id's local network needs Docker, which is not running"
-      fi
+    case "$(node "$harness" --networks | sed -n "s/^$id //p")" in
+      docker) docker info >/dev/null 2>&1 || missing="Docker, which is not running" ;;
+      browser) browser_ready || missing="its packages and browser: in harness/syndication run \`npm ci --ignore-scripts && npm rebuild better-sqlite3 && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright-core install chromium\`" ;;
+      *) exit 0 ;;
+    esac
+    if [ -n "${missing:-}" ]; then
+      skip "$id's local network needs $missing"
+    else
+      node "$harness" --contract "$MOSS_CONTRACT" --only "$id" --dist "$id=$dist"
     fi
   fi
 fi

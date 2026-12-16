@@ -34,7 +34,6 @@ Bluesky 还在预览中。要在青苔里看到它，先点齿轮 <picture><sour
 ## 做不到的事
 
 - 不发图片。
-- 自己架设的服务器上的账号无法登录。
 - Bluesky 上的回复不会出现在你的网站上。
 
 还有别的问题？[告诉我们](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=bug_report.yml&plugin=Bluesky)。

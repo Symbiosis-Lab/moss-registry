@@ -34,7 +34,6 @@ Bluesky 還在預覽階段。要在青苔裡看到它，先按齒輪 <picture><s
 ## 做不到的事
 
 - 不會貼出圖片。
-- 自架伺服器上的帳號無法登入。
 - Bluesky 上的回覆不會回到你的網站。
 
 還有別的問題？[告訴我們](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=bug_report.yml&plugin=Bluesky)。

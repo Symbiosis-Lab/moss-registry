@@ -1,6 +1,6 @@
 {
   "name": "bluesky",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "display_name": "Bluesky",
   "description": "Post a copy of each new post to your Bluesky account, linked back to your site",
   "author": "Symbiosis Lab",
@@ -12,7 +12,8 @@
       "bsky.social",
       "*.bsky.network",
       "plc.directory"
-    ]
+    ],
+    "setting_hosts": ["issuer"]
   },
   "global_name": "BlueskyPlugin",
   "icon": "icon.svg",
@@ -23,6 +24,7 @@
       "login": true,
       "setup": {
         "settings": [
+          { "key": "issuer", "type": "string", "label": "Sign-in server", "placeholder": "bsky.social" },
           { "key": "session", "type": "secret", "label": "Session", "hidden": true }
         ]
       },
