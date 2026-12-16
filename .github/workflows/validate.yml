@@ -148,7 +148,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24   # what harness/syndication needs
 
       # dist/ is gitignored, so what ships is always built here from the source
       # under review. The same script is the pre-push hook's (.githooks/pre-push).
