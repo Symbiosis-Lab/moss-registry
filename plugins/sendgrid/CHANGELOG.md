@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2
+
+- Out of preview: moss lists SendGrid under **More services…** without Preview features turned on.
+- The README names the setting moss writes, `[channels.email] provider`.
+
 ## 0.2.1
 
 - The plugin has an icon, SendGrid's own mark.
