@@ -1,0 +1,36 @@
+/* A 1911 handbook read as a quiet directory: black on off-white, one muted blue for the map and bars. */
+:root {
+  --moss-color-bg: #fbfaf7;
+  --moss-color-text: #1c1c1a;
+  --moss-color-text-secondary: #55524c;
+  --moss-color-accent: #46607a;
+  --moss-color-surface: #f2f0eb;
+  --moss-bar-fill-1: #46607a;
+  --moss-place-marker: #46607a;
+  --moss-font-body: Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
+}
+
+:root[data-theme="dark"] {
+  --moss-color-bg: #161616;
+  --moss-color-text: #e6e3dc;
+  --moss-color-text-secondary: #aaa69d;
+  --moss-color-accent: #8ea6bf;
+  --moss-color-surface: #1f1f1e;
+  --moss-bar-fill-1: #8ea6bf;
+  --moss-place-marker: #8ea6bf;
+}
+
+/* The place and activity lines sit above the facts as the same ruled rows. */
+.moss-term-line {
+  font-size: 1rem;
+  margin-block: 0;
+  padding-block: 0.4rem;
+  border-block-start: 1px solid var(--moss-border-light);
+}
+
+.moss-term-line-label { color: var(--moss-color-text-secondary); }
+
+.moss-term-line + .moss-term-line { margin-block-start: -1px; }
+
+/* Cards are plain text: no picture, a thin rule instead of a tinted box. */
+.moss-card { background: none; border: 0; border-block-start: 1px solid var(--moss-border-medium); border-radius: 0; }

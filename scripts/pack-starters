@@ -50,6 +50,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from check_starters import build_output
+
 ROOT = Path(__file__).resolve().parent.parent
 STARTERS = ROOT / "starters"
 OUT = ROOT / "dist" / "starters"
@@ -102,9 +104,9 @@ def build_preview(moss: str, starter: Path):
         shutil.rmtree(scratch, ignore_errors=True)
         sys.exit(f"pack-starters: moss build --strict failed for {starter.name}:\n"
                  + "\n".join((r.stdout + r.stderr).strip().splitlines()[-10:]))
-    for cand in (".moss/build.nosync/current", ".moss/build/current"):
-        if (copy / cand).is_dir():
-            return scratch, copy / cand
+    out = build_output(r)
+    if out:
+        return scratch, out
     shutil.rmtree(scratch, ignore_errors=True)
     sys.exit(f"pack-starters: no build output for {starter.name}")
 

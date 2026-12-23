@@ -52,7 +52,9 @@ body[data-page="home"] h1 {
   margin-bottom: clamp(0.5rem, 2vh, 1rem);
 }
 
-body[data-page="home"] article.container > h1 + p {
+body[data-page="home"] blockquote {
+  border: 0;
+  padding: 0;
   font-family: var(--moss-font-body);
   font-style: italic;
   color: var(--moss-color-muted);

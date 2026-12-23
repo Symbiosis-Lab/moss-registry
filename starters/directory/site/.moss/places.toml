@@ -1,0 +1,164 @@
+["Asheville"]
+lat = 35.5951
+lng = -82.5515
+precision = "city"
+
+["Atlanta"]
+lat = 33.749
+lng = -84.388
+precision = "city"
+
+["Baltimore"]
+lat = 39.2904
+lng = -76.6122
+precision = "city"
+
+["Biloxi"]
+lat = 30.396
+lng = -88.8853
+precision = "city"
+
+["Birmingham"]
+lat = 33.5207
+lng = -86.8025
+precision = "city"
+
+["Boston"]
+lat = 42.3601
+lng = -71.0589
+precision = "city"
+
+["Cambridge"]
+lat = 42.3736
+lng = -71.1097
+precision = "city"
+
+["Chicago"]
+lat = 41.8781
+lng = -87.6298
+precision = "city"
+
+["Cincinnati"]
+lat = 39.1031
+lng = -84.512
+precision = "city"
+
+["Cleveland"]
+lat = 41.4993
+lng = -81.6944
+precision = "city"
+
+["Danbury"]
+lat = 43.5315
+lng = -71.8645
+precision = "city"
+
+["Detroit"]
+lat = 42.3314
+lng = -83.0458
+precision = "city"
+
+["Englewood"]
+lat = 40.8929
+lng = -73.9726
+precision = "city"
+
+["Grinnell"]
+lat = 41.7431
+lng = -92.7224
+precision = "city"
+
+["Hampton"]
+lat = 37.0299
+lng = -76.3452
+precision = "city"
+
+["Hartford"]
+lat = 41.7658
+lng = -72.6734
+precision = "city"
+
+["Indianapolis"]
+lat = 39.7684
+lng = -86.1581
+precision = "city"
+
+["Jersey City"]
+lat = 40.7178
+lng = -74.0431
+precision = "city"
+
+["Kansas City"]
+lat = 39.0997
+lng = -94.5786
+precision = "city"
+
+["Kentfield"]
+lat = 37.9524
+lng = -122.5569
+precision = "city"
+
+["Lewiston"]
+lat = 44.1004
+lng = -70.2148
+precision = "city"
+
+["Los Angeles"]
+lat = 34.0522
+lng = -118.2437
+precision = "city"
+
+["New Orleans"]
+lat = 29.9511
+lng = -90.0715
+precision = "city"
+
+["New York"]
+lat = 40.7128
+lng = -74.006
+precision = "city"
+
+["Philadelphia"]
+lat = 39.9526
+lng = -75.1652
+precision = "city"
+
+["Pittsburgh"]
+lat = 40.4406
+lng = -79.9959
+precision = "city"
+
+["Pueblo"]
+lat = 38.2544
+lng = -104.6091
+precision = "city"
+
+["Richmond"]
+lat = 37.5407
+lng = -77.436
+precision = "city"
+
+["Salem"]
+lat = 42.5195
+lng = -70.8967
+precision = "city"
+
+["San Francisco"]
+lat = 37.7749
+lng = -122.4194
+precision = "city"
+
+["Washington"]
+lat = 38.9072
+lng = -77.0369
+precision = "city"
+
+["West Berkeley"]
+lat = 37.8655
+lng = -122.2985
+precision = "city"
+
+["Wilmington"]
+lat = 39.7391
+lng = -75.5398
+precision = "city"
