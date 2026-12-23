@@ -8,6 +8,7 @@ children_count = "{n} house|{n} houses"
 type = "place"
 fields = ["city"]
 title = "Cities"
+landscape = "detail"
 
 [terms.affiliations]
 fields = ["affiliation"]
