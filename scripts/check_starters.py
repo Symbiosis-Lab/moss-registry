@@ -189,6 +189,13 @@ def tour_target(out, url_path):
     return d / "index.html"
 
 
+def build_output(run):
+    """The directory a finished `moss build` printed as `Output: <dir>`, or None."""
+    printed = re.findall(r"^Output: (.+)$", run.stdout + run.stderr, re.MULTILINE)
+    out = Path(printed[-1].strip()) if printed else None
+    return out if out and out.is_dir() else None
+
+
 def check_build(moss, sid, starter, manifest, errors):
     scratch = Path(tempfile.mkdtemp(prefix=f"starter-{sid}-"))
     try:
@@ -200,12 +207,7 @@ def check_build(moss, sid, starter, manifest, errors):
             tail = (r.stdout + r.stderr).strip().splitlines()[-8:]
             errors.append("moss build --strict failed:\n    " + "\n    ".join(tail))
             return
-        # Older moss builds into the folder; newer moss builds outside it and
-        # prints `Output: <dir>`.
-        printed = re.findall(r"^Output: (.+)$", r.stdout + r.stderr, re.MULTILINE)
-        cands = [copy / ".moss/build.nosync/current", copy / ".moss/build/current"]
-        cands += [Path(p.strip()) for p in printed[-1:]]
-        out = next((c for c in cands if c.is_dir()), None)
+        out = build_output(r)
         if out is None:
             errors.append("moss build produced no build directory")
             return
