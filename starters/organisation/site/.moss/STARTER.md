@@ -10,12 +10,12 @@ This file lives in `.moss/` on purpose, so it is never built as a page. Delete i
 
 ## What to replace
 
-- `index.md` is the home page. It holds a still photograph as a full-width `:::hero`, the society's name and mottoes beneath it in a `{.masthead}` block, three stat tiles in a `:::grid 3 {.stats}`, and the three latest notices as a folder embed. Keep `home: true` in its frontmatter.
+- `index.md` is the home page, in plain Markdown: the picture that opens it is the banner, the `#` heading is the society's name with its mottoes on the lines under it, a list of three items that each open with a bold number is the row of stat tiles, and the three latest notices are a folder embed. Keep `home: true` in its frontmatter.
 - `Course of Reading/` is a series: its pages have previous and next links.
-- `Local Circles/` has a located page for each chapter. `location:` puts a page in the gazetteer (`.moss/places.toml`), and a `:::buttons` link on the folder page leads to the map at `/places/`.
+- `Local Circles/` has a located page for each chapter. `location:` puts a page in the gazetteer (`.moss/places.toml`), and a link alone in its paragraph on the folder page, which the theme draws as a button, leads to the map at `/places/`.
 - `Calendar/` lists the society's days. The days are dated pages (`date:` at day precision) and the folder page sorts them oldest first with `sort: date-asc`. One page carries `map: true`, which draws its own map.
 - `Notices/` is not in the nav; the home page lists the latest and links to the rest.
-- `About.md` is a `:::gallery` of photographs followed by a plain list of sources and licences. Rewrite the list for your own.
+- `About.md` is six pictures on consecutive lines, which moss lays out as a gallery, followed by a plain list of sources and licences. Rewrite the list for your own.
 - Each section's `title:` is its nav label, so keep titles short. The longer name is the `#` heading in the folder page's body.
 
 ## How it is put together
@@ -31,8 +31,8 @@ The stylesheet alone changes only the colours. The header, the home page and the
 1. Copy the folder `.moss/theme/` from this site into the `.moss/` folder of your site, with the `fonts/` folder in it. Keep the `OFL-*.txt` files with the fonts: the font licence requires it.
 2. In your site's `.moss/config.toml`, find the line `[site]` and add `header = "nav"` under it. If there is no `[site]` line, add both lines at the end of the file. Do not add a second `[site]` line.
 3. In the frontmatter of your home page, add `home: true` and `children: false`. Without them the home page lists every page of your site under its text.
-4. Shape your home page like this one. Under the frontmatter, put an image in a `:::hero {full}` block for the full-width banner. Then put your name as a `#` heading, with a line or two of motto under it, inside a `::: {.masthead}` block: the theme centres the block, makes the heading large and sets the lines in italic. Then, if you want the numbers, a `:::grid 3 {.stats}` block of three tiles, each a bold number, a blank line and a short phrase, with `+++` between tiles. Read `index.md` here and copy its shape. Leave a part out and only that part goes: without the masthead block the heading is small and left-aligned and without the grid the numbers are gone.
-5. A folder shows in the nav when its own page (for example `Posts/Posts.md`) has `nav: true` in its frontmatter. `weight:` sets the order, lowest first. Without `nav: true` the folder is missing from the header.
+4. Shape your home page like this one, in plain Markdown. Open it with the banner: your picture as `![what it shows](picture.jpg)`, wider than tall and at least 1200 pixels wide. Then your name as the page's only `#` heading, with a line or two of motto under it: the theme centres them, makes the heading large and sets the lines in italic. Then, if you want the numbers, a list of three items, each a bold number followed by a short phrase. Read `index.md` here and copy its shape. Leave a part out and only that part goes.
+5. A folder shows in the nav when its own page (for example `Posts/Posts.md`) has `nav: true` in its frontmatter. `order:` sets the order, lowest first. Without `nav: true` the folder is missing from the header.
 
 Then make the fonts and colours yours, in `.moss/theme/style.css`:
 

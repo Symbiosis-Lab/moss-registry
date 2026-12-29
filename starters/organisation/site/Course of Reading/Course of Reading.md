@@ -1,7 +1,7 @@
 ---
 title: "Reading"
 nav: true
-weight: 1
+order: 1
 date: "1884-07"
 source: "The Chautauquan, July 1884, C. L. S. C. Work"
 series: true
@@ -9,7 +9,6 @@ sort: "date-asc"
 ---
 # Course of Reading
 
-<!-- source: cq55208.txt lines 6065-6118 -->
 Beginner’s Hand Book in Chemistry, Prof. Appleton.
 
 Scientific Readings in THE CHAUTAUQUAN: “The Circle of the Sciences;” “Huxley on Science;” “Home Studies in Chemistry,” by Prof. J. T. Edwards; “Easy Lessons in Animal Biology,” Dr. J. H. Wythe; “The Temperance Teachings of Science;” “Studies in Kitchen Science and Art.”

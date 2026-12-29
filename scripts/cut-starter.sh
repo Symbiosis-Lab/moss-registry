@@ -11,7 +11,8 @@
 #
 #   1. strips every `uid:` frontmatter line (minted fresh on the user's own
 #      first build; a starter must never ship one)
-#   2. drops `domain`, `site_id`, `environment` and `[channels.*]` from .moss/config.toml,
+#   2. drops `domain`, `site_id`, `environment`, `[channels.*]` and `[redirects]`
+#      (addresses the full site once published) from .moss/config.toml,
 #      keeping schema_version, [site] display keys, and [terms.*] (deploy
 #      and identity live in .moss/state.toml, never in config.toml, and
 #      state.toml is refused by the forbidden-path check below)
@@ -137,23 +138,29 @@ find "$starter_dir" -name '*.md' -exec perl -ni -e 'print unless /^uid:/' {} +
 config="$starter_dir/.moss/config.toml"
 if [[ -f "$config" ]]; then
   awk '
-    BEGIN { drop_section = 0; prevblank = 1 }
-    /^\[channels\./ { drop_section = 1; next }
+    # Comments and blank lines are held until the next line shows whether the table they head is dropped.
+    function flush() { if (held != "") { printf "%s", held; prevblank = heldblank; held = "" } }
+    BEGIN { drop_section = 0; prevblank = 1; held = "" }
+    /^\[(channels\.|redirects\])/ { drop_section = 1; held = ""; next }
     /^\[/ {
       drop_section = 0
-      if (!prevblank) print ""
+      if (held == "" && !prevblank) print ""
+      flush()
       print
       prevblank = 0
       next
     }
     drop_section { next }
+    /^(#|[[:space:]]*$)/ { held = held $0 "\n"; heldblank = ($0 ~ /^[[:space:]]*$/); next }
     /^domain[[:space:]]*=/ { next }
     /^site_id[[:space:]]*=/ { next }
     /^environment[[:space:]]*=/ { next }
     {
+      flush()
       print
-      prevblank = ($0 == "")
+      prevblank = 0
     }
+    END { sub(/\n([[:space:]]*\n)+$/, "\n", held); if (held !~ /^[[:space:]]*$/) printf "%s", held }
   ' "$config" > "$config.tmp"
   mv "$config.tmp" "$config"
 fi

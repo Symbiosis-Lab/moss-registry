@@ -50,6 +50,7 @@ All fields are required unless marked. Consumers ignore fields they do not know.
 - `.moss/config.toml` has no `domain`, no `site_id`, no `environment` and no `[channels.*]`: a starter has no address and publishes nowhere.
 - It is under 25 MB in total.
 - `.moss/STARTER.md` exists. It lives in `.moss/` so it is never built as a page.
+- Pages are plain Markdown. No page carries an HTML comment, a `<style>` or `<script>` block, an inline style, raw HTML, a class or id attribute (`{.name}`), or a `weight:` key (pages are ordered with `order:`). A starter is the first moss site a person opens, and its pages are what they edit: the look lives in `.moss/theme/`, which selects content by what it is (`moss guide authoring`, "Style by what the content is"), and notes for maintainers (line references, rights research) live beside `site/`, never inside a page, where moss would also publish them. A typed block such as `:::grid` stays only where Markdown has no form for it, and the starter's README says which and why.
 
 Beside that, the manifest must validate, `id` must equal the folder name, both posters must exist and be exactly 1600x1000 JPEG, and every tour path must be well formed. With a moss binary available the check also builds a scratch copy of each starter with `--strict` and requires every tour path to be in the built site:
 
@@ -133,7 +134,7 @@ All of them live in `scripts/` and can be re-run safely.
 | `cut-starter.sh <full-site> <id>` | Optional, for starters cut from a fuller site: rebuilds `starters/<id>/site/` from it and `.cut`. Keeps `site/.moss/STARTER.md` and `site/.moss/templates/` across a re-cut, because they belong to the starter. |
 | `check-starters.sh [<id> …]` | Validates starters against this contract, and the preview moss pin against their `min_moss_version`. |
 | `fetch-moss.sh [<path>]` | Downloads the moss pinned in `moss.json` and verifies its sha256. |
-| `make-posters.sh <id>` | Builds a scratch copy, screenshots the home page light and dark at 1600x1000, writes the two JPEGs. Needs `MOSS`, Playwright with Chromium (`NODE_PATH` pointing at a `node_modules` that has it) and Pillow. |
+| `make-posters.sh <id> [<folder-name>]` | Builds a scratch copy, screenshots the home page light and dark at 1600x1000, writes the two JPEGs. A site with no title of its own shows its folder's name, so give the scratch copy a real one when the theme draws it (`vertical 八大山人`). Needs `MOSS`, Playwright with Chromium (`NODE_PATH` pointing at a `node_modules` that has it) and Pillow. |
 | `pack-starters [<id> …]` | Writes the zips and the index entries described above. |
 | `check-starter-versions.sh <base-ref>` | Fails if `site/` or `posters/` changed without a `version` bump since `<base-ref>`. |
 | `compress-images.py`, `prune-places.py`, `prune-sort-lists.py` | Steps of the cut. `test-compress-images.py` tests the first. |

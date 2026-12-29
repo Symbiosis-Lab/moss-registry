@@ -10,7 +10,11 @@ A single artist's catalogue in vertical Chinese typesetting, read from right to 
 
 - 畫, 6 paintings: 雙鷹圖, 荷花禽鳥圖, 山水冊, 傳綮寫生冊 (nine of its fifteen leaves), 河上花圖 and 魚石圖卷. They span 1677 to 1702 and give the home page its featured list and the folder its cards.
 - 書, 1 calligraphy piece: 蘭亭序. The folder is a single page, so it shows the section's card and page but no previous and next.
-- 文, 5 writings: 河上花歌, 與石濤書 and three letters from the thirteen-letter album 致方士琯十三札 (專使促駕, the earliest datable of them, 1689; 只手少甦; 窮變得意處). The letters and 與石濤書 are kept as text pages: each is a few lines, complete without its scan, so `fixups.sh` removes the scan's embed and cover and the comment notes about it. The letters sit in a series folder, so they carry previous and next; the album's index page is kept with its `sort:` list trimmed to the three present.
+- 文, 5 writings: 河上花歌, 與石濤書 and three letters from the thirteen-letter album 致方士琯十三札 (專使促駕, the earliest datable of them, 1689; 只手少甦; 窮變得意處). The letters and 與石濤書 are kept as text pages: each is a few lines, complete without its scan, so `fixups.sh` removes the scan's embed and cover. The letters sit in a series folder, so they carry previous and next; the album's index page is kept with its `sort:` list trimmed to the three present.
+
+## The one typed block
+
+The home page keeps `:::grid 3` for its three section cards. The plain form, `![[/|style:grid,sort:order]]`, builds the same cards, but in vertical text moss puts the margin of an embedded folder on the wrong sides, so the cards sit low and the list after them touches them.
 
 ## Links, images and fixups
 
@@ -24,7 +28,7 @@ Every catalogue page carries `cover:` where it has an image, and each folder's i
 
 ## Licence
 
-The artist died in 1705, so the paintings, calligraphy and writings are in the public domain. What needs a basis is the photograph of each work, and only reproductions with clear reuse terms are in the starter. Each page also records its source in an HTML comment.
+The artist died in 1705, so the paintings, calligraphy and writings are in the public domain. What needs a basis is the photograph of each work, and only reproductions with clear reuse terms are in the starter. The page-by-page record of each transcription and picture is in `sources.md` beside this file; the pages themselves carry no comments.
 
 | Work | Source | Terms |
 |---|---|---|

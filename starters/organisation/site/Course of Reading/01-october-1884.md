@@ -4,7 +4,6 @@ date: "1884-10"
 source: "The Chautauquan, October 1884, Outline of Required Readings and Weekly Program for Local Circle Work"
 description: "Barnes’ “Brief History of Greece,” from page 1 to “The Civilization,” page 46."
 ---
-<!-- source: cq55218.txt lines 6702-6858 -->
 *First Week* (ending October 8).—1. Barnes’ “Brief History of Greece,” from page 1 to “The Civilization,” page 46.
 
 2. Preparatory Greek Course in English, from chapter i. to chapter v., page 21.

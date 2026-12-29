@@ -16,18 +16,18 @@ The nav holds five one-word items: Home, Reading, Circles, Calendar, About. A se
 
 | Section | Pages kept | What it shows |
 |---|---|---|
-| Home | the home page | A still photograph as a full-width `:::hero` with nothing written on it, the society's name and three mottoes beneath it in a fenced div, stat tiles as a `:::grid 3 {.stats}`, and the three latest notices as a folder embed. |
+| Home | the home page | Plain Markdown the theme reads by its shape: the picture that opens the page, alone above the title, is the window-wide banner, the `#` heading and the lines under it are the society's name and mottoes, a list whose items open with a bold number is the row of stat tiles, and the three latest notices are a folder embed. |
 | Reading (`Course of Reading/`) | the year's list and the first two monthly outlines | A series with previous and next between its pages. |
-| Circles (`Local Circles/`) | six towns in six states | `location:` on every page, so the places map reads as a country rather than a cluster, and a `:::buttons` link to the map. |
+| Circles (`Local Circles/`) | six towns in six states | `location:` on every page, so the places map reads as a country rather than a cluster, and a link alone in its paragraph, drawn as a button, to the map. |
 | Calendar | the list of days, three memorial days, three Assembly days | Dated pages at day precision, oldest first through `sort: date-asc`. The Assembly pages are located and Recognition Day, 1882 carries its own map (`map: true`). |
 | Notices | four, one per issue year plus the homily on regularity | Not in the nav; the home page lists the latest and links to the rest. |
-| About | the page and its six pictures | The photographs as a `:::gallery`, then a plain list of sources and licences. |
+| About | the page and its six pictures | Six pictures on consecutive lines, which moss lays out as a gallery, then a plain list of sources and licences. |
 
 Search and the RSS feed come with moss.
 
 ## Not shown, and why
 
-Math, notebooks and film are absent: no public-domain film of Chautauqua exists before 1931, so the banner is one still photochrom. moss's `:::hero` can crossfade several images (one `![[image]]` per line), which this starter leaves unused, because the pictures would change without changing what the page says. A second language is absent too: this starter is English only.
+Math, notebooks and film are absent: no public-domain film of Chautauqua exists before 1931, so the banner is one still photochrom. A slideshow of several pictures is left out, because the pictures would change without changing what the page says. A second language is absent too: this starter is English only.
 
 ## Licence
 

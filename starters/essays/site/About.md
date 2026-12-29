@@ -1,6 +1,6 @@
 ---
 title: "About"
-weight: 5
+order: 5
 ---
 ![Virginia Woolf, aged 20, photographed by George Charles Beresford, 1902](assets/portrait.jpg)
 

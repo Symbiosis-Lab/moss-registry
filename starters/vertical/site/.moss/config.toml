@@ -4,3 +4,5 @@ schema_version = 6
 lang = "zh-hant"
 typesetting = "vertical"
 implicit_figure = false
+# Share and Copy on selected text, with each page's QR code: on, as this site has always had them.
+selection_tools = true

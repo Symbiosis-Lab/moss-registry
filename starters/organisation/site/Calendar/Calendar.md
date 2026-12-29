@@ -1,7 +1,7 @@
 ---
 title: "Calendar"
 nav: true
-weight: 3
+order: 3
 sort: date-asc
 source: "The Chautauquan, March 1885, “Local Circles”: “C. L. S. C. Memorial Days” (Gutenberg #55060)"
 ---

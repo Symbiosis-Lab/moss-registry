@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
   "id": "essays",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "name": "Essays",
   "line": "An essay collection.",
   "credit": "Filled with Virginia Woolf's essays and lectures, 1904–1929.",
   "language": "en",
-  "min_moss_version": "0.15.4",
+  "min_moss_version": "0.15.35",
   "order": 10,
   "demo_url": "https://virginia-woolf.mosspub.com/",
   "tour": [
