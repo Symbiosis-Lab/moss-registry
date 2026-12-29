@@ -5,9 +5,7 @@ source: "The Chautauquan, March 1885 (Gutenberg #55060), “Local Circles”: �
 description: "For Chautauqua is growing!"
 ---
 
-:::hero
 ![Hall of Philosophy, Chautauqua, New York](assets/hall_philosophy_1898.jpg)
-:::
 
 # Chautauqua Literary and Scientific Circle
 

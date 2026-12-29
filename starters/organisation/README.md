@@ -16,7 +16,7 @@ The nav holds five one-word items: Home, Reading, Circles, Calendar, About. A se
 
 | Section | Pages kept | What it shows |
 |---|---|---|
-| Home | the home page | Plain Markdown the theme reads by its shape: the picture in the `:::hero` block is the window-wide banner, the `#` heading and the lines under it are the society's name and mottoes, a list whose items open with a bold number is the row of stat tiles, and the three latest notices are a folder embed. `:::hero` is the one typed block: a plain picture with `|screen|` is as wide, but moss leaves a gap and the header's line above it and rounds its corners. |
+| Home | the home page | Plain Markdown the theme reads by its shape: the picture that opens the page, alone above the title, is the window-wide banner, the `#` heading and the lines under it are the society's name and mottoes, a list whose items open with a bold number is the row of stat tiles, and the three latest notices are a folder embed. |
 | Reading (`Course of Reading/`) | the year's list and the first two monthly outlines | A series with previous and next between its pages. |
 | Circles (`Local Circles/`) | six towns in six states | `location:` on every page, so the places map reads as a country rather than a cluster, and a link alone in its paragraph, drawn as a button, to the map. |
 | Calendar | the list of days, three memorial days, three Assembly days | Dated pages at day precision, oldest first through `sort: date-asc`. The Assembly pages are located and Recognition Day, 1882 carries its own map (`map: true`). |
