@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
   "id": "organisation",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "name": "Organisation",
   "line": "An organisation's site.",
   "credit": "Filled with the Chautauqua Literary and Scientific Circle's own pages, 1882–1885.",
   "language": "en",
-  "min_moss_version": "0.15.4",
+  "min_moss_version": "0.15.35",
   "order": 20,
   "demo_url": "https://chautauqua-circle.mosspub.com/",
   "tour": [

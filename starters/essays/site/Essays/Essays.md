@@ -1,7 +1,7 @@
 ---
 title: "Essays"
 nav: true
-weight: 1
+order: 1
 sort: date-asc
 ---
 # Essays

@@ -157,6 +157,9 @@ def check_site(site, errors):
                 text = p.read_text(encoding="utf-8", errors="replace")
                 if re.search(r"(?m)^uid:", text):
                     errors.append(f"site/{p.relative_to(site).as_posix()}: carries a uid: line (minted fresh by each user's first build)")
+                if p.suffix.lower() == ".md" and name != "STARTER.md":
+                    for line_no, what in page_markup(text):
+                        errors.append(f"site/{p.relative_to(site).as_posix()}:{line_no}: {what}; a starter's pages are plain Markdown (starters/README.md, \"Pages are plain Markdown\")")
     if total >= MAX_SITE_BYTES:
         errors.append(f"site/ is {total / 1048576:.1f} MB, must be under 25 MB")
     homes = [p for p in site.glob("*.md")
@@ -177,6 +180,30 @@ def check_site(site, errors):
                 errors.append(f"site/.moss/config.toml:{n}: deploy/identity key must not ship ({line.strip()})")
 
 
+PAGE_MARKUP = [
+    (re.compile(r"<!--"), "an HTML comment (moss publishes it in the page; notes for maintainers go beside site/)"),
+    (re.compile(r"<(style|script)\b", re.I), "a <style> or <script> block (it belongs in .moss/theme/)"),
+    (re.compile(r"\bstyle\s*=\s*[\"']"), "an inline style (it belongs in .moss/theme/style.css)"),
+    (re.compile(r"^\s*</?(div|span|section|p|br|img|table|figure|center|font)\b", re.I), "raw HTML"),
+    (re.compile(r"\{\s*[.#][\w-]"), "a class or id attribute (select the content by what it is in the theme)"),
+    (re.compile(r"^weight:"), "a weight: key (moss orders pages by order:)"),
+]
+
+
+def page_markup(text: str):
+    """What in a page's body is not Markdown a person would write: (line number, description)."""
+    in_code = False
+    for line_no, line in enumerate(text.splitlines(), 1):
+        if line.lstrip().startswith("```"):
+            in_code = not in_code
+        if in_code:
+            continue
+        for pattern, what in PAGE_MARKUP:
+            if pattern.search(line):
+                yield line_no, what
+                break
+
+
 def frontmatter(path):
     text = path.read_text(encoding="utf-8", errors="replace")
     m = re.match(r"\A---\n(.*?)\n---\n", text, re.DOTALL)
@@ -187,6 +214,13 @@ def tour_target(out, url_path):
     rel = unquote(url_path).strip("/")
     d = out / rel if rel else out
     return d / "index.html"
+
+
+def build_output(run):
+    """The directory a finished `moss build` printed as `Output: <dir>`, or None."""
+    printed = re.findall(r"^Output: (.+)$", run.stdout + run.stderr, re.MULTILINE)
+    out = Path(printed[-1].strip()) if printed else None
+    return out if out and out.is_dir() else None
 
 
 def check_build(moss, sid, starter, manifest, errors):
@@ -200,13 +234,9 @@ def check_build(moss, sid, starter, manifest, errors):
             tail = (r.stdout + r.stderr).strip().splitlines()[-8:]
             errors.append("moss build --strict failed:\n    " + "\n    ".join(tail))
             return
-        out = None
-        for cand in (".moss/build.nosync/current", ".moss/build/current"):
-            if (copy / cand).is_dir():
-                out = copy / cand
-                break
+        out = build_output(r)
         if out is None:
-            errors.append("moss build produced no .moss/build*/current directory")
+            errors.append("moss build produced no build directory")
             return
         for stop in manifest["tour"]:
             if not tour_target(out, stop["path"]).is_file():

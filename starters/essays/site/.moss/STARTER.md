@@ -20,7 +20,7 @@ This file lives in `.moss/` on purpose, so it is never built as a page. Delete i
 - Each page is Markdown with `title`, `date` and `description` in its frontmatter. `source:` records where a piece first appeared; it never shows on the page.
 - `Talks/A Room of One's Own/` carries `series: true`, which is what gives its chapters previous and next links. A folder only gets them when it says so.
 - `location:` on a page puts it in the gazetteer (`.moss/places.toml`); the two journey essays also carry `map: true`, which draws a map on the page. Remove either line and the map goes.
-- `.moss/config.toml` sets `header = "nav"`: a plain row of links with no site name, and no footer. The nav order comes from `weight:` on `Essays/Essays.md`, `Talks/Talks.md` and `About.md`.
+- `.moss/config.toml` sets `header = "nav"`: a plain row of links with no site name, and no footer. The nav order comes from `order:` on `Essays/Essays.md`, `Talks/Talks.md` and `About.md`.
 - The theme is `.moss/theme/style.css` with its fonts beside it: Fraunces for headings and Literata for text, both under the SIL Open Font License, with their licence files. One hue, two lightness stops, light and dark.
 
 ## Use this look on a site you already have
@@ -31,7 +31,7 @@ The stylesheet alone changes only the colours. The header, the home page and the
 2. In your site's `.moss/config.toml`, find the line `[site]` and add `header = "nav"` under it. If there is no `[site]` line, add both lines at the end of the file. Do not add a second `[site]` line.
 3. In the frontmatter of your home page, add `home: true` and `children: false`. Without `children: false`, the home page lists your pages under your name.
 4. Make the text of your home page a `#` heading with your name, then one paragraph. The theme makes the heading large and centred, and the paragraph italic.
-5. A folder shows in the nav when its own page (for example `Posts/Posts.md`) has `nav: true` in its frontmatter. `weight:` sets the order, lowest first.
+5. A folder shows in the nav when its own page (for example `Posts/Posts.md`) has `nav: true` in its frontmatter. `order:` sets the order, lowest first.
 
 Then make the fonts and colours yours, in `.moss/theme/style.css`:
 

@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
   "id": "vertical",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "name": "Vertical",
   "line": "A vertical Chinese site.",
   "credit": "Filled with the works and words of 八大山人 (Zhu Da, 1626–1705).",
   "language": "zh-Hant",
-  "min_moss_version": "0.15.4",
+  "min_moss_version": "0.15.35",
   "order": 30,
   "demo_url": "https://zhudasnotebook.com/",
   "tour": [
